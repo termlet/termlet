@@ -390,15 +390,9 @@ impl Render for McpSection {
                         .child(Tab::new().label(t!("cli_ui.mcp.access_http"))),
                 ),
             ))
+            // 与下面的“AI 工具”等行共用一条标签列，不缩进
             .when(access == Access::Http, |this| {
-                this.child(
-                    div()
-                        .pl_3()
-                        .py_1()
-                        .border_l_2()
-                        .border_color(cx.theme().border)
-                        .child(self.http.clone()),
-                )
+                this.child(div().py_1().child(self.http.clone()))
             })
             .child(row(
                 t!("cli_ui.mcp.tool"),

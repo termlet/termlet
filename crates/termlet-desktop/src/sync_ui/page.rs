@@ -23,9 +23,7 @@ use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::SelectEvent;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
@@ -43,6 +41,7 @@ use super::labels::{Resolution, conflict_name, count_label, count_rows, kind_lab
 use super::{SyncModel, answer_pending, cloud, describe, model, on_core};
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::prose::{ProseLabel as _, prose};
+use crate::settings::section;
 use crate::t;
 
 /// 自动同步间隔的选项（分钟）；设置成别的值（命令行、旧的设置）时也列出来。
@@ -1579,12 +1578,7 @@ impl SyncPage {
             let last = status.devices.len() - 1;
             v_flex()
                 .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t!("sync_ui.devices.title")),
-                )
+                .child(section::subheading(t!("sync_ui.devices.title")))
                 .child(
                     v_flex()
                         .id("sync-devices")
@@ -1608,12 +1602,7 @@ impl SyncPage {
                 .child(
                     h_flex()
                         .justify_between()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .child(t!("sync_ui.conflict.title")),
-                        )
+                        .child(section::subheading(t!("sync_ui.conflict.title")))
                         .child(
                             Button::new("sync-conflicts-dismiss")
                                 .ghost()

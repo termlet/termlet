@@ -33,6 +33,7 @@ use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::notify::{self, Notice};
 use crate::prose::{ProseLabel as _, prose};
+use crate::settings::section::{self, Tone};
 use crate::t;
 
 /// 这一部分各行左边标签的宽度。
@@ -463,27 +464,27 @@ impl HttpPanel {
     // ------------------------------------------------------------ 渲染
 
     /// 状态行的文字与颜色。
-    pub(super) fn status_text(&self, cx: &App) -> (SharedString, Hsla) {
-        let theme = cx.theme();
+    /// 状态行的文字与语气：在监听（对外提供服务）时着色，失败时用错误色。
+    pub(super) fn status_text(&self) -> (SharedString, Tone) {
         match &self.status {
             HttpStatus::Listening {
                 port,
                 scope: HttpScope::Local,
             } => (
                 t!("cli_ui.http.status_listening", port = port),
-                theme.success,
+                Tone::Active,
             ),
             HttpStatus::Listening {
                 port,
                 scope: HttpScope::Lan,
             } => (
                 t!("cli_ui.http.status_listening_lan", port = port),
-                theme.success,
+                Tone::Active,
             ),
             HttpStatus::Off if !self.cli_enabled => {
-                (t!("cli_ui.http.status_needs_cli"), theme.muted_foreground)
+                (t!("cli_ui.http.status_needs_cli"), Tone::Neutral)
             }
-            HttpStatus::Off => (t!("cli_ui.http.status_off"), theme.muted_foreground),
+            HttpStatus::Off => (t!("cli_ui.http.status_off"), Tone::Neutral),
             HttpStatus::Failed { port, error, .. } => {
                 let text = match error {
                     HttpError::PortInUse => t!("cli_ui.http.status_in_use", port = port),
@@ -495,7 +496,7 @@ impl HttpPanel {
                         error = error.clone()
                     ),
                 };
-                (text, theme.danger)
+                (text, Tone::Error)
             }
         }
     }
@@ -523,33 +524,25 @@ impl HttpPanel {
     }
 
     fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (text, color) = self.status_text(cx);
+        let (text, tone) = self.status_text();
         let pending = self.pending();
         let failed = matches!(self.status, HttpStatus::Failed { .. });
-        let theme = cx.theme();
         v_flex()
             .gap_1()
             .child(
                 div()
                     .id("cli-http-status")
                     .test_support()
-                    .text_sm()
-                    .text_color(color)
-                    .child(prose(text)),
+                    .child(section::status(tone, text, cx)),
             )
             .when(pending || failed, |this| {
                 this.child(
                     h_flex()
                         .gap_2()
                         .when(pending, |this| {
-                            this.child(
-                                div()
-                                    .id("cli-http-pending")
-                                    .test_support()
-                                    .text_xs()
-                                    .text_color(theme.warning)
-                                    .child(t!("cli_ui.http.pending")),
-                            )
+                            this.child(div().id("cli-http-pending").test_support().child(
+                                section::status(Tone::Attention, t!("cli_ui.http.pending"), cx),
+                            ))
                         })
                         .when(failed && !pending, |this| {
                             this.child(

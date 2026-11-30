@@ -706,7 +706,7 @@ pub(super) static ITEMS: &[Item] = &[
     item(
         Page::Cli,
         "cli-builtin-rules",
-        &["cli_ui.rules.builtin_count", "cli_ui.rules.builtin_hint"],
+        &["cli_ui.rules.builtin", "cli_ui.rules.builtin_hint"],
     )
     .at(Place::Cli(CliPart::Builtin))
     .with(builtin_rule_texts),

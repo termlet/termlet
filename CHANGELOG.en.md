@@ -4,6 +4,17 @@
 
 This file lists the changes you will notice in each version, newest first. Versions follow [Semantic Versioning](https://semver.org/): before 1.0, a minor version bump (0.x) may bring incompatible changes, which are noted in that version. Each version's heading gives the version number and release date (changes not yet released go into a section marked "unreleased" at the top, which gets its date on release), and its changes are grouped into Added, Changed, Fixed and Security (empty groups are left out; the first version is summarized by area instead). Any change to the anonymous usage statistics collected is noted in the version that makes it. For downloading and installing, see [Installation](README.en.md#installation) in the README.
 
+## 0.3.7 (unreleased)
+
+### Changed
+
+- Settings pages show what matters first: page and section titles are a size larger than the items under them, and sections are spaced further apart. A section that expands is the same size as a section title and the whole row is clickable; a part of a section that expands (such as the built-in rules) is the size of an item and shows what's inside while collapsed (such as "15 of 15 on"). States are shown as a dot and a short phrase in a fixed place (such as whether MCP's HTTP access is listening, or "Takes effect after you save"). "Enable app lock…" is no longer a black primary button, which is now kept for Save; "Turned off by the environment variable DO_NOT_TRACK" and "Sending is paused by the publisher" are states and no longer shown in the warning color.
+
+### Fixed
+
+- In Settings → Terminal, the "Make command history more accurate (optional)" toggle is aligned to the left like the other items instead of centered.
+- In Settings → AI & automation, the rows of MCP's HTTP access line up with "AI tool" and the rows below, without the extra indent and the line on the left.
+
 ## 0.3.6 (2026-11-28)
 
 ### Added

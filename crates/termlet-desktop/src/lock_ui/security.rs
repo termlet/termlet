@@ -21,6 +21,7 @@ use super::master_password::MasterPassword;
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::prose::prose;
+use crate::settings::section;
 use crate::t;
 
 /// 正在进行的密码操作。
@@ -309,28 +310,17 @@ impl SecurityPage {
             Some(combo) => t!("lock_ui.security.description", key = combo.label(os)),
             None => t!("lock_ui.security.description_no_key"),
         };
-        h_flex()
-            .gap_3()
-            .items_start()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(prose(description)),
-            )
-            .when(enabled, |this| {
-                this.child(
-                    Button::new("security-lock-now")
-                        .outline()
-                        .small()
-                        .label(t!("lock_ui.security.lock_now"))
-                        .on_click(|_, _, cx| {
-                            super::lock_now(cx);
-                        }),
-                )
-            })
+        let lock_now = enabled.then(|| {
+            Button::new("security-lock-now")
+                .outline()
+                .small()
+                .label(t!("lock_ui.security.lock_now"))
+                .on_click(|_, _, cx| {
+                    super::lock_now(cx);
+                })
+                .into_any_element()
+        });
+        section::action_row(None, Some(description), lock_now, cx)
     }
 
     fn render_options(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -399,7 +389,7 @@ impl SecurityPage {
             } else {
                 h_flex().child(
                     Button::new("security-enable")
-                        .primary()
+                        .outline()
                         .small()
                         .label(t!("lock_ui.security.enable"))
                         .on_click(

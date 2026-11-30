@@ -10,9 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::form::{Field, field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, TestSupportExt as _,
@@ -32,6 +30,7 @@ use super::skill::SkillSection;
 use super::tool::ToolSection;
 use crate::prose::{ProseLabel as _, prose};
 use crate::settings::search::Hits;
+use crate::settings::section::{self, Tone};
 use crate::t;
 
 /// “命中规则时”的选项，按界面上的顺序。
@@ -272,27 +271,9 @@ impl CliPage {
 
     // ------------------------------------------------------------ 渲染
 
-    /// 分区的标题（与上一部分之间有分隔线）。
-    fn section(title: SharedString, cx: &App) -> Field {
-        field().child(
-            div()
-                .pt_3()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .text_sm()
-                .font_medium()
-                .child(title),
-        )
-    }
-
     /// 一段说明文字。
     fn hint(text: SharedString, cx: &App) -> Field {
-        field().child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(prose(text)),
-        )
+        field().child(section::hint(text, cx))
     }
 
     fn render_enabled(&self, hits: &Hits, cx: &mut Context<Self>) -> Field {
@@ -546,16 +527,14 @@ impl Render for CliPage {
             )
             // 接入方式（命令行工具、Agent Skill、MCP）是一次性的安装说明，默认收起
             .child(hits.mark(
-                field().child(crate::settings::section::fold(
+                field().child(section::fold(
                     "cli-access",
                     t!("cli_ui.section.tool"),
                     self.access_open,
-                    true,
                     cx.listener(|this, _, _, cx| {
                         this.access_open = !this.access_open;
                         cx.notify();
                     }),
-                    cx,
                 )),
                 "cli-access",
                 cx,
@@ -592,32 +571,40 @@ impl Render for CliPage {
                 )
             })
             .child(hits.mark(
-                Self::section(t!("cli_ui.section.rules"), cx),
+                field().child(section::heading(t!("cli_ui.section.rules"), false, cx)),
                 "cli-rules",
                 cx,
             ))
             .child(Self::hint(t!("cli_ui.rules.hint"), cx))
             .child(hits.mark(self.render_approval(cx), "cli-approval", cx))
             // 15 条内置规则逐条列出时太长，默认收成一行（写明启用了几条）
-            .child(hits.mark(
-                field().child(crate::settings::section::fold(
-                    "cli-builtin-rules",
-                    t!(
-                        "cli_ui.rules.builtin_count",
-                        enabled = builtin_rules().count() - self.disabled_builtin(),
-                        total = builtin_rules().count()
+            .child(
+                hits.mark(
+                    field().child(
+                        section::fold(
+                            "cli-builtin-rules",
+                            t!("cli_ui.rules.builtin"),
+                            self.builtin_open,
+                            cx.listener(|this, _, _, cx| {
+                                this.builtin_open = !this.builtin_open;
+                                cx.notify();
+                            }),
+                        )
+                        .part()
+                        .summary(section::status(
+                            Tone::Neutral,
+                            t!(
+                                "cli_ui.rules.builtin_enabled",
+                                enabled = builtin_rules().count() - self.disabled_builtin(),
+                                total = builtin_rules().count()
+                            ),
+                            cx,
+                        )),
                     ),
-                    self.builtin_open,
-                    false,
-                    cx.listener(|this, _, _, cx| {
-                        this.builtin_open = !this.builtin_open;
-                        cx.notify();
-                    }),
+                    "cli-builtin-rules",
                     cx,
-                )),
-                "cli-builtin-rules",
-                cx,
-            ))
+                ),
+            )
             .when(self.builtin_open, |this| {
                 this.child(self.render_builtin(cx))
             })

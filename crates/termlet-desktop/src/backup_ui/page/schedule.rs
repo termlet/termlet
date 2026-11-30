@@ -11,9 +11,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, PathPromptOptions, SharedString, Styled as _, Subscription, Task,
@@ -31,6 +29,7 @@ use crate::app_state::AppState;
 use crate::backup_ui::{PasswordCheck, PasswordPair, errors};
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::prose::prose;
+use crate::settings::section;
 use crate::t;
 
 /// 新设置时的默认时间：凌晨 3 点。
@@ -711,8 +710,7 @@ impl BackupPage {
         hits: &crate::settings::search::Hits,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let (muted, border) = (theme.muted_foreground, theme.border);
+        let muted = cx.theme().muted_foreground;
         let busy = self.busy.is_some();
         let body = match (&self.schedule.status.config, self.schedule.editing) {
             (_, true) => self.render_schedule_form(cx),
@@ -741,25 +739,17 @@ impl BackupPage {
         v_flex()
             .id("backup-schedule")
             .gap_3()
-            .pt_4()
-            .border_t_1()
-            .border_color(border)
             // 输入框中的 Enter（设置把它转成 Confirm）保存定时备份的设置，到这里为止
             .on_action(
                 cx.listener(|this, _: &gpui_kit::base::actions::Confirm, window, cx| {
                     this.schedule_confirm(window, cx)
                 }),
             )
-            .child(
-                hits.mark(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t!("backup_ui.schedule.title")),
-                    "backup-schedule",
-                    cx,
-                ),
-            )
+            .child(hits.mark(
+                div().child(section::heading(t!("backup_ui.schedule.title"), false, cx)),
+                "backup-schedule",
+                cx,
+            ))
             .child(
                 div()
                     .text_xs()

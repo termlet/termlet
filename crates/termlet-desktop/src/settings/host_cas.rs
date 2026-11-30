@@ -11,8 +11,7 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
@@ -143,13 +142,7 @@ impl Render for HostCasSection {
         let this = cx.entity().downgrade();
         let title = h_flex()
             .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .text_sm()
-                    .font_medium()
-                    .child(t!("known_hosts.ca_title")),
-            )
+            .child(super::section::subheading(t!("known_hosts.ca_title")).flex_1())
             .child(
                 Button::new("host-ca-import")
                     .ghost()

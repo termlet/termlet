@@ -31,6 +31,7 @@ use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::prose::prose;
 use crate::settings::search::Hits;
+use crate::settings::section::{self, Tone};
 use crate::t;
 
 /// 设置“关于”页最上面的一块：logo、名称、版本（可复制版本信息）、简介、署名，官网等链接与版权。
@@ -450,16 +451,11 @@ impl AboutExtras {
         let failed = error.is_some();
         v_flex()
             .gap_2()
-            .child(
-                hits.mark(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t!("lock_ui.update.section")),
-                    "about-updates",
-                    cx,
-                ),
-            )
+            .child(hits.mark(
+                div().child(section::heading(t!("lock_ui.update.section"), false, cx)),
+                "about-updates",
+                cx,
+            ))
             .child(
                 Checkbox::new("about-auto-update")
                     .label(t!("lock_ui.update.auto_check"))
@@ -542,30 +538,23 @@ impl AboutExtras {
 
     /// 隐私：发送匿名使用统计（说明、查看发送的内容…、隐私说明）与自动发送崩溃报告。
     fn render_privacy(&self, hits: &Hits, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted, warning) = (theme.muted_foreground, theme.warning);
+        let muted = cx.theme().muted_foreground;
         let env_off = crate::usage_ui::env_off(cx);
         let paused = env_off.is_none()
             && crate::usage_ui::destination(cx) == Some(termlet_core::usage::Destination::Paused);
         let show_crash_report = self.initial_crash_report
             || super::update_model(cx).is_some_and(|model| model.read(cx).has_crash_endpoint());
-        let note = |id: &'static str, text: SharedString, color| {
+        // 环境变量关掉、发布方暂停都是状态，不是要处理的风险：不用警告色
+        let note = |id: &'static str, text: SharedString, cx: &App| {
             div()
                 .id(id)
                 .test_support()
                 .pl_6()
-                .text_xs()
-                .text_color(color)
-                .child(prose(text))
+                .child(section::status(Tone::Neutral, text, cx))
         };
         v_flex()
             .gap_2()
-            .child(
-                div()
-                    .text_sm()
-                    .font_medium()
-                    .child(t!("lock_ui.privacy.section")),
-            )
+            .child(section::heading(t!("lock_ui.privacy.section"), true, cx))
             .child(
                 hits.mark(
                     v_flex()
@@ -591,14 +580,14 @@ impl AboutExtras {
                             this.child(note(
                                 "about-usage-env-off",
                                 t!("lock_ui.privacy.usage_env_off", name = name),
-                                warning,
+                                cx,
                             ))
                         })
                         .when(paused, |this| {
                             this.child(note(
                                 "about-usage-paused",
                                 t!("lock_ui.privacy.usage_paused"),
-                                muted,
+                                cx,
                             ))
                         })
                         .child(
@@ -665,16 +654,11 @@ impl AboutExtras {
         let logs_dir = super::services(cx).map(|s| s.logs_dir.clone());
         v_flex()
             .gap_2()
-            .child(
-                hits.mark(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t!("lock_ui.diag.section")),
-                    "about-diagnostics",
-                    cx,
-                ),
-            )
+            .child(hits.mark(
+                div().child(section::heading(t!("lock_ui.diag.section"), false, cx)),
+                "about-diagnostics",
+                cx,
+            ))
             .child(
                 h_flex()
                     .flex_wrap()
@@ -779,26 +763,13 @@ impl AboutExtras {
 
 impl Render for AboutExtras {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let border = cx.theme().border;
         let hits = crate::settings::search::hits(window, cx);
         match self.part {
-            AboutPart::Updates => v_flex().gap_4().child(
-                div()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(self.render_updates(&hits, cx)),
-            ),
+            AboutPart::Updates => v_flex().child(self.render_updates(&hits, cx)),
             AboutPart::Privacy => v_flex()
                 .gap_4()
                 .child(self.render_privacy(&hits, cx))
-                .child(
-                    div()
-                        .pt_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(self.render_diagnostics(&hits, cx)),
-                ),
+                .child(self.render_diagnostics(&hits, cx)),
         }
     }
 }

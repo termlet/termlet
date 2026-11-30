@@ -440,7 +440,7 @@ fn mcp_http_drafts_and_status(cx: &mut TestAppContext) {
         assert_eq!(http.url(), format!("http://127.0.0.1:{port}/mcp"));
     });
     let status =
-        |cx: &mut TestAppContext| cx.update(|cx| http.read(cx).status_text(cx).0.to_string());
+        |cx: &mut TestAppContext| cx.update(|cx| http.read(cx).status_text().0.to_string());
     assert_eq!(
         status(cx),
         "未启用：需要先允许 AI 工具与脚本访问（这一页最上面的开关）"
@@ -838,7 +838,7 @@ fn mcp_http_lan_scope(cx: &mut TestAppContext) {
     frame(cx, handle);
     assert!(!cx.read(|cx| http.read(cx).pending()));
     assert_eq!(
-        cx.update(|cx| http.read(cx).status_text(cx).0.to_string()),
+        cx.update(|cx| http.read(cx).status_text().0.to_string()),
         format!("运行中：正在所有 IPv4 网卡上监听端口 {port}（本机与局域网）")
     );
     select_tool(cx, handle, &mcp, AiTool::Cursor);

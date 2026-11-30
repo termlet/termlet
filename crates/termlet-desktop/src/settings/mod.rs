@@ -1067,9 +1067,7 @@ impl SettingsForm {
             fold.id(),
             fold.title(),
             self.folds.contains(&fold),
-            true,
             cx.listener(move |this, _, _, cx| this.toggle_fold(fold, cx)),
-            cx,
         ));
         self.hits.mark(header, fold.id(), cx)
     }
@@ -1625,13 +1623,7 @@ impl SettingsForm {
                         })),
                 )
                 .when_some(hint, |this, hint| {
-                    this.child(
-                        div()
-                            .pl_6()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(prose(hint)),
-                    )
+                    this.child(section::hint(hint, cx).pl_6())
                 }),
         );
         self.hits.mark(field, id, cx)
@@ -2193,13 +2185,7 @@ impl SettingsForm {
             crate::keymap::key_os(os),
         )
         .replace("Right", "→");
-        let hint = |text: SharedString| {
-            div()
-                .pl_6()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(prose(text))
-        };
+        let hint = |text: SharedString| section::hint(text, cx).pl_6();
         let field = field().child(
             v_flex()
                 .gap_1()
@@ -2223,27 +2209,23 @@ impl SettingsForm {
 
     /// “让命令历史更准确”：可展开的 shell 集成说明与配置片段。
     fn render_shell_snippets(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let open = self.shell_snippets_open;
+        let fold = section::fold(
+            "settings-shell-integration",
+            t!("settings.shell_integration"),
+            open,
+            cx.listener(|this, _, _, cx| {
+                this.shell_snippets_open = !this.shell_snippets_open;
+                cx.notify();
+            }),
+        )
+        .part();
+        let theme = cx.theme();
         v_flex()
             .gap_2()
             .w_full()
             .text_xs()
-            .child(
-                Button::new("settings-shell-integration")
-                    .ghost()
-                    .xsmall()
-                    .icon(if open {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .label(t!("settings.shell_integration"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.shell_snippets_open = !this.shell_snippets_open;
-                        cx.notify();
-                    })),
-            )
+            .child(fold)
             .when(open, |this| {
                 this.child(
                     div()
@@ -2787,8 +2769,8 @@ impl Render for SettingsForm {
                                                     .flex_none()
                                                     .w_full()
                                                     .max_w(rems(CONTENT_MAX_WIDTH))
-                                                    .text_base()
-                                                    .font_medium()
+                                                    .text_lg()
+                                                    .font_semibold()
                                                     .child(self.page.title()),
                                             )
                                             .children(blocks.into_iter().map(|block| {

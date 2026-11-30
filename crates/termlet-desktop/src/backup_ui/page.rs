@@ -37,6 +37,7 @@ mod schedule;
 use crate::app_state::AppState;
 use crate::prose::prose;
 use crate::settings::search::Hits;
+use crate::settings::section;
 use crate::t;
 
 /// 端口转发的管理者：恢复替换了全部数据后要停止正在运行的转发（规则可能已不存在）。
@@ -829,16 +830,11 @@ impl BackupPage {
                     this.on_confirm(window, cx)
                 }),
             )
-            .child(
-                hits.mark(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t!("backup_ui.page.full_title")),
-                    "backup-full",
-                    cx,
-                ),
-            )
+            .child(hits.mark(
+                div().child(section::heading(t!("backup_ui.page.full_title"), true, cx)),
+                "backup-full",
+                cx,
+            ))
             .child(
                 div()
                     .text_xs()
@@ -982,19 +978,15 @@ impl BackupPage {
             .map(|m| self.render_message(m, "snapshot-message", cx));
         v_flex()
             .gap_3()
-            .pt_4()
-            .border_t_1()
-            .border_color(border)
-            .child(
-                hits.mark(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t!("backup_ui.page.snapshots_title")),
-                    "backup-snapshots",
+            .child(hits.mark(
+                div().child(section::heading(
+                    t!("backup_ui.page.snapshots_title"),
+                    false,
                     cx,
-                ),
-            )
+                )),
+                "backup-snapshots",
+                cx,
+            ))
             .child(
                 Checkbox::new("backup-auto")
                     .label(t!("backup_ui.page.auto"))

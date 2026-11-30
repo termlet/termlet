@@ -528,12 +528,7 @@ impl ShortcutsPage {
         let theme = cx.theme();
         v_flex()
             .gap_1p5()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(title),
-            )
+            .child(section::subheading(title))
             .children(items.into_iter().map(|(keys, what)| {
                 h_flex()
                     .gap_4()
@@ -793,7 +788,7 @@ impl Render for ShortcutsPage {
                 (!actions.is_empty()).then(|| {
                     v_flex()
                         .gap_1p5()
-                        .child(div().text_xs().text_color(muted).child(group_name(group)))
+                        .child(section::subheading(group_name(group)))
                         .children(
                             actions
                                 .into_iter()
@@ -880,12 +875,10 @@ impl Render for ShortcutsPage {
                     "key-fixed",
                     t!("settings.keys.fixed"),
                     self.fixed_open,
-                    true,
                     cx.listener(|this, _, _, cx| {
                         this.fixed_open = !this.fixed_open;
                         cx.notify();
                     }),
-                    cx,
                 ))
             })
             .when(self.fixed_open && !fixed.is_empty(), |this| {
