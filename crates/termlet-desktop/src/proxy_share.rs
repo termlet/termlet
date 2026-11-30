@@ -9,8 +9,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -25,6 +24,7 @@ use termlet_core::forward::{
 };
 
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::notify::{self, Notice, NoticeLine};
 use crate::prose::prose;
 use crate::snippets::CommandInput;
@@ -48,38 +48,19 @@ pub fn open(terminal: Entity<TerminalPanel>, window: &mut Window, cx: &mut App) 
         }
         let footer = if running {
             let stop = view.clone();
-            DialogFooter::new()
-                .child(
-                    div().size_full().child(
-                        Button::new("proxy-stop")
-                            .danger()
-                            .outline()
-                            .w_full()
-                            .label(t!("terminal.proxy.stop"))
-                            .on_click(move |_, _, cx| stop.update(cx, |view, cx| view.stop(cx))),
-                    ),
+            DialogButtons::new()
+                .aux_danger(
+                    Button::new("proxy-stop")
+                        .label(t!("terminal.proxy.stop"))
+                        .on_click(move |_, _, cx| stop.update(cx, |view, cx| view.stop(cx))),
                 )
-                .child(
-                    DialogClose::new().child(
-                        Button::new("proxy-close")
-                            .primary()
-                            .label(t!("common.close")),
-                    ),
-                )
+                .close("proxy-close")
         } else {
-            DialogFooter::new()
-                .child(
-                    DialogClose::new()
-                        .child(Button::new("proxy-cancel").label(t!("common.cancel"))),
-                )
-                .child(
-                    DialogAction::new().child(
-                        Button::new("proxy-start")
-                            .primary()
-                            .loading(starting)
-                            .label(t!("terminal.proxy.start")),
-                    ),
-                )
+            DialogButtons::new().cancel("proxy-cancel").confirm(
+                Button::new("proxy-start")
+                    .loading(starting)
+                    .label(t!("terminal.proxy.start")),
+            )
         };
         let confirm = view.clone();
         // 关闭后焦点回到终端

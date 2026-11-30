@@ -6,8 +6,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::dialog::{AlertDialog, DialogAction, DialogClose, DialogFooter};
+use gpui_kit::component::button::{Button, ButtonVariant};
+use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
@@ -22,6 +22,7 @@ use termlet_core::store::{Position, Store};
 
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::ui_scale::DialogTitleExt as _;
 use crate::{store_errors, t};
@@ -78,22 +79,13 @@ fn open(mode: Mode, window: &mut Window, cx: &mut App) {
             .overlay_closable(false)
             .child(form.clone())
             .on_ok(submit)
-            .footer(
-                DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("group-cancel").label(t!("common.cancel"))),
-                    )
-                    .child(
-                        DialogAction::new().child(Button::new("group-save").primary().label(
-                            if editing {
-                                t!("common.save")
-                            } else {
-                                t!("group.new.create")
-                            },
-                        )),
-                    ),
-            )
+            .footer(DialogButtons::new().cancel("group-cancel").confirm(
+                Button::new("group-save").label(if editing {
+                    t!("common.save")
+                } else {
+                    t!("common.create")
+                }),
+            ))
     });
 }
 

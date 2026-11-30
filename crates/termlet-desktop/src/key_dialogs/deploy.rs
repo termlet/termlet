@@ -4,11 +4,11 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
@@ -22,6 +22,7 @@ use termlet_core::store::Record;
 
 use super::errors;
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::prose::{ProseLabel as _, prose};
 use crate::ui_scale::DialogTitleExt as _;
 use crate::{ssh_errors, t};
@@ -326,26 +327,16 @@ impl Render for DeployForm {
                     })),
             )
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("deploy-close")
-                            .ghost()
-                            .label(t!("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("deploy-submit")
-                            .primary()
-                            .label(if running {
-                                t!("keys.deploy_running")
-                            } else {
-                                t!("keys.deploy_submit", count = count)
-                            })
-                            .disabled(running || count == 0)
-                            .on_click(cx.listener(|this, _, window, cx| this.deploy(window, cx))),
-                    ),
+                DialogButtons::new().close("deploy-close").commit(
+                    Button::new("deploy-submit")
+                        .label(if running {
+                            t!("keys.deploy_running")
+                        } else {
+                            t!("keys.deploy_submit", count = count)
+                        })
+                        .disabled(running || count == 0)
+                        .on_click(cx.listener(|this, _, window, cx| this.deploy(window, cx))),
+                ),
             )
     }
 }

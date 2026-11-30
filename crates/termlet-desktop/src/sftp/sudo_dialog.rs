@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use futures::channel::oneshot;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
 use gpui_kit::{
@@ -17,6 +16,7 @@ use gpui_kit::{
 use termlet_core::secret::SecretString;
 use termlet_core::sftp::{SudoAsker, SudoPrompt};
 
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::t;
 use crate::ui_scale::DialogTitleExt as _;
@@ -150,15 +150,9 @@ pub fn open(
             .on_ok(ok)
             .on_close(close)
             .footer(
-                DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("sudo-cancel").label(t!("common.cancel"))),
-                    )
-                    .child(
-                        DialogAction::new()
-                            .child(Button::new("sudo-ok").primary().label(t!("sftp.sudo.open"))),
-                    ),
+                DialogButtons::new()
+                    .cancel("sudo-cancel")
+                    .confirm(Button::new("sudo-ok").label(t!("sftp.sudo.open"))),
             )
     });
     done

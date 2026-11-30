@@ -25,6 +25,7 @@ use termlet_core::sshcert::{self, CertInfo, CertKind, Validity};
 
 use super::errors;
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::dialog_token::{DialogToken, close_own};
 use crate::prose::prose;
 use crate::t;
@@ -414,23 +415,13 @@ impl Render for AttachForm {
                 )
             })
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("key-cert-cancel")
-                            .ghost()
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("key-cert-submit")
-                            .primary()
-                            .label(t!("keys.certificate_attach_submit"))
-                            .loading(self.busy)
-                            .disabled(self.busy || empty)
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
+                DialogButtons::new().cancel("key-cert-cancel").commit(
+                    Button::new("key-cert-submit")
+                        .label(t!("keys.certificate_attach_submit"))
+                        .loading(self.busy)
+                        .disabled(self.busy || empty)
+                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+                ),
             )
     }
 }

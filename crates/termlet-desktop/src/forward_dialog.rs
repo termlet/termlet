@@ -9,7 +9,6 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -27,6 +26,7 @@ use termlet_core::store::{Position, Store};
 
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
+use crate::dialog_footer::DialogButtons;
 use crate::prose::{ProseLabel as _, prose};
 use crate::terminal_panel::TerminalPanel;
 use crate::ui_scale::DialogTitleExt as _;
@@ -110,18 +110,9 @@ fn open(
             .child(form.clone())
             .on_ok(save)
             .footer(
-                DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("forward-cancel").label(t!("common.cancel"))),
-                    )
-                    .child(
-                        DialogAction::new().child(
-                            Button::new("forward-save")
-                                .primary()
-                                .label(t!("common.save")),
-                        ),
-                    ),
+                DialogButtons::new()
+                    .cancel("forward-cancel")
+                    .confirm(Button::new("forward-save").label(t!("common.save"))),
             )
     });
 }

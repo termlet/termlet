@@ -35,6 +35,18 @@ common.close:
   zh-TW: 關閉
   ja: 閉じる
   ko: 닫기
+common.create:
+  zh-CN: 创建
+  en: Create
+  zh-TW: 建立
+  ja: 作成
+  ko: 만들기
+common.apply:
+  zh-CN: 应用
+  en: Apply
+  zh-TW: 套用
+  ja: 適用
+  ko: 적용
 common.move_up:
   zh-CN: 上移
   en: Move up

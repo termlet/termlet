@@ -17,7 +17,6 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogClose, DialogFooter};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
@@ -50,6 +49,7 @@ use super::log_model::tail_rows;
 use super::model::{Lru, OverviewData, Page, Shown, clock_time, short_id};
 use super::panel::HostToolsPanel;
 use super::target::HostLabel;
+use crate::dialog_footer::DialogButtons;
 use crate::dialog_token::DialogToken;
 use crate::i18n::LocalizedPlaceholder as _;
 use crate::prose::prose;
@@ -1297,58 +1297,42 @@ pub(super) fn root_first_body(action: &Action, sudo: SudoState, cx: &App) -> Any
         .into_any_element()
 }
 
-/// 没有免密码 sudo 时确认框的底部：取消 · 仍然尝试（照常在后台执行，polkit 等可能允许；失败时与原来一样说明）· 在终端中
-/// 执行（主按钮，破坏性操作用警示样式）。两个按钮都先关掉确认框再执行；`on_closed` 是确认框关闭时要做的（自己关掉时
-/// 不经确认框的 `on_close`）。
+/// 没有免密码 sudo 时确认框的底部：左边“仍然尝试”（照常在后台执行，polkit 等可能允许；失败时与原来一样说明），右边
+/// 取消与“在终端中执行”（主按钮，破坏性操作用警示样式）。两个按钮都先关掉确认框再执行；`on_closed` 是确认框关闭时
+/// 要做的（自己关掉时不经确认框的 `on_close`）。
 pub(super) fn root_first_footer(
     danger: bool,
     on_try: impl Fn(&mut Window, &mut App) + 'static,
     on_terminal: impl Fn(&mut Window, &mut App) + 'static,
     on_closed: impl Fn(&mut App) + 'static,
-) -> DialogFooter {
+) -> DialogButtons {
     let on_closed = Rc::new(on_closed);
     let closed = on_closed.clone();
     let terminal = Button::new("tools-confirm-terminal")
         .icon(IconName::SquareTerminal)
-        .label(t!("tools.root.run"));
-    let terminal = if danger {
-        terminal.danger()
+        .label(t!("tools.root.run"))
+        .on_click(move |_, window, cx| {
+            window.close_dialog(cx);
+            on_closed(cx);
+            on_terminal(window, cx);
+        });
+    let buttons = DialogButtons::new()
+        .aux(
+            Button::new("tools-confirm-try")
+                .label(t!("tools.confirm.try_anyway"))
+                .tooltip(t!("tools.confirm.try_anyway_hint"))
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    closed(cx);
+                    on_try(window, cx);
+                }),
+        )
+        .cancel("tools-confirm-cancel");
+    if danger {
+        buttons.commit_danger(terminal)
     } else {
-        terminal.primary()
-    };
-    // 三个按钮一样宽（与确认框默认的两个按钮一致）
-    let cell = || div().flex_1().min_w_0();
-    DialogFooter::new()
-        .child(
-            cell().child(
-                DialogClose::new().child(
-                    Button::new("tools-confirm-cancel")
-                        .w_full()
-                        .label(t!("common.cancel")),
-                ),
-            ),
-        )
-        .child(
-            cell().child(
-                Button::new("tools-confirm-try")
-                    .w_full()
-                    .outline()
-                    .label(t!("tools.confirm.try_anyway"))
-                    .tooltip(t!("tools.confirm.try_anyway_hint"))
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        closed(cx);
-                        on_try(window, cx);
-                    }),
-            ),
-        )
-        .child(
-            cell().child(terminal.w_full().on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                on_closed(cx);
-                on_terminal(window, cx);
-            })),
-        )
+        buttons.commit(terminal)
+    }
 }
 
 /// 状态圆点。

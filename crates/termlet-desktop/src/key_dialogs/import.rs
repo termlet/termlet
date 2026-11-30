@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
@@ -20,6 +20,7 @@ use termlet_core::sshkey::KeyError;
 
 use super::errors;
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::dialog_token::{DialogToken, close_own};
 use crate::prose::prose;
 use crate::t;
@@ -269,23 +270,13 @@ impl Render for ImportForm {
                 this.child(div().text_sm().text_color(danger).child(prose(error)))
             })
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("key-import-cancel")
-                            .ghost()
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("key-import-submit")
-                            .primary()
-                            .label(t!("keys.import_submit"))
-                            .loading(self.busy)
-                            .disabled(self.busy || empty)
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
+                DialogButtons::new().cancel("key-import-cancel").commit(
+                    Button::new("key-import-submit")
+                        .label(t!("keys.import_submit"))
+                        .loading(self.busy)
+                        .disabled(self.busy || empty)
+                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+                ),
             )
     }
 }

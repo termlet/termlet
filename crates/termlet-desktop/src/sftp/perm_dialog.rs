@@ -5,7 +5,7 @@
 //! - 所选项中有目录时可以同时修改其中的文件与子目录；有横线的位时，递归与符号链接都不能提交（无从得知原来的权限）。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 
 use super::perm::{self, BitState, PermChange};
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::t;
 use crate::ui_scale::DialogTitleExt as _;
@@ -370,23 +371,13 @@ impl Render for PermForm {
                 this.child(div().text_xs().text_color(danger).child(prose(error)))
             })
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("perm-cancel")
-                            .ghost()
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("perm-ok")
-                            .primary()
-                            .label(t!("common.ok"))
-                            .loading(self.busy)
-                            .disabled(self.busy || !valid || blocked.is_some())
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
+                DialogButtons::new().cancel("perm-cancel").commit(
+                    Button::new("perm-ok")
+                        .label(t!("common.apply"))
+                        .loading(self.busy)
+                        .disabled(self.busy || !valid || blocked.is_some())
+                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+                ),
             )
     }
 }

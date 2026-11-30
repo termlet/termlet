@@ -5,8 +5,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::dialog::{AlertDialog, DialogAction, DialogClose, DialogFooter};
+use gpui_kit::component::button::{Button, ButtonVariant};
+use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
@@ -21,6 +21,7 @@ use termlet_core::ssh::{SecretEdit, SecretEdits};
 use termlet_core::store::{Owner, Position, Store};
 
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::dialog_token::{DialogToken, close_own};
 use crate::key_fields::{self, KeyFields};
 use crate::notify::{self, NoticeLine};
@@ -91,19 +92,11 @@ fn open(id: Option<ProfileId>, window: &mut Window, cx: &mut App) {
             .child(form.clone())
             .on_ok(save)
             .footer(
-                DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("profile-cancel").label(t!("common.cancel"))),
-                    )
-                    .child(
-                        DialogAction::new().child(
-                            Button::new("profile-save")
-                                .primary()
-                                .label(t!("common.save"))
-                                .loading(form.read(cx).saving),
-                        ),
-                    ),
+                DialogButtons::new().cancel("profile-cancel").confirm(
+                    Button::new("profile-save")
+                        .label(t!("common.save"))
+                        .loading(form.read(cx).saving),
+                ),
             )
     });
     let token = DialogToken::take(window, cx);

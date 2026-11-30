@@ -6,8 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use futures::channel::oneshot;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
@@ -17,6 +16,7 @@ use gpui_kit::{
 use termlet_core::secret::SecretString;
 use termlet_core::ssh::{Answer, Prompt, Prompter};
 
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::t;
 use crate::ui_scale::DialogTitleExt as _;
@@ -184,15 +184,9 @@ pub fn open(request: PromptRequest, window: &mut Window, cx: &mut App) -> onesho
             .on_ok(ok)
             .on_close(close)
             .footer(
-                DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("prompt-cancel").label(t!("common.cancel"))),
-                    )
-                    .child(
-                        DialogAction::new()
-                            .child(Button::new("prompt-ok").primary().label(ok_label)),
-                    ),
+                DialogButtons::new()
+                    .cancel("prompt-cancel")
+                    .confirm(Button::new("prompt-ok").label(ok_label)),
             )
     });
     done

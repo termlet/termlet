@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::dialog::{AlertDialog, DialogAction, DialogClose, DialogFooter};
+use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
@@ -24,6 +24,7 @@ use termlet_core::sftp::{
 
 use super::{COMPACT_TOOLBAR, SftpPanel, SftpPanelEvent, Status};
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::sftp::file_list::{self, DragSource, FileRow};
 use crate::sftp::perm_dialog::{self, ChmodFailure, PermItem};
@@ -199,19 +200,10 @@ impl SftpPanel {
                     true
                 })
                 .footer(
-                    DialogFooter::new()
-                        .child(
-                            DialogClose::new()
-                                .child(Button::new("sftp-open-cancel").label(t!("common.cancel"))),
-                        )
-                        .child(encodings)
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("sftp-open-download")
-                                    .primary()
-                                    .label(t!("sftp.download")),
-                            ),
-                        ),
+                    DialogButtons::new()
+                        .aux_element(encodings)
+                        .cancel("sftp-open-cancel")
+                        .confirm(Button::new("sftp-open-download").label(t!("sftp.download"))),
                 )
         });
     }

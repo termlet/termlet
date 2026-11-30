@@ -1,8 +1,7 @@
 //! 需要 root 时的对话框：说明原因、在终端中实际执行的命令，可以改在终端中执行。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogClose, DialogFooter};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
     App, InteractiveElement as _, ParentElement as _, SharedString, Styled as _,
@@ -17,6 +16,7 @@ use super::shared::{
     DOCKER_GROUP_COMMAND, OpenDialogs, bullet, confirm_command, confirm_host, copy_command,
 };
 use super::target::HostLabel;
+use crate::dialog_footer::DialogButtons;
 use crate::notify::NoticeLine;
 use crate::prose::prose;
 use crate::t;
@@ -83,12 +83,7 @@ pub(super) fn open_root_info(
                             .child(bullet(prose(t!("tools.root.sudoers")))),
                     ),
             )
-            .footer(
-                DialogFooter::new().child(
-                    DialogClose::new()
-                        .child(Button::new("tools-root-info-close").label(t!("common.close"))),
-                ),
-            )
+            .footer(DialogButtons::new().close("tools-root-info-close"))
     });
     dialogs.opened(window, cx);
 }
@@ -211,28 +206,24 @@ pub(super) fn open_root(
                     )
                     .when(line.read(cx).is_shown(), |this| this.child(line.clone())),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("tools-root-close").label(t!("common.close"))),
+            .footer({
+                let buttons = DialogButtons::new();
+                let buttons = if sudo == SudoState::Password {
+                    buttons.aux(
+                        Button::new("tools-root-run-su")
+                            .label(t!("tools.root.run_su"))
+                            .on_click(run(true)),
                     )
-                    .when(sudo == SudoState::Password, |this| {
-                        this.child(
-                            Button::new("tools-root-run-su")
-                                .outline()
-                                .label(t!("tools.root.run_su"))
-                                .on_click(run(true)),
-                        )
-                    })
-                    .child(
-                        Button::new("tools-root-run")
-                            .primary()
-                            .icon(IconName::SquareTerminal)
-                            .label(t!("tools.root.run"))
-                            .on_click(run(su_only)),
-                    ),
-            )
+                } else {
+                    buttons
+                };
+                buttons.cancel("tools-root-close").commit(
+                    Button::new("tools-root-run")
+                        .icon(IconName::SquareTerminal)
+                        .label(t!("tools.root.run"))
+                        .on_click(run(su_only)),
+                )
+            })
     });
     dialogs.opened(window, cx);
     crate::notify::attach(&notice, window, cx);

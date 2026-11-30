@@ -13,8 +13,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
@@ -31,6 +30,7 @@ use termlet_core::store::Store;
 
 use super::panel::SftpTarget;
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::notify::{Notice, NoticeLine};
 use crate::prose::prose;
 use crate::ui_scale::DialogTitleExt as _;
@@ -322,47 +322,27 @@ fn confirm(
         let direct_button = Button::new("editor-open-direct").label(t!("sftp.editor.open_direct"));
         let write_button =
             Button::new("editor-write-config").label(t!("sftp.editor.write_and_open"));
-        // 推荐的一项是主按钮（Enter）；三个按钮一样宽（DialogClose、DialogAction 本身占满所分的宽度）
-        let footer = DialogFooter::new().child(
-            DialogClose::new().child(
-                Button::new("editor-cancel")
-                    .w_full()
-                    .label(t!("common.cancel")),
-            ),
-        );
-        let footer =
-            if recommend_write {
-                footer
-                    .child(
-                        div()
-                            .size_full()
-                            .child(direct_button.outline().w_full().on_click(
-                                move |_, window, cx| {
-                                    direct.update(cx, |view, cx| view.open_direct(cx));
-                                    window.close_dialog(cx);
-                                },
-                            )),
-                    )
-                    .child(DialogAction::new().child(write_button.primary().w_full()))
+        // 推荐的一项是主按钮（Enter），另一种打开方式放在左边
+        let footer = DialogButtons::new().cancel("editor-cancel");
+        let footer = if recommend_write {
+            footer
+                .aux(direct_button.on_click(move |_, window, cx| {
+                    direct.update(cx, |view, cx| view.open_direct(cx));
+                    window.close_dialog(cx);
+                }))
+                .confirm(write_button)
+        } else {
+            let footer = if can_write {
+                footer.aux(write_button.on_click(move |_, window, cx| {
+                    if write.update(cx, |view, cx| view.write_and_open(window, cx)) {
+                        window.close_dialog(cx);
+                    }
+                }))
             } else {
                 footer
-                    .when(can_write, |footer| {
-                        footer.child(
-                            div()
-                                .size_full()
-                                .child(write_button.outline().w_full().on_click(
-                                    move |_, window, cx| {
-                                        if write
-                                            .update(cx, |view, cx| view.write_and_open(window, cx))
-                                        {
-                                            window.close_dialog(cx);
-                                        }
-                                    },
-                                )),
-                        )
-                    })
-                    .child(DialogAction::new().child(direct_button.primary().w_full()))
             };
+            footer.confirm(direct_button)
+        };
         dialog
             .titled(t!("sftp.editor.confirm_title", editor = editor.name()))
             .w(width)

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -22,6 +22,7 @@ use termlet_core::secret::SecretString;
 
 use super::errors;
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::notify::{self, Notice};
 use crate::prose::{ProseLabel as _, prose};
 use crate::t;
@@ -335,21 +336,13 @@ impl Render for ExportForm {
                         .child(prose(t!("keys.exported_hint"))),
                 )
                 .child(
-                    h_flex()
-                        .justify_end()
-                        .gap_2()
-                        .child(
+                    DialogButtons::new()
+                        .aux(
                             Button::new("key-export-reveal")
-                                .outline()
                                 .label(t!("sftp.show_in_folder"))
                                 .on_click(move |_, _, cx| cx.reveal_path(&path)),
                         )
-                        .child(
-                            Button::new("key-export-close")
-                                .primary()
-                                .label(t!("common.close"))
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        ),
+                        .close("key-export-close"),
                 )
                 .into_any_element();
         }
@@ -403,23 +396,13 @@ impl Render for ExportForm {
                 this.child(div().text_sm().text_color(danger).child(prose(error)))
             })
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("key-export-cancel")
-                            .ghost()
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("key-export-submit")
-                            .primary()
-                            .label(t!("keys.export_submit"))
-                            .loading(self.busy)
-                            .disabled(!ready)
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
+                DialogButtons::new().cancel("key-export-cancel").commit(
+                    Button::new("key-export-submit")
+                        .label(t!("keys.export_submit"))
+                        .loading(self.busy)
+                        .disabled(!ready)
+                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+                ),
             )
             .into_any_element()
     }

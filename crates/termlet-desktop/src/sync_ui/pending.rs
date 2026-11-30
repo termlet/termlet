@@ -4,7 +4,7 @@
 //! 在设置页中触发的同步遇到时自动打开；自动同步遇到时由标题栏的同步图标提示，在设置页中打开。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
@@ -17,6 +17,7 @@ use termlet_core::cloudsync::{Answer, Pending, SyncOutcome};
 
 use super::labels::{count_label, count_rows};
 use super::{cloud, describe, model, on_core};
+use crate::dialog_footer::DialogButtons;
 use crate::dialog_token::{DialogToken, close_own};
 use crate::prose::prose;
 use crate::t;
@@ -302,27 +303,21 @@ impl Render for PendingDialog {
                         .child(prose(error)),
                 )
             })
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
-                        Button::new("sync-pending-cancel")
-                            .ghost()
-                            .label(t!("sync_ui.pending.later"))
-                            .disabled(self.busy)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("sync-pending-submit")
-                            .map(|b| if deletes { b.danger() } else { b.primary() })
-                            .label(t!("sync_ui.pending.continue"))
-                            .loading(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
-            )
+            .child({
+                let submit = Button::new("sync-pending-submit")
+                    .label(t!("sync_ui.pending.continue"))
+                    .loading(self.busy)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
+                let buttons = DialogButtons::new().separator().cancel_with(
+                    Button::new("sync-pending-cancel")
+                        .label(t!("sync_ui.pending.later"))
+                        .disabled(self.busy),
+                );
+                if deletes {
+                    buttons.commit_danger(submit)
+                } else {
+                    buttons.commit(submit)
+                }
+            })
     }
 }

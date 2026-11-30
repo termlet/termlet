@@ -22,6 +22,7 @@ use termlet_core::model::TrustedHostCa;
 use termlet_core::ssh::host_ca::{self, HostCaError, KnownHostsReadError};
 
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::dialog_token::{DialogToken, close_own};
 use crate::notify::{self, Notice};
 use crate::prose::prose;
@@ -358,22 +359,12 @@ impl Render for AddForm {
                 this.child(div().text_sm().text_color(theme.danger).child(prose(error)))
             })
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("host-ca-cancel")
-                            .ghost()
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("host-ca-submit")
-                            .primary()
-                            .label(t!("known_hosts.ca_trust"))
-                            .disabled(empty)
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
+                DialogButtons::new().cancel("host-ca-cancel").commit(
+                    Button::new("host-ca-submit")
+                        .label(t!("known_hosts.ca_trust"))
+                        .disabled(empty)
+                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+                ),
             )
     }
 }
