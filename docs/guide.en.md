@@ -792,15 +792,28 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 ### Keyword highlighting
 
 - Colors error, failed, warning, ok, IPv4 and IPv6 addresses and so on.
-- Only in text the program has not colored, and not in full-screen programs such as vim.
-- Edit the rules (keywords or regular expressions) and colors, or turn it off, with the "Keyword highlighting" button in the title bar (the same as the Highlighting tab in Settings → Colors & Highlighting).
+- Only in text the program has not colored (if the program set a text or background color on any character of a match, the whole match is left alone), and not in full-screen programs such as vim.
+- Manage the rules, or turn highlighting off, with the "Keyword highlighting" button in the title bar (the same as the Highlighting tab in Settings → Colors & Highlighting).
+- The rule list has one rule per row: a drag handle, a checkbox to turn it on or off, a style sample ("Aa" on the terminal background, as it looks in the terminal), the name and the pattern.
+  - The checkbox turns a rule on or off directly; click a row to open the editor; "⋯" at the end of the row has Edit, Duplicate, Move up, Move down and Delete.
+  - Where rules overlap, the higher one wins: drag rows or move them up and down to change the order (for example to give 10.0.0.1 its own color over the IPv4 preset).
+  - Point at a row and the preview below shows only where that rule matches, with the number of matches at the end of the row (text taken by a higher rule doesn't count).
+- The editor:
+  - The name is optional: presets show their preset name (in the interface language), your own rules show the pattern.
+  - Match by keyword (literally) or by regular expression, optionally matching case. An invalid regular expression is explained under the field.
+  - Text colors and backgrounds come from the same list; the text color can be "Unchanged" to add only a background (for example a light yellow background behind WARN). A rule needs a text color, a background, or both.
+  - With a background, an "Unchanged" text color or one from the Auto group is picked to be readable on that background (light text on a dark background).
+  - The preview below shows only this rule; its sample text is the same as on the page.
+  - "Done" ("Add" for a new rule) only changes the page; the rules take effect when you click "Save" at the bottom of Settings. "Delete this rule" doesn't ask, since "Discard changes" can still bring it back before saving.
 - Colors:
   - The menu has three groups: red, green, yellow, blue, magenta and cyan take whichever of the scheme's normal and bright version is clearer on the background (mostly the bright one on dark schemes); Dark Red, Dark Green and so on always use colors 1–6 of the scheme; Bright Red, Bright Green and so on always use colors 9–14. On some schemes two groups share a color; the swatches in the menu show what you actually get.
-  - "Custom Color…" opens a color picker: click a color, or type a value (such as `#ff8800`) in the hex field and press Enter; click the swatch in front of the rule to change it later.
-  - A color that isn't clear enough on the background (contrast below 3:1) is darkened or lightened automatically, so the same color stays readable on light and dark schemes; the swatches, the menu and the preview in Settings show the color as it actually appears on the current scheme.
-  - When synced to 0.3.2 or earlier, rules with a dark, bright or custom color are shown in red (the rules themselves are kept); saving the settings in those versions changes their color to red.
-- "Add Preset" also offers URLs, MAC addresses, UUIDs, dates and times, and numbers (with their units, such as `230ms`); presets already in the list are checked, and a default rule deleted by mistake can be added back there. Presets in the list show their name in front of the pattern.
-- When rules overlap, the earlier one wins: presets are inserted in a fixed order (URLs first, numbers last), so an IP inside a URL or the numbers in a date are not colored on their own.
+  - "Custom Color…" opens a color picker: click a color, or type a value (such as `#ff8800`) in the hex field and press Enter; click the swatch to change it later.
+  - A text color that isn't clear enough on the background (contrast below 3:1) is darkened or lightened automatically, so the same color stays readable on light and dark schemes; the style samples, the menu and the preview show the color as it actually appears on the current scheme.
+  - Selections, search results and the cursor are drawn over highlights.
+- Older versions:
+  - When synced to 0.3.2 or earlier, rules with a dark, bright or custom color are shown in red (the rules themselves are kept); saving the settings in those versions changes their color to red and drops the names and backgrounds.
+  - 0.3.6 and earlier have no backgrounds or names (they are kept as they are and come back when syncing); a rule whose text color is "Unchanged" shows in red there.
+- "Add Preset" also offers URLs, MAC addresses, UUIDs, dates and times, and numbers (with their units, such as `230ms`); presets already in the list are checked, and a default rule deleted by mistake can be added back there. Presets are inserted in a fixed order (URLs first, numbers last), so an IP inside a URL or the numbers in a date are not colored on their own.
 - `\b` and `\B` in regular expressions use ASCII word boundaries, so text right next to Chinese counts as a boundary (in "连接failed", failed is a whole word).
 
 ### Terminal color schemes

@@ -39,6 +39,7 @@ icon_assets!(
         FolderPlus,
         FolderUp,
         GitCompare,
+        GripVertical,
         Highlighter,
         House,
         Keyboard,

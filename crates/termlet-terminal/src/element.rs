@@ -654,13 +654,17 @@ fn frame_from(
         }
         let mut fg: Rgb = palette.resolve(fg_color, colors);
         let mut bg: Rgb = palette.resolve(cell.bg, colors);
-        // 关键词高亮只给程序没有着色的文字换颜色、垫背景，之后照常暗淡、调整对比度；选中、查找画在它上面
+        let selected = selection.is_some_and(|s| s.contains_cell(point, wide, block_cursor));
+        // 关键词高亮只给程序没有着色的文字换颜色、垫背景，之后照常暗淡、调整对比度；选中、查找画在它上面。
+        // 选中时垫了背景的那处换回原来的文字颜色：文字颜色是按高亮的背景挑的，换成选区的底色后可能看不清
         if let Some(paint) = keywords
             .as_ref()
             .and_then(|k| k[row * columns + column].checked_sub(1))
             .and_then(|slot| keyword_paints.get(slot as usize))
         {
-            fg = paint.fg.unwrap_or(fg);
+            if !(selected && paint.bg.is_some()) {
+                fg = paint.fg.unwrap_or(fg);
+            }
             bg = paint.bg.unwrap_or(bg);
         }
         if flags.contains(CellFlags::DIM) {
@@ -678,7 +682,6 @@ fn frame_from(
         let mut fg = to_hsla(fg);
         let mut bg_hsla =
             (bg != background_rgb || flags.contains(CellFlags::INVERSE)).then(|| to_hsla(bg));
-        let selected = selection.is_some_and(|s| s.contains_cell(point, wide, block_cursor));
         if selected {
             bg_hsla = Some(selection_bg);
             if let Some(selection_fg) = selection_fg {

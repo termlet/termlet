@@ -207,11 +207,15 @@ pub struct RuleError {
 pub struct HighlightMatch {
     pub range: Range<usize>,
     pub style: HighlightStyle,
+    /// 命中的是传入的规则中的第几条（设置页的预览按它只显示一条）
+    pub rule: usize,
 }
 
 struct CompiledRule {
     regex: Regex,
     style: HighlightStyle,
+    /// 在传入的规则中的位置
+    index: usize,
 }
 
 /// 编译好的高亮规则。规则不变时界面共用同一个（放在 `Arc` 中经 [`crate::TerminalStyle`] 传给各个终端）。
@@ -250,6 +254,7 @@ impl Highlighter {
                     compiled.push(CompiledRule {
                         regex,
                         style: rule.style(),
+                        index,
                     });
                 }
                 Err(e) => errors.push(RuleError {
@@ -326,6 +331,7 @@ impl Highlighter {
                 found.push(HighlightMatch {
                     range,
                     style: rule.style,
+                    rule: rule.index,
                 });
                 if found.len() >= MAX_MATCHES_PER_LINE {
                     break 'rules;
@@ -593,11 +599,13 @@ mod tests {
             vec![
                 HighlightMatch {
                     range: 0..6,
-                    style: fg(HighlightColor::Red)
+                    style: fg(HighlightColor::Red),
+                    rule: 0,
                 },
                 HighlightMatch {
                     range: 7..10,
-                    style: fg(HighlightColor::Green)
+                    style: fg(HighlightColor::Green),
+                    rule: 1,
                 },
             ]
         );
@@ -698,6 +706,13 @@ mod tests {
             fg(orange),
             "匹配带着规则的样式"
         );
+        // 与规则在传入的列表中的位置（停用的、无效的也占位）
+        let rules: Vec<usize> = highlighter
+            .find_matches("d c f")
+            .iter()
+            .map(|m| m.rule)
+            .collect();
+        assert_eq!(rules, [5, 2, 7]);
         // 没有算好的颜色时：文字、背景各用配色中的颜色
         let ansi: [Rgb; 16] = std::array::from_fn(|i| Rgb {
             r: i as u8,
