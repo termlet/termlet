@@ -87,17 +87,35 @@ pub(crate) fn license() -> &'static str {
 /// 同时改这里，测试 `guide_chapters_exist` 核对两份指南中都还有这一章。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GuideChapter {
+    /// 终端
+    Terminal,
+    /// 同步
+    Sync,
+    /// 界面与设置
+    Interface,
+    /// 更新、诊断与卸载（使用统计、诊断信息、日志）
+    Diagnostics,
     /// 命令行工具与 AI
     CommandLine,
 }
 
 impl GuideChapter {
     #[cfg(test)]
-    const ALL: [GuideChapter; 1] = [GuideChapter::CommandLine];
+    const ALL: [GuideChapter; 5] = [
+        GuideChapter::Terminal,
+        GuideChapter::Sync,
+        GuideChapter::Interface,
+        GuideChapter::Diagnostics,
+        GuideChapter::CommandLine,
+    ];
 
     /// 中文、英文指南中的锚点。
     fn anchors(self) -> (&'static str, &'static str) {
         match self {
+            GuideChapter::Terminal => ("终端", "terminal"),
+            GuideChapter::Sync => ("同步", "sync"),
+            GuideChapter::Interface => ("界面与设置", "interface-and-settings"),
+            GuideChapter::Diagnostics => ("更新诊断与卸载", "updates-diagnostics-and-uninstalling"),
             GuideChapter::CommandLine => ("命令行工具与-ai", "command-line-tool-and-ai"),
         }
     }

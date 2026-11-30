@@ -6,11 +6,11 @@ sync_ui.nav:
   ja: 同期
   ko: 동기화
 sync_ui.description:
-  zh-CN: "在多台电脑之间同步主机、分组、凭据、密钥库、凭据档案、快捷命令、端口转发、工作区、终端配色与设置。数据放在你自己的位置（本机文件夹、WebDAV、S3 兼容存储或 GitHub Gist），用同步密码加密后才写入，存放的地方看不到任何内容。本地终端、应用锁、自动快照、检查更新、ssh-agent 地址、被堡垒机调起、会话日志等本机的设置，以及命令历史、审计日志、主机指纹不同步。"
-  en: "Syncs hosts, groups, credentials, the key library, credential profiles, snippets, port forwards, workspaces, color schemes and settings between computers. The data stays in a place you choose (a local folder, WebDAV, S3-compatible storage or a GitHub Gist) and is encrypted with your sync password before it is written, so nothing can be read there. Settings that belong to this computer (local terminals, app lock, automatic snapshots, update checks, the ssh-agent address, launching from bastion hosts, session logs), command history, the audit log and host fingerprints are not synced."
-  zh-TW: "在多台電腦之間同步主機、群組、認證資訊、金鑰庫、認證資訊設定檔、快速指令、連接埠轉送、工作區、終端機配色與設定。資料放在你自己的位置（本機資料夾、WebDAV、S3 相容儲存空間或 GitHub Gist），用同步密碼加密後才寫入，存放的地方看不到任何內容。本機終端機、應用程式鎖定、自動快照、檢查更新、ssh-agent 位址、由堡壘主機啟動、工作階段記錄等本機的設定，以及指令歷史記錄、稽核記錄、主機指紋不同步。"
-  ja: ホスト、グループ、認証情報、鍵ライブラリ、認証プロファイル、スニペット、ポート転送、ワークスペース、ターミナルの配色、設定を複数のコンピューター間で同期します。データは自分で選んだ場所（ローカルフォルダー、WebDAV、S3 互換ストレージ、GitHub Gist）に置かれ、同期パスワードで暗号化してから書き込まれるため、保存先からは内容を一切読み取れません。ローカルターミナル、アプリロック、自動スナップショット、更新の確認、ssh-agent のアドレス、要塞ホストからの起動、セッションログなどこのコンピューター固有の設定と、コマンド履歴、監査ログ、ホストキーは同期されません。
-  ko: 호스트, 그룹, 자격 증명, 키 라이브러리, 자격 증명 프로필, 스니펫, 포트 포워딩, 작업 영역, 터미널 색 구성표, 설정을 여러 컴퓨터 간에 동기화합니다. 데이터는 직접 정한 위치(로컬 폴더, WebDAV, S3 호환 스토리지, GitHub Gist)에 두며, 동기화 비밀번호로 암호화한 뒤에 쓰므로 저장 위치에서는 어떤 내용도 볼 수 없습니다. 로컬 터미널, 앱 잠금, 자동 스냅샷, 업데이트 확인, ssh-agent 주소, 배스천 호스트에서 시작, 세션 로그 등 이 컴퓨터의 설정과 명령 기록, 감사 로그, 호스트 키는 동기화하지 않습니다.
+  zh-CN: 在多台电脑之间同步主机、凭据、快捷命令与设置，用同步密码加密后才写入。
+  en: Syncs hosts, credentials, snippets and settings between computers, encrypted with your sync password before they're written.
+  zh-TW: 在多台電腦之間同步主機、認證資訊、快速指令與設定，用同步密碼加密後才寫入。
+  ja: ホスト、認証情報、スニペット、設定を複数のコンピューター間で同期します。同期パスワードで暗号化してから書き込みます。
+  ko: 호스트, 자격 증명, 스니펫, 설정을 여러 컴퓨터 간에 동기화하며, 동기화 비밀번호로 암호화한 뒤에 씁니다.
 sync_ui.form.target:
   zh-CN: "同步位置"
   en: "Sync location"
@@ -48,11 +48,11 @@ sync_ui.form.folder:
   ja: フォルダー
   ko: 폴더
 sync_ui.form.folder_hint:
-  zh-CN: "可以选 OneDrive、坚果云、iCloud 等网盘的同步目录，由网盘在电脑之间传送；也可以是 U 盘。"
-  en: "You can pick a folder synced by OneDrive, Nutstore, iCloud or another cloud drive, which carries it between computers, or a USB drive."
-  zh-TW: "可以選 OneDrive、堅果雲、iCloud 等雲端硬碟的同步目錄，由雲端硬碟在電腦之間傳送；也可以是 USB 隨身碟。"
-  ja: OneDrive、Nutstore、iCloud などのクラウドストレージの同期フォルダーを選ぶと、クラウドストレージがコンピューター間でデータを運びます。USB メモリも使えます。
-  ko: OneDrive, Nutstore, iCloud 등 클라우드 드라이브의 동기화 폴더를 선택하면 클라우드 드라이브가 컴퓨터 간에 전달합니다. USB 드라이브도 사용할 수 있습니다.
+  zh-CN: 可以选网盘的同步目录（如 OneDrive、坚果云），也可以是 U 盘。
+  en: A folder synced by a cloud drive (such as OneDrive or Nutstore), or a USB drive.
+  zh-TW: 可以選雲端硬碟的同步目錄（如 OneDrive、堅果雲），也可以是 USB 隨身碟。
+  ja: クラウドストレージの同期フォルダー（OneDrive、Nutstore など）や USB メモリを選べます。
+  ko: 클라우드 드라이브의 동기화 폴더(OneDrive, Nutstore 등)나 USB 드라이브를 선택할 수 있습니다.
 sync_ui.form.folder_placeholder:
   zh-CN: "选择或填写文件夹的完整路径"
   en: "Choose a folder or enter its full path"
@@ -240,11 +240,11 @@ sync_ui.form.password_placeholder:
   ja: "%{min} 文字以上"
   ko: "%{min}자 이상"
 sync_ui.form.password_hint:
-  zh-CN: "所有电脑使用同一个同步密码：第一台电脑设置时确定，其他电脑输入同一个。它用来加密同步的数据，忘记后无法解开，请牢记。"
-  en: "Every computer uses the same sync password: it is chosen on the first computer, and the others enter the same one. It encrypts the synced data and cannot be recovered if forgotten."
-  zh-TW: "所有電腦使用同一個同步密碼：第一台電腦設定時決定，其他電腦輸入同一個。它用來加密同步的資料，忘記後無法解開，請牢記。"
-  ja: すべてのコンピューターで同じ同期パスワードを使います。最初のコンピューターで設定時に決め、ほかのコンピューターでは同じものを入力します。同期するデータの暗号化に使われ、忘れると復号できないので、必ず覚えておいてください。
-  ko: 모든 컴퓨터가 같은 동기화 비밀번호를 사용합니다. 첫 번째 컴퓨터에서 설정할 때 정하고, 다른 컴퓨터에서는 같은 비밀번호를 입력합니다. 동기화하는 데이터를 암호화하는 데 쓰이며 잊어버리면 풀 수 없으니 꼭 기억해 두세요.
+  zh-CN: 所有电脑用同一个同步密码；忘记后同步的数据无法解开，请牢记。
+  en: Every computer uses the same sync password. It can't be recovered if forgotten, so keep it safe.
+  zh-TW: 所有電腦使用同一個同步密碼；忘記後同步的資料無法解開，請牢記。
+  ja: すべてのコンピューターで同じ同期パスワードを使います。忘れると復号できないので、必ず覚えておいてください。
+  ko: 모든 컴퓨터가 같은 동기화 비밀번호를 사용합니다. 잊어버리면 풀 수 없으니 꼭 기억해 두세요.
 sync_ui.form.confirm:
   zh-CN: "再次输入同步密码"
   en: "Enter the sync password again"

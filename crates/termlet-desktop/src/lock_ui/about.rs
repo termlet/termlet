@@ -722,40 +722,31 @@ impl AboutExtras {
 impl AboutExtras {
     /// 日志的详细程度：排查问题时调高；启动时用参数或环境变量指定了的，说明这里的选项暂不起作用。
     fn render_log_level(&self, hits: &Hits, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let overridden = termlet_core::logging::overridden();
+        // 与别处的字段一样：标签在上，下拉框按内容定宽
         let level = v_flex()
             .gap_1()
+            .child(section::subheading(t!("lock_ui.diag.log_level.label")))
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(div().text_sm().child(t!("lock_ui.diag.log_level.label")))
-                    .child(
-                        div().w(gpui_kit::rems(16.)).child(
-                            crate::choice::select(&self.log_level)
-                                .id("diag-log-level")
-                                .small(),
-                        ),
-                    ),
+                div().w(gpui_kit::rems(16.)).child(
+                    crate::choice::select(&self.log_level)
+                        .id("diag-log-level")
+                        .small(),
+                ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("lock_ui.diag.log_level.hint"))),
-            )
+            .child(section::hint(t!("lock_ui.diag.log_level.hint"), cx))
+            // 启动时另外指定了：这里的选项暂不起作用，是要留意的状态
             .when_some(overridden, |this, source| {
-                this.child(
-                    div()
-                        .id("diag-log-level-overridden")
-                        .test_support()
-                        .text_xs()
-                        .text_color(cx.theme().warning)
-                        .child(prose(t!(
+                this.child(div().id("diag-log-level-overridden").test_support().child(
+                    section::status(
+                        Tone::Attention,
+                        t!(
                             "lock_ui.diag.log_level.overridden",
                             source = source.describe()
-                        ))),
-                )
+                        ),
+                        cx,
+                    ),
+                ))
             });
         hits.mark(level, "diag-log-level", cx)
     }

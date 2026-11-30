@@ -66,6 +66,7 @@ use highlight::HighlightPage;
 use known_hosts::KnownHostsPage;
 use local::LocalPage;
 use schemes::SchemesPage;
+use section::Tone;
 use shortcuts::ShortcutsPage;
 use startup::StartupSection;
 use toolbar::ToolbarPage;
@@ -134,6 +135,10 @@ impl Page {
     /// 页标题行尾的“用户指南 ↗”链到的一章（放不下的说明都在那里）；没有时不显示。
     fn guide(self) -> Option<crate::website::GuideChapter> {
         match self {
+            Page::General => Some(crate::website::GuideChapter::Interface),
+            Page::Terminal => Some(crate::website::GuideChapter::Terminal),
+            Page::Sync => Some(crate::website::GuideChapter::Sync),
+            Page::Privacy => Some(crate::website::GuideChapter::Diagnostics),
             Page::Cli => Some(crate::website::GuideChapter::CommandLine),
             _ => None,
         }
@@ -627,7 +632,10 @@ impl SettingsForm {
             cx.observe(&font_family, |this, _, cx| this.refresh_dirty(cx)),
             cx.observe(&right_click, |this, _, cx| this.refresh_dirty(cx)),
             cx.observe(&startup, |this, _, cx| this.refresh_dirty(cx)),
-            cx.observe(&toolbar, |this, _, cx| this.refresh_dirty(cx)),
+            cx.observe(&toolbar, |this, _, cx| {
+                this.refresh_dirty(cx);
+                cx.notify();
+            }),
             cx.observe(&highlight, |this, _, cx| this.refresh_dirty(cx)),
             cx.observe(&local_page, |this, _, cx| this.refresh_dirty(cx)),
             cx.observe(&shortcuts, |this, _, cx| this.refresh_dirty(cx)),
@@ -1072,13 +1080,90 @@ impl SettingsForm {
 
     /// 一节可以展开、收起的标题。
     fn fold_header(&self, fold: Fold, cx: &mut Context<Self>) -> Field {
-        let header = field().child(section::fold(
-            fold.id(),
-            fold.title(),
-            self.folds.contains(&fold),
-            cx.listener(move |this, _, _, cx| this.toggle_fold(fold, cx)),
-        ));
+        let summary = self.fold_summary(fold, cx);
+        let header = field().child(
+            section::fold(
+                fold.id(),
+                fold.title(),
+                self.folds.contains(&fold),
+                cx.listener(move |this, _, _, cx| this.toggle_fold(fold, cx)),
+            )
+            .summary(summary),
+        );
         self.hits.mark(header, fold.id(), cx)
+    }
+
+    /// 收起的一节行尾的摘要：里面最重要的一两个状态（按草稿中的值），收起时也看得到。
+    fn fold_summary(&self, fold: Fold, cx: &App) -> impl IntoElement + use<> {
+        let terminal = &self.draft.terminal;
+        let neutral = |text: SharedString| section::status(Tone::Neutral, text, cx);
+        let mut items = Vec::new();
+        match fold {
+            Fold::Toolbar => items.push(neutral(t!(
+                "settings.summary.toolbar",
+                count = self.toolbar.read(cx).shown_count()
+            ))),
+            Fold::StatusBar => {
+                items.push(neutral(if !terminal.monitor && !terminal.latency {
+                    t!("settings.summary.status_bar_off")
+                } else {
+                    match terminal.monitor_bar {
+                        MonitorBar::Full => t!("settings.summary.status_bar_full"),
+                        MonitorBar::Compact => t!("settings.summary.status_bar_compact"),
+                    }
+                }));
+                if terminal.notify_command_done {
+                    items.push(neutral(t!("settings.summary.notify_on")));
+                }
+            }
+            Fold::FileTransfer => items.push(neutral(if terminal.file_transfer {
+                t!("settings.summary.transfer_on")
+            } else {
+                t!("settings.summary.transfer_off")
+            })),
+            Fold::Logs => {
+                items.push(neutral(if terminal.session_log {
+                    t!("settings.summary.log_on")
+                } else {
+                    t!("settings.summary.log_off")
+                }));
+                // 录制输入会记下密码：收起时也提醒
+                if terminal.record_input {
+                    items.push(section::status(
+                        Tone::Attention,
+                        t!("settings.summary.record_input"),
+                        cx,
+                    ));
+                }
+            }
+            Fold::History => {
+                items.push(neutral(if terminal.command_history {
+                    t!("settings.summary.history_on")
+                } else {
+                    t!("settings.summary.history_off")
+                }));
+                if terminal.command_history && terminal.command_suggest {
+                    items.push(neutral(t!("settings.summary.suggest_on")));
+                }
+            }
+            Fold::ConnectionAdvanced => {
+                let set = [
+                    &self.agent_path,
+                    &self.x11_display,
+                    &self.local_proxy,
+                    &self.local_proxy_port,
+                ]
+                .into_iter()
+                .filter(|input| !input.read(cx).value().trim().is_empty())
+                .count();
+                items.push(neutral(if set == 0 {
+                    t!("settings.summary.connection_defaults")
+                } else {
+                    t!("settings.summary.connection_customized", count = set)
+                }));
+            }
+        }
+        h_flex().flex_none().gap_3().children(items)
     }
 
     // ------------------------------------------------------------ 搜索
@@ -1679,6 +1764,12 @@ impl SettingsForm {
             )
         };
         v_form()
+            // 外观：语言、主题、图标与界面大小
+            .child(field().child(section::heading(
+                t!("settings.section.appearance"),
+                true,
+                cx,
+            )))
             .child(
                 // 语言、主题与图标一行
                 field().child(
@@ -1720,11 +1811,21 @@ impl SettingsForm {
                     field()
                         .label(t!("settings.ui_scale"))
                         .description(prose(scale_hint))
-                        .child(crate::choice::select(&self.ui_scale).id("settings-ui-scale")),
+                        .child(
+                            div().w(rems(16.)).child(
+                                crate::choice::select(&self.ui_scale).id("settings-ui-scale"),
+                            ),
+                        ),
                     "settings-ui-scale",
                     cx,
                 ),
             )
+            // 窗口与 Tab
+            .child(field().child(section::heading(
+                t!("settings.section.window_tabs"),
+                false,
+                cx,
+            )))
             .child(self.checkbox(
                 "settings-confirm-close",
                 t!("settings.confirm_close"),
@@ -1777,23 +1878,8 @@ impl SettingsForm {
                 |this| &mut this.local.window.group_tabs_by_host,
                 cx,
             ))
-            .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.remote_editor"))
-                        .description_fn(move |_, _| {
-                            v_flex()
-                                .gap_1()
-                                .child(prose(t!("settings.remote_editor_hint")))
-                                .child(prose(editors_found.clone()))
-                        })
-                        .child(
-                            crate::choice::select(&self.remote_editor).id("settings-remote-editor"),
-                        ),
-                    "settings-remote-editor",
-                    cx,
-                ),
-            )
+            // 启动与外部程序
+            .child(field().child(section::heading(t!("settings.section.startup"), false, cx)))
             .child(
                 self.hits.mark(
                     field()
@@ -1801,6 +1887,33 @@ impl SettingsForm {
                         .description(prose(t!("startup_open.hint")))
                         .child(self.startup.clone()),
                     "settings-startup",
+                    cx,
+                ),
+            )
+            .child(
+                self.hits.mark(
+                    field()
+                        .label(t!("settings.remote_editor"))
+                        .description(prose(t!("settings.remote_editor_hint")))
+                        .child(
+                            // 装了哪些编辑器是状态，放在下拉框右边
+                            h_flex()
+                                .gap_3()
+                                .child(
+                                    div().w(rems(20.)).child(
+                                        crate::choice::select(&self.remote_editor)
+                                            .id("settings-remote-editor"),
+                                    ),
+                                )
+                                .child(
+                                    div()
+                                        .id("settings-remote-editor-found")
+                                        .test_support()
+                                        .min_w_0()
+                                        .child(section::status(Tone::Neutral, editors_found, cx)),
+                                ),
+                        ),
+                    "settings-remote-editor",
                     cx,
                 ),
             )
@@ -1878,7 +1991,7 @@ impl SettingsForm {
                     h_flex()
                         .gap_3()
                         .child(
-                            div().flex_1().child(
+                            div().w(rems(8.)).child(
                                 self.hits.mark(
                                     field().label(t!("settings.font_size")).child(
                                         Input::new(&self.font_size).id("settings-font-size"),
@@ -1889,7 +2002,7 @@ impl SettingsForm {
                             ),
                         )
                         .child(
-                            div().flex_1().child(
+                            div().w(rems(8.)).child(
                                 self.hits.mark(
                                     field().label(t!("settings.scrollback")).child(
                                         Input::new(&self.scrollback).id("settings-scrollback"),
@@ -2127,13 +2240,7 @@ impl SettingsForm {
                     )
                     // 开启时说明风险：输入的密码也会写进文件
                     .when(self.draft.terminal.record_input, |this| {
-                        this.child(
-                            div()
-                                .pl_6()
-                                .text_xs()
-                                .text_color(cx.theme().warning)
-                                .child(prose(t!("settings.record_input_warning"))),
-                        )
+                        this.child(section::warning(t!("settings.record_input_warning"), cx).pl_6())
                     }),
                 )
                 .child(
@@ -2170,29 +2277,30 @@ impl SettingsForm {
                     |this| &mut this.draft.terminal.command_history,
                     cx,
                 ))
+                .child(self.hits.mark(
+                    field().child(div().pl_6().child(self.render_shell_snippets(cx))),
+                    "settings-shell-integration",
+                    cx,
+                ))
+                .child(self.command_suggest_field(cx))
+                // 清空不能恢复：放在这一节最后，与上面的选项隔开
                 .child(
                     self.hits.mark(
                         field().child(
-                            v_flex()
-                                .pl_6()
-                                .gap_2()
-                                .items_start()
-                                .child(
-                                    Button::new("settings-clear-history")
-                                        .outline()
-                                        .small()
-                                        .label(t!("settings.clear_history"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.confirm_clear_history(window, cx)
-                                        })),
-                                )
-                                .child(self.render_shell_snippets(cx)),
+                            h_flex().pt_2().child(
+                                Button::new("settings-clear-history")
+                                    .outline()
+                                    .small()
+                                    .label(t!("settings.clear_history"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.confirm_clear_history(window, cx)
+                                    })),
+                            ),
                         ),
                         "settings-clear-history",
                         cx,
                     ),
                 )
-                .child(self.command_suggest_field(cx))
             })
             .into_any_element()
     }

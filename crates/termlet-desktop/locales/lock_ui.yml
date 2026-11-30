@@ -510,11 +510,11 @@ lock_ui.privacy.usage:
   ja: 匿名の使用状況の統計を送信
   ko: 익명 사용 통계 보내기
 lock_ui.privacy.usage_hint:
-  zh-CN: "每天最多一次，内容是版本、系统、CPU 架构、界面语言等，以及上次发送以来用过哪些功能（只有名称），不含主机、命令、文件，也不带任何能识别这台电脑的标识。服务器另外按网络地址推断国家或地区（地址不保存），只保存每天的计数。为防滥用，Cloudflare 会按网络地址限制请求频率；被拦下的请求会在 Cloudflare 的安全日志中短期留下网络地址，Termlet 不读取、不保存。"
-  en: "At most once a day: things like the version, operating system, CPU architecture and interface language, plus which features were used since the last message (names only). No hosts, commands or files, and nothing that identifies this computer. The server also works out the country or region from the network address (without storing it) and keeps only daily counts. To prevent abuse, Cloudflare rate-limits requests by network address; blocked requests may briefly appear with their address in Cloudflare's security logs. Termlet itself does not read or store addresses."
-  zh-TW: "每天最多一次，內容是版本、系統、CPU 架構、介面語言等，以及上次傳送以來用過哪些功能（只有名稱），不含主機、指令、檔案，也不帶任何能識別這台電腦的識別碼。伺服器另外依網路位址推斷國家或地區（位址不儲存），只儲存每天的計數。為防止濫用，Cloudflare 會依網路位址限制要求的頻率；被阻擋的要求會在 Cloudflare 的安全性記錄中短期留下網路位址，Termlet 不讀取、不儲存。"
-  ja: 送信は 1 日に 1 回までで、内容はバージョン、OS、CPU アーキテクチャ、表示言語など、および前回の送信以降に使った機能（名前だけ）です。ホスト、コマンド、ファイルは含まず、このコンピューターを識別できる情報も一切含みません。サーバー側ではネットワークアドレスから国または地域を推定しますが（アドレスは保存しません）、保存するのは 1 日ごとの件数だけです。不正利用を防ぐため、Cloudflare はネットワークアドレスごとにリクエストの頻度を制限しています。ブロックされたリクエストは、Cloudflare のセキュリティログにネットワークアドレスが短期間残ることがあります。Termlet はそれを読み取ることも保存することもありません。
-  ko: 하루에 한 번까지 보내며, 내용은 버전, 운영 체제, CPU 아키텍처, 표시 언어 등과 지난 전송 이후 사용한 기능(이름만)입니다. 호스트, 명령, 파일은 포함하지 않으며 이 컴퓨터를 식별할 수 있는 정보도 전혀 포함하지 않습니다. 서버는 네트워크 주소로 국가 또는 지역을 추정하지만(주소는 저장하지 않음) 날마다의 횟수만 저장합니다. 남용을 막기 위해 Cloudflare는 네트워크 주소별로 요청 빈도를 제한하며, 차단된 요청은 Cloudflare 보안 로그에 네트워크 주소가 잠시 남을 수 있습니다. Termlet은 이를 읽거나 저장하지 않습니다.
+  zh-CN: 每天最多一次，只含版本、系统与用过的功能名，不含主机与命令。
+  en: At most once a day, with only the version, system and names of features used; no hosts or commands.
+  zh-TW: 每天最多一次，只含版本、系統與用過的功能名稱，不含主機與指令。
+  ja: 送信は 1 日に 1 回までで、バージョン、OS、使った機能の名前だけを含みます。ホストやコマンドは含みません。
+  ko: 하루에 한 번까지 보내며 버전, 운영 체제, 사용한 기능의 이름만 포함합니다. 호스트와 명령은 포함하지 않습니다.
 lock_ui.privacy.usage_view:
   zh-CN: "查看发送的内容…"
   en: "View what is sent…"
@@ -600,11 +600,11 @@ lock_ui.diag.log_level.full:
   ja: 最も詳細（SSH、SFTP プロトコルの詳細を含む）
   ko: 가장 자세히(SSH, SFTP 프로토콜 세부 정보 포함)
 lock_ui.diag.log_level.hint:
-  zh-CN: 保存后立即生效。详细的日志可能很大，问题排查完请改回普通；日志中不记密码、私钥与命令内容。也可以用启动参数 --log-level detailed（或 --verbose）、--log-level full 指定。
-  en: Takes effect as soon as you save. Detailed logs can grow large, so switch back to Normal when you're done; passwords, private keys and commands are never logged. You can also start Termlet with --log-level detailed (or --verbose) or --log-level full.
-  zh-TW: 儲存後立即生效。詳細的記錄可能很大，問題排解完請改回一般；記錄中不會記下密碼、私密金鑰與指令內容。也可以用啟動參數 --log-level detailed（或 --verbose）、--log-level full 指定。
-  ja: 保存するとすぐに反映されます。詳細なログはサイズが大きくなることがあるため、問題の調査が終わったら「標準」に戻してください。パスワード、秘密鍵、コマンドの内容はログに記録されません。起動オプション --log-level detailed（または --verbose）、--log-level full でも指定できます。
-  ko: 저장하면 바로 적용됩니다. 자세한 로그는 크기가 커질 수 있으므로 문제 해결이 끝나면 '보통'으로 되돌리세요. 비밀번호, 개인 키, 명령 내용은 로그에 기록하지 않습니다. 시작 옵션 --log-level detailed(또는 --verbose), --log-level full로도 지정할 수 있습니다.
+  zh-CN: 保存后立即生效；详细的日志可能很大，排查完改回普通。
+  en: Takes effect as soon as you save. Detailed logs can grow large, so switch back to Normal when you're done.
+  zh-TW: 儲存後立即生效；詳細的記錄可能很大，排解完改回一般。
+  ja: 保存するとすぐに反映されます。詳細なログは大きくなることがあるため、調査が終わったら「標準」に戻してください。
+  ko: 저장하면 바로 적용됩니다. 자세한 로그는 크기가 커질 수 있으므로 문제 해결이 끝나면 '보통'으로 되돌리세요.
 lock_ui.diag.log_level.overridden:
   zh-CN: 这次启动时已经用 %{source} 指定了详细程度，这里的选项要到下次正常启动时才起作用。
   en: The detail level was set with %{source} when Termlet started, so this option takes effect the next time it starts normally.
@@ -636,11 +636,11 @@ lock_ui.diag.crash_report:
   ja: クラッシュレポートを自動的に送信
   ko: 충돌 보고서 자동으로 보내기
 lock_ui.diag.crash_report_hint:
-  zh-CN: "只发送版本、系统和出错位置，发送前去除主机地址、用户名和命令内容；不发送内存转储。崩溃信息始终会写入本地日志"
-  en: "Only the version, system and where the error happened are sent, with host addresses, usernames and commands removed. Memory dumps are never sent. Crashes are always written to the local log"
-  zh-TW: "只傳送版本、系統和出錯位置，傳送前會去除主機位址、使用者名稱和指令內容；不傳送記憶體傾印。當機資訊一律會寫入本機記錄"
-  ja: 送信するのはバージョン、OS、エラーの発生箇所だけで、送信前にホストのアドレス、ユーザー名、コマンドの内容を取り除きます。メモリダンプは送信しません。クラッシュの情報は常にローカルのログに書き込まれます
-  ko: 버전, 운영 체제, 오류가 난 위치만 보내며, 보내기 전에 호스트 주소, 사용자 이름, 명령 내용을 제거합니다. 메모리 덤프는 보내지 않습니다. 충돌 정보는 항상 로컬 로그에 기록됩니다
+  zh-CN: 只发送版本、系统与出错位置，去掉主机、用户名与命令内容
+  en: Only the version, system and where the error happened, with hosts, usernames and commands removed
+  zh-TW: 只傳送版本、系統與出錯位置，去除主機、使用者名稱與指令內容
+  ja: 送信するのはバージョン、OS、エラーの発生箇所だけで、ホスト、ユーザー名、コマンドの内容は取り除きます
+  ko: 버전, 운영 체제, 오류가 난 위치만 보내며 호스트, 사용자 이름, 명령 내용은 제거합니다
 lock_ui.crash.notice_title:
   zh-CN: "Termlet 上次运行时出错了"
   en: "Termlet ran into a problem last time"

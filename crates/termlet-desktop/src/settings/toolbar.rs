@@ -29,6 +29,11 @@ impl ToolbarPage {
         }
     }
 
+    /// 显示几个按钮（草稿中的；“工具栏”收起时的摘要）。
+    pub(super) fn shown_count(&self) -> usize {
+        self.entries.iter().filter(|(_, shown)| *shown).count()
+    }
+
     /// 写进本机设置的草稿。
     pub(super) fn apply(&self, local: &mut LocalSettings) {
         local.window.toolbar = toolbar::to_saved(&self.entries, &self.unknown);

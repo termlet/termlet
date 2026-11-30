@@ -6,11 +6,11 @@ startup_open.label:
   ja: 起動時に開く
   ko: 시작할 때 열기
 startup_open.hint:
-  zh-CN: 只在启动 Termlet 时打开，新窗口不打开；保险库、应用锁解锁后才打开，已经打开的主机不重复打开。只对这台电脑生效。
-  en: Opens only when Termlet starts, not in new windows, and only after the vault and App Lock are unlocked. Hosts that are already open aren't opened again. Applies to this computer only.
-  zh-TW: 只在啟動 Termlet 時開啟，新視窗不開啟；保險庫、應用程式鎖定解鎖後才開啟，已經開啟的主機不重複開啟。只對這台電腦生效。
-  ja: Termlet の起動時にだけ開きます。新しいウィンドウでは開きません。保管庫とアプリロックのロック解除後に開き、すでに開いているホストは重ねて開きません。このコンピューターにのみ適用されます。
-  ko: Termlet을 시작할 때만 열며 새 창에서는 열지 않습니다. 보관함과 앱 잠금이 해제된 뒤에 열고, 이미 열려 있는 호스트는 다시 열지 않습니다. 이 컴퓨터에만 적용됩니다.
+  zh-CN: 只在启动 Termlet 时打开，新窗口不打开；只对这台电脑生效。
+  en: Opens only when Termlet starts, not in new windows. Applies to this computer only.
+  zh-TW: 只在啟動 Termlet 時開啟，新視窗不開啟；只對這台電腦生效。
+  ja: Termlet の起動時にだけ開き、新しいウィンドウでは開きません。このコンピューターにのみ適用されます。
+  ko: Termlet을 시작할 때만 열며 새 창에서는 열지 않습니다. 이 컴퓨터에만 적용됩니다.
 startup_open.nothing:
   zh-CN: 不额外打开
   en: Nothing

@@ -602,7 +602,7 @@ Default shortcuts:
   - Use "Start Recording" / "Stop Recording" under "Logging and Recording ›" in the tab menu or in the command palette, or turn on "Record sessions automatically" under Terminal in a host's settings.
   - A recording keeps the screen changes with their timing (colors, full-screen programs like vim and terminal resizes included) in the asciicast v2 format (`.cast`, playable with asciinema).
   - It starts with a copy of the current screen, and recording tabs show a red dot and the elapsed time.
-  - Input is not recorded by default (it may contain passwords); turn on "Also record input in session recordings" under Settings → Terminal to include it.
+  - Input is not recorded by default (it may contain passwords); turn on "Also record input in session recordings" under Settings → Terminal to include what you type and paste (sudo passwords filled in by the app are not recorded). Recordings then contain passwords that aren't shown on screen, so turn it on only when needed and keep the recordings safe; while it's on, "Session logs and recording" reminds you even when collapsed.
   - Everything shown in the terminal is recorded, so check a recording before sharing it. Recordings keep the raw output, which includes text programs wrote to the clipboard (OSC 52); playback never writes the clipboard.
   - The file is completed when you stop, close the tab, or the session ends or disconnects, and the notification lets you play it right away.
   - Recordings are saved to `{data folder}/recordings/` (the folder can be changed), named after the host and the start time, up to 256MB each.
@@ -1534,7 +1534,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
   | GitHub Gist | a personal access token | a classic token with the `gist` scope, or a fine-grained token with read and write access to Gists; leave the Gist empty to find Termlet's Gist in the account, or create a secret Gist if there is none |
 
 - Optionally "Test connection", then set a sync password and click "Start syncing".
-- On other computers, choose the same location and enter the same sync password.
+- On other computers, choose the same location and enter the same sync password. The sync password is set on the first computer; it encrypts the synced data and can't be recovered if forgotten, so keep it safe.
 - WebDAV and S3 addresses must use `https://` by default:
   - for a NAS or MinIO on your local network over `http://`, check "Allow insecure HTTP" (the user name and password or the requests can then be seen or tampered with by others on the same network, while the synced data stays encrypted);
   - this choice belongs to this computer only.
@@ -1575,10 +1575,12 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 
 ### Settings pages
 
+Each page explains its settings in a line or so, with the details in this guide: General, Terminal, Sync, Privacy & Diagnostics and AI & automation have "User guide ↗" next to the page title, which opens the matching chapter in your browser.
+
 | Page | Contents |
 |---|---|
-| General | language, appearance (light / dark / follow the system), icons (color / monochrome, for file icons and system and brand logos), interface size, confirm before closing, show addresses in the host list, minimize to the system tray when closing the window (Windows), transfer progress on the taskbar (Windows, macOS, Linux), tab position, opening remote folders in an editor, open at startup; a Toolbar section (collapsed by default): which title bar buttons to show and in what order |
-| Terminal | Appearance: color scheme, font size (13 by default), scrollback, font, cursor style and blinking; Behavior: copy on select, right-click behavior, check before pasting, sudo password filling; collapsed by default: Status bar and notifications (resource usage and network latency, full / compact status bar, new-output markers, notifications when long commands or transfers finish), File transfers (detecting ZModem and trzsz, clearing finished transfers), Session logs and recording (folders, recording input), Command history and suggestions (clearing the history, shell integration snippets, command suggestions) |
+| General | Appearance: language, appearance (light / dark / follow the system), icons (color / monochrome, for file icons and system and brand logos), interface size; Windows and tabs: confirm before closing, show addresses in the host list, minimize to the system tray when closing the window (Windows), transfer progress on the taskbar (Windows, macOS, Linux), tab position, grouping tabs by host in the side list; Startup and other apps: open at startup, opening remote folders in an editor (with the editors found on this computer next to it); a Toolbar section (collapsed by default, showing how many buttons are shown): which title bar buttons to show and in what order |
+| Terminal | Appearance: color scheme, font size (13 by default), scrollback, font, cursor style and blinking; Behavior: copy on select, right-click behavior, check before pasting, sudo password filling; collapsed by default (each shows what's inside at the end of its row, such as "Status bar: compact" or "No automatic logs"): Status bar and notifications (resource usage and network latency, full / compact status bar, new-output markers, notifications when long commands or transfers finish), File transfers (detecting ZModem and trzsz, clearing finished transfers), Session logs and recording (folders, recording input), Command history and suggestions (shell integration snippets, command suggestions, clearing the history) |
 | Local Terminals | the one opened by default, which ones show under This Computer in the sidebar, editing and hiding detected ones, adding your own; "Open Termlet here" in the File Explorer context menu (Windows) |
 | Colors & Highlighting | two tabs: color schemes and keyword highlighting |
 | Connection | keepalive interval, automatic reconnection, identifying the remote system after connecting, opening by bastion hosts and other programs; collapsed by default, "ssh-agent, X11 and local proxy": ssh-agent address, local X display, the local proxy lent to servers and its port, confirmed proxy commands |

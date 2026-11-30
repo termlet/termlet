@@ -391,12 +391,17 @@ pub(super) static ITEMS: &[Item] = &[
     folded(
         Page::Terminal,
         Fold::History,
-        "settings-clear-history",
+        "settings-shell-integration",
         &[
-            "settings.clear_history",
             "settings.shell_integration",
             "settings.shell_integration_hint",
         ],
+    ),
+    folded(
+        Page::Terminal,
+        Fold::History,
+        "settings-clear-history",
+        &["settings.clear_history"],
     ),
     folded(
         Page::Terminal,
