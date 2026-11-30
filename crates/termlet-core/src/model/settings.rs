@@ -383,14 +383,21 @@ impl From<HighlightFields> for HighlightSettings {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct HighlightRule {
+    /// 名称（0.3.7 起，可选）：空时设置页显示预设名或关键词
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
     pub pattern: String,
     pub regex: bool,
     pub case_sensitive: bool,
-    /// 颜色：终端配色中的颜色名（red、yellow……，深浅配色下各自取对应的颜色）、深色（darkRed……）、亮色
-    /// （brightRed……）或自定义的 `#rrggbb`，写法见 [`crate::schemes::HighlightColor`]。0.3.3 起的这几种也写在这个
-    /// 字段中、不另加字段：0.3.2 及之前的版本读到不认识的值按红色显示，原样保留、同步；另加的字段会被它们在同步时
-    /// 丢掉（规则没有 `extra`），再传回来
+    /// 文字颜色：终端配色中的颜色名（red、yellow……，深浅配色下各自取对应的颜色）、深色（darkRed……）、亮色
+    /// （brightRed……）或自定义的 `#rrggbb`，写法见 [`crate::schemes::HighlightColor`]；空为不改变（0.3.7 起，只垫
+    /// 背景色）。0.3.3 起的这几种也写在这个字段中、不另加字段：0.3.2 及之前的版本读到不认识的值（包括空）按红色
+    /// 显示，原样保留、同步；另加的字段会被它们在同步时丢掉（规则没有 `extra`），再传回来
     pub color: String,
+    /// 背景色（0.3.7 起），写法与 `color` 相同；空为没有背景色。0.3.3–0.3.6 原样保留在 `extra` 中，0.3.2 及之前
+    /// 同步时会丢掉
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub background: String,
     pub enabled: bool,
     /// 以后的版本新加的字段（0.3.3 起保留）
     #[serde(flatten)]
@@ -933,7 +940,7 @@ mod tests {
                 {"pattern": "ERROR", "regex": false, "caseSensitive": true, "color": "brightRed", "enabled": true},
                 {"pattern": "slow", "regex": false, "caseSensitive": false, "color": "#ff8800", "enabled": true},
                 {"pattern": "x", "regex": true, "caseSensitive": false, "color": "dim", "enabled": false,
-                 "background": "#202020", "style": {"bold": true}},
+                 "style": {"bold": true}},
             ],
             "rulesVersion": 2,
         });
@@ -941,8 +948,54 @@ mod tests {
         assert_eq!(read.rules[0].color, "brightRed");
         assert_eq!(read.rules[1].color, "#ff8800");
         assert_eq!(read.rules[2].color, "dim", "不认识的颜色原样保留");
-        assert_eq!(read.rules[2].extra["background"], "#202020");
+        assert_eq!(read.rules[2].extra["style"]["bold"], true);
         assert_eq!(serde_json::to_value(&read).unwrap(), doc);
+    }
+
+    // 0.3.7 的名称与背景色：读写不变，空的不写出；之前保存的规则读进来两项为空；文字颜色可以为空（不改变）。
+    // 0.3.3–0.3.6 的规则结构（有 extra）把这两项原样写回
+    #[test]
+    fn highlight_rule_name_and_background_round_trip() {
+        let doc = serde_json::json!({
+            "enabled": true,
+            "rules": [
+                {"name": "部署", "pattern": "deploy", "regex": false, "caseSensitive": false,
+                 "color": "", "background": "yellow", "enabled": true},
+                {"pattern": "ERROR", "regex": false, "caseSensitive": true, "color": "brightRed",
+                 "background": "#5a1d1d", "enabled": true},
+            ],
+            "rulesVersion": 2,
+        });
+        let read: HighlightSettings = serde_json::from_value(doc.clone()).unwrap();
+        assert_eq!(read.rules[0].name, "部署");
+        assert_eq!(read.rules[0].color, "", "不改变文字颜色");
+        assert_eq!(read.rules[0].background, "yellow");
+        assert_eq!(read.rules[1].name, "");
+        assert_eq!(read.rules[1].background, "#5a1d1d");
+        assert!(read.rules.iter().all(|r| r.extra.is_empty()));
+        assert_eq!(serde_json::to_value(&read).unwrap(), doc, "空的名称不写出");
+
+        let old = serde_json::json!(
+            {"pattern": "x", "regex": false, "caseSensitive": false, "color": "red", "enabled": true}
+        );
+        let rule: HighlightRule = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!((rule.name.as_str(), rule.background.as_str()), ("", ""));
+        assert_eq!(serde_json::to_value(&rule).unwrap(), old);
+
+        #[derive(Default, Serialize, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Rule036 {
+            pattern: String,
+            regex: bool,
+            case_sensitive: bool,
+            color: String,
+            enabled: bool,
+            #[serde(flatten)]
+            extra: Extra,
+        }
+        let rules = doc["rules"].clone();
+        let older: Vec<Rule036> = serde_json::from_value(rules.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&older).unwrap(), rules);
     }
 
     // 0.3.0–0.3.2 的规则结构（没有 extra）读到亮色、自定义颜色时不出错、不丢规则；写回的内容与读到的相同，

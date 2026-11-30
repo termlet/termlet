@@ -30,7 +30,8 @@ pub use grid::{
     CursorShape, GridDimensions, GridPoint, MouseEncoding, MouseTracking, TerminalModes,
 };
 pub use highlight::{
-    HighlightColor, HighlightMatch, HighlightRuleSpec, Highlighter, RuleError, rule_error,
+    HighlightColor, HighlightMatch, HighlightPaint, HighlightRuleSpec, HighlightStyle, Highlighter,
+    RuleError, rule_error,
 };
 pub use kitty_keyboard::KeyboardFlags;
 pub use search::SearchQuery;

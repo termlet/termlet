@@ -557,6 +557,44 @@ fn custom_highlight_colors_stay_readable() {
     }
 }
 
+// 规则的背景色：与文字颜色同一张表，自定义的原样；有背景色时文字按它挑，“不改变”的看不清时才换
+#[test]
+fn highlight_style_follows_the_background() {
+    use HighlightColor::{Red, Yellow};
+    let p = highlight_palette(&custom());
+    assert_eq!(p.style(Some(Red), None), (Some(p.get(Red)), None));
+    assert_eq!(p.style(None, None), (None, None));
+    // 深色配色上的亮黄底：浅色字看不清，“不改变”的换成配色的背景色；红字换成普通的一组
+    assert_eq!(
+        p.style(None, Some(Yellow)),
+        (Some("#101010".into()), Some("#ffff55".into()))
+    );
+    assert_eq!(
+        p.style(Some(Red), Some(Yellow)),
+        (Some("#cc0000".into()), Some("#ffff55".into()))
+    );
+    // 自定义的背景原样；深蓝底上浅色字够清楚，不改
+    let navy = HighlightColor::Custom(Rgb::new(0, 0, 0x80));
+    assert_eq!(p.style(None, Some(navy)), (None, Some("#000080".into())));
+    // 每套内置配色上，任何文字颜色配任何背景色都看得清
+    for b in builtin_schemes() {
+        let s = b.scheme();
+        let p = highlight_palette(s);
+        for background in HighlightColor::NAMED {
+            for color in HighlightColor::NAMED.map(Some).into_iter().chain([None]) {
+                let (fg, bg) = p.style(color, Some(background));
+                let (fg, bg) = (fg.unwrap_or_else(|| s.foreground.clone()), bg.unwrap());
+                assert!(is_lower_hex(&fg) && is_lower_hex(&bg));
+                assert!(
+                    contrast_ratio(&fg, &bg) >= MIN_HIGHLIGHT_CONTRAST,
+                    "{} {color:?} 在 {background:?} 上：{fg} / {bg}",
+                    b.id()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn search_colors_keep_text_readable() {
     let white = ColorScheme {
@@ -648,15 +686,15 @@ fn sample_follows_the_scheme_and_highlight_rules() {
     let rules = |text: &str| {
         let lower = text.to_lowercase();
         let mut out = Vec::new();
-        for (word, color) in [
-            ("error", HighlightColor::Red),
-            ("warn", HighlightColor::Yellow),
+        for (word, color, background) in [
+            ("error", Some(HighlightColor::Red), None),
+            ("warn", None, Some(HighlightColor::Yellow)),
         ] {
             if let Some(at) = lower.find(word) {
-                out.push((at..at + word.len(), color));
+                out.push((at..at + word.len(), color, background));
             }
         }
-        out.sort_by_key(|(r, _)| r.start);
+        out.sort_by_key(|(r, _, _)| r.start);
         out
     };
     let lines = scheme_sample(&c, rules);
@@ -681,11 +719,11 @@ fn sample_follows_the_scheme_and_highlight_rules() {
         error.fg.as_deref(),
         Some(palette.get(HighlightColor::Red).as_str())
     );
+    // 只垫背景色：文字按背景挑（见 HighlightPalette::style）
     let warn = all.iter().find(|s| s.text == "WARN").unwrap();
-    assert_eq!(
-        warn.fg.as_deref(),
-        Some(palette.get(HighlightColor::Yellow).as_str())
-    );
+    let (fg, bg) = palette.style(None, Some(HighlightColor::Yellow));
+    assert_eq!((warn.fg.clone(), warn.bg.clone()), (fg, bg));
+    assert!(warn.bg.is_some());
     // 没有规则（关闭了高亮）时日志不着色
     let plain = scheme_sample(&c, |_| Vec::new());
     let log = plain
@@ -697,9 +735,9 @@ fn sample_follows_the_scheme_and_highlight_rules() {
     // 位置不合法的命中忽略
     let broken = scheme_sample(&c, |t| {
         vec![
-            (Range { start: 5, end: 2 }, HighlightColor::Red),
-            (0..1000, HighlightColor::Red),
-            (t.len() - 1..t.len() + 1, HighlightColor::Red),
+            (Range { start: 5, end: 2 }, Some(HighlightColor::Red), None),
+            (0..1000, Some(HighlightColor::Red), None),
+            (t.len() - 1..t.len() + 1, Some(HighlightColor::Red), None),
         ]
     });
     assert_eq!(broken, plain);

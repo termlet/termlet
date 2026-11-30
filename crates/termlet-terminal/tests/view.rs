@@ -12,9 +12,9 @@ use gpui_kit::{
 use termlet_terminal::view::CURSOR_BLINK_INTERVAL;
 use termlet_terminal::{
     CloseReason, CommandSuggestions, CursorShape, EngineOptions, GridSize, HighlightColor,
-    HighlightRuleSpec, Highlighter, IoEvent, MouseTracking, Rgb, RightClick, SearchQuery,
-    ShellEvent, TerminalEngine, TerminalInput, TerminalIo, TerminalStyle, TerminalView,
-    TerminalViewEvent,
+    HighlightPaint, HighlightRuleSpec, HighlightStyle, Highlighter, IoEvent, MouseTracking, Rgb,
+    RightClick, SearchQuery, ShellEvent, TerminalEngine, TerminalInput, TerminalIo, TerminalStyle,
+    TerminalView, TerminalViewEvent,
 };
 
 /// 记下终端写给传输的全部字节。
@@ -637,10 +637,18 @@ fn builtin_highlighter() -> Arc<Highlighter> {
         pattern: pattern.into(),
         regex: true,
         case_sensitive: false,
-        color,
+        color: Some(color),
+        background: None,
         enabled: true,
     };
+    // 只垫背景色的一条
+    let request = HighlightRuleSpec {
+        color: None,
+        background: Some(HighlightColor::Yellow),
+        ..rule(r"request_id=\S+", HighlightColor::Yellow)
+    };
     let (highlighter, errors) = Highlighter::new(&[
+        request,
         rule(r"\b(error|fail|failed|refused)\b", HighlightColor::Red),
         rule(r"\b(warn|deprecated)\b", HighlightColor::Yellow),
         rule(r"\b(ok|success)\b", HighlightColor::Green),
@@ -654,26 +662,20 @@ fn builtin_highlighter() -> Arc<Highlighter> {
 
 #[gpui_kit::test]
 fn keyword_highlights_render(cx: &mut TestAppContext) {
-    // 颜色表中只有两种（界面算好的）：其余的用配色中的颜色、自定义的颜色本身
+    // 样式表中只有两种（界面算好的）：其余的用配色中的颜色、自定义的颜色本身
+    let fg = |color| HighlightStyle {
+        color: Some(color),
+        background: None,
+    };
+    let paint = |r, g, b| HighlightPaint {
+        fg: Some(Rgb { r, g, b }),
+        bg: None,
+    };
     let style = TerminalStyle {
         highlighter: Some(builtin_highlighter()),
         highlight_colors: Some(Arc::new(HashMap::from([
-            (
-                HighlightColor::Red,
-                Rgb {
-                    r: 0xee,
-                    g: 0,
-                    b: 0,
-                },
-            ),
-            (
-                HighlightColor::Custom(ORANGE),
-                Rgb {
-                    r: 0xcc,
-                    g: 0x66,
-                    b: 0,
-                },
-            ),
+            (fg(HighlightColor::Red), paint(0xee, 0, 0)),
+            (fg(HighlightColor::Custom(ORANGE)), paint(0xcc, 0x66, 0)),
         ]))),
         ..TerminalStyle::default()
     };

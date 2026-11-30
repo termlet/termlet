@@ -12,8 +12,8 @@ use termlet_core::model::{
 use termlet_core::schemes::{self, SchemeChoice};
 use termlet_core::store::Store;
 use termlet_terminal::{
-    ContrastAdjust, CursorShape, HighlightColor, HighlightRuleSpec, Highlighter, Palette, Rgb,
-    RightClick, TerminalStyle,
+    ContrastAdjust, CursorShape, HighlightColor, HighlightPaint, HighlightRuleSpec, HighlightStyle,
+    Highlighter, Palette, Rgb, RightClick, TerminalStyle,
 };
 
 /// 一个终端在选配色时要看的几级（ID 为空表示这一级没有指定）。
@@ -121,25 +121,34 @@ pub fn terminal_style(
     style
 }
 
-/// 高亮器用到的颜色在这套配色上实际显示的样子（对背景对比度不够时核心会调亮或调暗，自定义的颜色也是）。
+/// 高亮器用到的样式在这套配色上实际画成的颜色（对背景对比度不够时核心会调亮或调暗，自定义的颜色也是；有背景色时
+/// 文字按背景挑，见 [`schemes::HighlightPalette::style`]）。
 pub fn highlight_colors(
     highlighter: &Highlighter,
     scheme: &ColorScheme,
-) -> HashMap<HighlightColor, Rgb> {
+) -> HashMap<HighlightStyle, HighlightPaint> {
     let palette = schemes::highlight_palette(scheme);
+    let rgb = |hex: Option<String>| {
+        let c = schemes::Rgb::parse(&hex?)?;
+        Some(Rgb {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+        })
+    };
     highlighter
-        .colors()
+        .styles()
         .iter()
-        .filter_map(|&color| {
-            let c = schemes::Rgb::parse(&palette.get(core_color(color)))?;
-            Some((
-                color,
-                Rgb {
-                    r: c.r,
-                    g: c.g,
-                    b: c.b,
-                },
-            ))
+        .map(|&style| {
+            let (fg, bg) = palette.style(
+                style.color.map(core_color),
+                style.background.map(core_color),
+            );
+            let paint = HighlightPaint {
+                fg: rgb(fg),
+                bg: rgb(bg),
+            };
+            (style, paint)
         })
         .collect()
 }
@@ -171,15 +180,20 @@ pub fn highlighter(settings: &HighlightSettings) -> Option<Arc<Highlighter>> {
     highlighter
 }
 
-/// 设置中的一条规则转成终端的规则（颜色不认识时用红色，与之前的版本相同）。
+/// 设置中的一条规则转成终端的规则：文字颜色为空时不改变，不认识时用红色（与之前的版本相同）；背景色为空或不认识
+/// （以后的版本的写法）时没有。
 pub fn rule_spec(rule: &termlet_core::model::HighlightRule) -> HighlightRuleSpec {
+    let color = (!rule.color.is_empty()).then(|| {
+        terminal_color(
+            schemes::HighlightColor::from_name(&rule.color).unwrap_or(schemes::HighlightColor::Red),
+        )
+    });
     HighlightRuleSpec {
         pattern: rule.pattern.clone(),
         regex: rule.regex,
         case_sensitive: rule.case_sensitive,
-        color: terminal_color(
-            schemes::HighlightColor::from_name(&rule.color).unwrap_or(schemes::HighlightColor::Red),
-        ),
+        color,
+        background: schemes::HighlightColor::from_name(&rule.background).map(terminal_color),
         enabled: rule.enabled,
     }
 }
@@ -312,8 +326,8 @@ mod tests {
         );
     }
 
-    // 设置中的颜色转成终端的：深色、亮色、自定义颜色照原样，不认识的按红色（与之前的版本相同）；颜色表是高亮器用到的
-    // 颜色在这套配色上实际显示的样子（白色在浅色配色上调深了）
+    // 设置中的颜色转成终端的：深色、亮色、自定义颜色照原样，不认识的按红色（与之前的版本相同），空的不改变；背景色
+    // 空的、不认识的没有。颜色表是高亮器用到的样式在这套配色上实际画成的样子（白色在浅色配色上调深了）
     #[test]
     fn highlight_rules_use_bright_and_custom_colors() {
         use termlet_core::model::HighlightRule;
@@ -330,17 +344,31 @@ mod tests {
         };
         assert_eq!(
             rule_spec(&rule("a", "brightCyan")).color,
-            HighlightColor::BrightCyan
+            Some(HighlightColor::BrightCyan)
         );
         assert_eq!(
             rule_spec(&rule("a", "darkBlue")).color,
-            HighlightColor::DarkBlue
+            Some(HighlightColor::DarkBlue)
         );
         assert_eq!(
             rule_spec(&rule("a", "#FFFFFF")).color,
-            HighlightColor::Custom(white)
+            Some(HighlightColor::Custom(white))
         );
-        assert_eq!(rule_spec(&rule("a", "dim")).color, HighlightColor::Red);
+        assert_eq!(
+            rule_spec(&rule("a", "dim")).color,
+            Some(HighlightColor::Red)
+        );
+        assert_eq!(rule_spec(&rule("a", "")).color, None, "不改变");
+        let with_background = |background: &str| {
+            rule_spec(&HighlightRule {
+                background: background.into(),
+                ..rule("a", "")
+            })
+            .background
+        };
+        assert_eq!(with_background("yellow"), Some(HighlightColor::Yellow));
+        assert_eq!(with_background(""), None);
+        assert_eq!(with_background("dim"), None);
         for color in schemes::HighlightColor::NAMED {
             assert_eq!(core_color(terminal_color(color)), color);
         }
@@ -356,7 +384,12 @@ mod tests {
         let light = schemes::default_scheme(false).scheme();
         let table = highlight_colors(&highlighter, light);
         assert_eq!(table.len(), 2);
-        let shown = table[&HighlightColor::Custom(white)];
+        let white_text = HighlightStyle {
+            color: Some(HighlightColor::Custom(white)),
+            background: None,
+        };
+        let shown = table[&white_text].fg.unwrap();
+        assert_eq!(table[&white_text].bg, None);
         assert_ne!(shown, white, "白底上的白色调深");
         let hex = format!("#{:02x}{:02x}{:02x}", shown.r, shown.g, shown.b);
         assert!(
@@ -365,9 +398,18 @@ mod tests {
         // 深色配色上白色原样
         let dark = schemes::default_scheme(true).scheme();
         assert_eq!(
-            highlight_colors(&highlighter, dark)[&HighlightColor::Custom(white)],
-            white
+            highlight_colors(&highlighter, dark)[&white_text].fg,
+            Some(white)
         );
+        // 只垫背景色：深色配色上的亮黄底，浅色字看不清，换成深色字
+        let (highlighter, _) = Highlighter::new(&[rule_spec(&HighlightRule {
+            background: "brightYellow".into(),
+            ..rule("a", "")
+        })]);
+        let paint = highlight_colors(&highlighter, dark)[&highlighter.styles()[0]];
+        let (fg, bg) = (paint.fg.unwrap(), paint.bg.unwrap());
+        let hex = |c: Rgb| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+        assert!(schemes::contrast_ratio(&hex(fg), &hex(bg)) >= schemes::MIN_HIGHLIGHT_CONTRAST);
     }
 
     // 光标的默认样式按设置：方块（默认，不闪烁）、竖线、下划线，闪烁与否；程序写剪贴板同样按设置

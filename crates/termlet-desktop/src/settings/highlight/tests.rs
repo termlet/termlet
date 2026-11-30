@@ -593,7 +593,12 @@ fn check_lines(highlighter: &Highlighter, lines: &[Line]) -> Vec<String> {
         let got: Vec<(&str, String)> = highlighter
             .find_matches(text)
             .into_iter()
-            .map(|m| (&text[m.range], core_color(m.color).name().into_owned()))
+            .map(|m| {
+                (
+                    &text[m.range],
+                    core_color(m.style.color.unwrap()).name().into_owned(),
+                )
+            })
             .collect();
         let want: Vec<(&str, String)> = want.iter().map(|(t, c)| (*t, c.to_string())).collect();
         if got != want {

@@ -25,7 +25,7 @@ use termlet_core::model::{
     ColorScheme, Extra, HIGHLIGHT_PRESETS, HighlightPreset, HighlightRule, HighlightSettings,
     highlight_preset_of, preset_insert_position,
 };
-use termlet_core::schemes::{self, HighlightColor, HighlightPalette};
+use termlet_core::schemes::{self, HighlightColor, HighlightHit, HighlightPalette};
 use termlet_terminal::colors::to_hsla;
 
 use crate::app_state::AppState;
@@ -50,6 +50,9 @@ struct RuleRow {
     /// 自定义颜色的取色器（颜色是自定义的时候显示在色块的位置）
     picker: Entity<ColorPickerState>,
     enabled: bool,
+    /// 名称与背景色：这一页还不能改，原样保存
+    name: String,
+    background: String,
     /// 规则中以后的版本加的字段，原样保存
     extra: Extra,
     _subscriptions: [Subscription; 2],
@@ -81,8 +84,8 @@ struct Memo {
     sample: String,
     /// 与 `rules` 一一对应：无效的规则的错误信息
     errors: Vec<Option<String>>,
-    /// 示例文字中的匹配（字节区间与颜色）
-    matches: Vec<(std::ops::Range<usize>, HighlightColor)>,
+    /// 示例文字中的匹配（字节区间、文字颜色与背景色）
+    matches: Vec<HighlightHit>,
 }
 
 impl HighlightPage {
@@ -155,6 +158,8 @@ impl HighlightPage {
                 color: rule.color.clone(),
                 picker,
                 enabled: rule.enabled,
+                name: rule.name.clone(),
+                background: rule.background.clone(),
                 extra: rule.extra.clone(),
                 _subscriptions: subscriptions,
             },
@@ -184,10 +189,12 @@ impl HighlightPage {
 
     fn rule(&self, row: &RuleRow, cx: &App) -> HighlightRule {
         HighlightRule {
+            name: row.name.clone(),
             pattern: row.pattern.read(cx).value().to_string(),
             regex: row.regex,
             case_sensitive: row.case_sensitive,
             color: row.color.clone(),
+            background: row.background.clone(),
             enabled: row.enabled,
             extra: row.extra.clone(),
         }
@@ -494,11 +501,13 @@ impl HighlightPage {
         };
         let highlights = matches
             .iter()
-            .map(|(range, color)| {
+            .map(|(range, color, background)| {
+                let (fg, bg) = colors.style(*color, *background);
                 (
                     range.clone(),
                     HighlightStyle {
-                        color: Some(hsla(&colors.get(*color))),
+                        color: fg.map(|c| hsla(&c)),
+                        background_color: bg.map(|c| hsla(&c)),
                         ..Default::default()
                     },
                 )
@@ -736,17 +745,20 @@ fn rule_error(rule: &HighlightRule) -> Option<String> {
     termlet_terminal::rule_error(&terminal_colors::rule_spec(rule))
 }
 
-/// 示例文字中的匹配（字节区间与颜色），与终端中的匹配相同。
-fn preview_matches(
-    text: &str,
-    rules: &[HighlightRule],
-) -> Vec<(std::ops::Range<usize>, HighlightColor)> {
+/// 示例文字中的匹配，与终端中的匹配相同。
+fn preview_matches(text: &str, rules: &[HighlightRule]) -> Vec<HighlightHit> {
     let specs: Vec<_> = rules.iter().map(terminal_colors::rule_spec).collect();
     let (highlighter, _) = termlet_terminal::Highlighter::new(&specs);
     highlighter
         .find_matches(text)
         .into_iter()
-        .map(|m| (m.range, terminal_colors::core_color(m.color)))
+        .map(|m| {
+            (
+                m.range,
+                m.style.color.map(terminal_colors::core_color),
+                m.style.background.map(terminal_colors::core_color),
+            )
+        })
         .collect()
 }
 

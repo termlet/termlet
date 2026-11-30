@@ -20,7 +20,7 @@ use gpui_kit::{
 
 use crate::colors::{ColorSlot, Rgb, bold_bright, dim, to_hsla};
 use crate::grid::{CellFlags, CursorShape, GridPoint, GridSnapshot};
-use crate::highlight::{HighlightCache, visible_highlights};
+use crate::highlight::{HighlightCache, HighlightPaint, visible_highlights};
 use crate::suggest;
 use crate::view::{TerminalStyle, TerminalView};
 use termlet_io::GridSize;
@@ -611,21 +611,21 @@ fn frame_from(
             ),
         }
     });
-    // 高亮器颜色表中每种颜色实际显示的颜色（与格子中记的下标对应）
-    let keyword_colors: Vec<Rgb> = style
+    // 高亮器样式表中每种样式实际画成的颜色（与格子中记的下标对应）
+    let keyword_paints: Vec<HighlightPaint> = style
         .highlighter
         .as_ref()
         .filter(|_| keywords.is_some())
         .map(|highlighter| {
             highlighter
-                .colors()
+                .styles()
                 .iter()
-                .map(|color| {
+                .map(|s| {
                     style
                         .highlight_colors
                         .as_ref()
-                        .and_then(|table| table.get(color).copied())
-                        .unwrap_or_else(|| color.fallback(&palette.ansi))
+                        .and_then(|table| table.get(s).copied())
+                        .unwrap_or_else(|| s.fallback(&palette.ansi))
                 })
                 .collect()
         })
@@ -653,15 +653,16 @@ fn frame_from(
             fg_color = bold_bright(fg_color);
         }
         let mut fg: Rgb = palette.resolve(fg_color, colors);
-        // 关键词高亮只换程序没有着色的文字的颜色，之后照常暗淡、调整对比度，选中时用选区的文字色
-        if let Some(&color) = keywords
+        let mut bg: Rgb = palette.resolve(cell.bg, colors);
+        // 关键词高亮只给程序没有着色的文字换颜色、垫背景，之后照常暗淡、调整对比度；选中、查找画在它上面
+        if let Some(paint) = keywords
             .as_ref()
             .and_then(|k| k[row * columns + column].checked_sub(1))
-            .and_then(|slot| keyword_colors.get(slot as usize))
+            .and_then(|slot| keyword_paints.get(slot as usize))
         {
-            fg = color;
+            fg = paint.fg.unwrap_or(fg);
+            bg = paint.bg.unwrap_or(bg);
         }
-        let mut bg: Rgb = palette.resolve(cell.bg, colors);
         if flags.contains(CellFlags::DIM) {
             fg = dim(fg, background_rgb);
         }

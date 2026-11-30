@@ -481,13 +481,14 @@ fn log_tails_newest_first_within_budget() {
 
 // ---------------------------------------------------------------- 设置摘要
 
-/// 设置摘要不含自定义规则的内容、本地终端的命令行参数与环境变量的值（令牌、带密码的代理地址）、高亮规则的关键字。
+/// 设置摘要不含自定义规则的内容、本地终端的命令行参数与环境变量的值（令牌、带密码的代理地址）、高亮规则的关键字与名称。
 #[test]
 fn settings_summary_omits_sensitive_content() {
     let mut settings = Settings::default();
     settings.guard.custom_rules = vec!["prod-db-01".into()];
     settings.highlight.rules = vec![
         HighlightRule {
+            name: "alice-billing".into(),
             pattern: "billing-cluster".into(),
             enabled: true,
             ..Default::default()
@@ -545,6 +546,7 @@ fn settings_summary_omits_sensitive_content() {
         "tok_secret",
         "--login",
         "billing-cluster",
+        "alice-billing",
         "openssh-ssh-agent",
         r"D:\\logs",
         "unknownFromNewerVersion",

@@ -195,9 +195,9 @@ pub struct TerminalStyle {
     pub contrast: Option<ContrastAdjust>,
     /// 关键词高亮（没有时不高亮）。规则不变时共用同一个，渲染的缓存按它区分
     pub highlighter: Option<Arc<Highlighter>>,
-    /// 高亮的颜色在当前配色中实际显示的样子（对背景对比度不够时界面调整过的）；没有的颜色（或没有这张表时）用
-    /// [`crate::HighlightColor::fallback`]
-    pub highlight_colors: Option<Arc<HashMap<crate::HighlightColor, Rgb>>>,
+    /// 高亮的样式在当前配色中实际画成的颜色（对背景对比度不够时界面调整过的，有背景色时文字按背景挑过）；没有的样式
+    /// （或没有这张表时）用 [`crate::HighlightStyle::fallback`]
+    pub highlight_colors: Option<Arc<HashMap<crate::HighlightStyle, crate::HighlightPaint>>>,
     /// 允许程序写剪贴板（OSC 52，只写不读）
     pub clipboard_write: bool,
 }

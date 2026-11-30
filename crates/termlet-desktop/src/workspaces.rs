@@ -290,7 +290,7 @@ pub fn prompt_rename(id: WorkspaceId, window: &mut Window, cx: &mut App) {
             value: doc.name.clone(),
             placeholder: t!("workspace.name_placeholder"),
             select_all: true,
-            ok_label: t!("common.save"),
+            ok_label: t!("common.rename"),
             input_id: "workspace-name",
         },
         Box::new(move |name, _, _| {

@@ -8,7 +8,6 @@ pub mod export;
 pub mod import;
 pub mod picker;
 
-use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::component::tooltip::Tooltip;
@@ -21,8 +20,8 @@ use gpui_kit::{
 };
 use termlet_core::model::{ColorScheme, HighlightSettings, Settings, TerminalSettings};
 use termlet_core::schemes::{
-    self, AnsiColor, ColorKey, HighlightColor, SchemeOrigin, SchemeSource, find_scheme,
-    is_dark_scheme, scheme_sample, unreadable_colors,
+    self, AnsiColor, ColorKey, HighlightColor, HighlightHit, SchemeOrigin, SchemeSource,
+    find_scheme, is_dark_scheme, scheme_sample, unreadable_colors,
 };
 use termlet_core::store::Store;
 
@@ -226,7 +225,8 @@ pub fn sample_font(settings: &Settings) -> SharedString {
 /// 编译好的关键词高亮规则：配色示例中的日志按它着色（与终端中的高亮一致）。关闭高亮时没有规则。
 #[derive(Default)]
 pub struct SampleHighlights {
-    rules: Vec<(regex::Regex, HighlightColor)>,
+    /// 正则、文字颜色与背景色（`None` 为不改变）
+    rules: Vec<(regex::Regex, Option<HighlightColor>, Option<HighlightColor>)>,
 }
 
 impl SampleHighlights {
@@ -248,27 +248,29 @@ impl SampleHighlights {
                     .case_insensitive(!rule.case_sensitive)
                     .build()
                     .ok()?;
-                let color = HighlightColor::from_name(&rule.color).unwrap_or(HighlightColor::Red);
-                Some((re, color))
+                // 与终端相同：文字颜色为空时不改变、不认识时用红色；背景色为空或不认识时没有
+                let color = (!rule.color.is_empty())
+                    .then(|| HighlightColor::from_name(&rule.color).unwrap_or(HighlightColor::Red));
+                Some((re, color, HighlightColor::from_name(&rule.background)))
             })
             .collect();
         Rc::new(Self { rules })
     }
 
     /// 一行文字中的命中：按位置排序、互不重叠，重叠时排在前面的规则优先。
-    fn matches(&self, text: &str) -> Vec<(Range<usize>, HighlightColor)> {
-        let mut found: Vec<(Range<usize>, HighlightColor)> = Vec::new();
-        for (re, color) in &self.rules {
+    fn matches(&self, text: &str) -> Vec<HighlightHit> {
+        let mut found: Vec<HighlightHit> = Vec::new();
+        for (re, color, background) in &self.rules {
             for m in re.find_iter(text).filter(|m| !m.is_empty()) {
                 if !found
                     .iter()
-                    .any(|(r, _)| m.start() < r.end && m.end() > r.start)
+                    .any(|(r, _, _)| m.start() < r.end && m.end() > r.start)
                 {
-                    found.push((m.range(), *color));
+                    found.push((m.range(), *color, *background));
                 }
             }
         }
-        found.sort_by_key(|(r, _)| r.start);
+        found.sort_by_key(|(r, _, _)| r.start);
         found
     }
 }

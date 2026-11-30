@@ -1,4 +1,4 @@
-//! 关键词高亮：按规则给终端输出中的关键词换前景色（错误、警告、IP 地址等）。
+//! 关键词高亮：按规则给终端输出中的关键词换文字颜色、垫背景色（错误、警告、IP 地址等）。
 //!
 //! - 规则按顺序匹配，匹配之间互不重叠，重叠时靠前的规则优先；一行最多 [`MAX_MATCHES_PER_LINE`] 处；
 //!   空匹配跳过。设置页的预览与终端渲染用同一个 [`Highlighter::find_matches`]。
@@ -7,8 +7,9 @@
 //!   字节就放弃，整个合并的 `RegexSet` 退回慢的引擎）。
 //! - 先用合并的 `RegexSet` 判断一行命中了哪些规则，只对命中的规则逐个找位置；渲染时按逻辑行的文字缓存结果，
 //!   行的内容不变就不再匹配。渲染时在可见区的快照（[`GridSnapshot`]）上匹配，不碰内核。
-//! - 渲染时只给程序没有着色的文字（默认前景色、不反色）着色：一处匹配中有一个格子程序着过色就不改这一处
-//!   （例如编译器已经标红的 error 保持原样）；全屏程序（备用屏幕）中不高亮。见 `element.rs`。
+//! - 渲染时只给程序没有着色的文字（默认的前景色与背景色、不反色）着色：一处匹配中有一个格子程序着过色就不改这一处
+//!   （例如编译器已经标红的 error 保持原样）；全屏程序（备用屏幕）中不高亮。选中、查找结果与光标画在高亮之上。
+//!   见 `element.rs`。
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -79,6 +80,35 @@ impl HighlightColor {
     }
 }
 
+/// 一条规则的样式：文字颜色与背景色，`None` 为不改变。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct HighlightStyle {
+    pub color: Option<HighlightColor>,
+    pub background: Option<HighlightColor>,
+}
+
+impl HighlightStyle {
+    /// 什么也不改（文字颜色不改变、没有背景色）。
+    pub fn is_empty(self) -> bool {
+        self.color.is_none() && self.background.is_none()
+    }
+
+    /// 没有算好的颜色时画成的样子：两种颜色各用 [`HighlightColor::fallback`]。
+    pub fn fallback(self, ansi: &[Rgb; 16]) -> HighlightPaint {
+        HighlightPaint {
+            fg: self.color.map(|c| c.fallback(ansi)),
+            bg: self.background.map(|c| c.fallback(ansi)),
+        }
+    }
+}
+
+/// 样式在当前配色上实际画成的颜色（界面按配色算好，见 [`crate::TerminalStyle::highlight_colors`]）：`None` 为不改变。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HighlightPaint {
+    pub fg: Option<Rgb>,
+    pub bg: Option<Rgb>,
+}
+
 /// 一条高亮规则（界面从设置转换而来）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HighlightRuleSpec {
@@ -86,8 +116,20 @@ pub struct HighlightRuleSpec {
     /// 按正则表达式匹配；否则按字面匹配
     pub regex: bool,
     pub case_sensitive: bool,
-    pub color: HighlightColor,
+    /// 文字颜色；`None` 为不改变（只垫背景色）
+    pub color: Option<HighlightColor>,
+    /// 背景色；`None` 为没有
+    pub background: Option<HighlightColor>,
     pub enabled: bool,
+}
+
+impl HighlightRuleSpec {
+    pub fn style(&self) -> HighlightStyle {
+        HighlightStyle {
+            color: self.color,
+            background: self.background,
+        }
+    }
 }
 
 /// 规则的错误：正则写错了时的说明；关键词为空、规则已停用都不算错误（停用的规则也检查，方便在设置页提示）。
@@ -164,19 +206,19 @@ pub struct RuleError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HighlightMatch {
     pub range: Range<usize>,
-    pub color: HighlightColor,
+    pub style: HighlightStyle,
 }
 
 struct CompiledRule {
     regex: Regex,
-    color: HighlightColor,
+    style: HighlightStyle,
 }
 
 /// 编译好的高亮规则。规则不变时界面共用同一个（放在 `Arc` 中经 [`crate::TerminalStyle`] 传给各个终端）。
 pub struct Highlighter {
     rules: Vec<CompiledRule>,
-    /// 规则用到的颜色（不重复，按第一次出现的先后），渲染时按它的下标记下每个格子的颜色
-    colors: Vec<HighlightColor>,
+    /// 规则用到的样式（不重复，按第一次出现的先后），渲染时按它的下标记下每个格子的样式
+    styles: Vec<HighlightStyle>,
     /// 合并的规则：先判断一行命中了哪些（只有一条规则时不需要）
     set: Option<RegexSet>,
 }
@@ -207,7 +249,7 @@ impl Highlighter {
                     });
                     compiled.push(CompiledRule {
                         regex,
-                        color: rule.color,
+                        style: rule.style(),
                     });
                 }
                 Err(e) => errors.push(RuleError {
@@ -216,10 +258,10 @@ impl Highlighter {
                 }),
             }
         }
-        let mut colors: Vec<HighlightColor> = Vec::new();
+        let mut styles: Vec<HighlightStyle> = Vec::new();
         for rule in &compiled {
-            if !colors.contains(&rule.color) {
-                colors.push(rule.color);
+            if !styles.contains(&rule.style) {
+                styles.push(rule.style);
             }
         }
         // 合并失败（例如太大）时逐条匹配
@@ -234,7 +276,7 @@ impl Highlighter {
         (
             Self {
                 rules: compiled,
-                colors,
+                styles,
                 set,
             },
             errors,
@@ -251,9 +293,9 @@ impl Highlighter {
         self.rules.len()
     }
 
-    /// 规则用到的颜色：不重复，按规则的先后（最多 [`MAX_RULES`] 种）。
-    pub fn colors(&self) -> &[HighlightColor] {
-        &self.colors
+    /// 规则用到的样式：不重复，按规则的先后（最多 [`MAX_RULES`] 种）。
+    pub fn styles(&self) -> &[HighlightStyle] {
+        &self.styles
     }
 
     /// 规则是否合并成了一个 `RegexSet`（只有一条时不需要合并，也算）；合并失败（太大）时退回逐条匹配，慢得多。
@@ -283,7 +325,7 @@ impl Highlighter {
                 }
                 found.push(HighlightMatch {
                     range,
-                    color: rule.color,
+                    style: rule.style,
                 });
                 if found.len() >= MAX_MATCHES_PER_LINE {
                     break 'rules;
@@ -328,7 +370,7 @@ impl HighlightCache {
     }
 }
 
-/// 可见区中每个格子的高亮颜色（`rows × columns`，存颜色在 [`Highlighter::colors`] 中的下标 + 1，0 表示不高亮）；
+/// 可见区中每个格子的高亮样式（`rows × columns`，存样式在 [`Highlighter::styles`] 中的下标 + 1，0 表示不高亮）；
 /// 没有要高亮的时为 `None`。快照要带上跨出可见区的逻辑行（最多上下各 `rows` 行，见 `TerminalEngine::snapshot`）。
 pub(crate) fn visible_highlights(
     snapshot: &GridSnapshot,
@@ -350,6 +392,10 @@ pub(crate) fn visible_highlights(
         let text = std::mem::take(&mut line.text);
         let matches = cache.matches(highlighter, text);
         for m in matches.iter() {
+            // 什么也不改的规则照样占着这一处（靠后的规则不再匹配这里），只是不画
+            if m.style.is_empty() {
+                continue;
+            }
             let Some(range) = line.points(m.range.start, m.range.end) else {
                 continue;
             };
@@ -357,7 +403,7 @@ pub(crate) fn visible_highlights(
             if !cells_in(snapshot, start, end).all(|p| is_plain(snapshot, p)) {
                 continue;
             }
-            let Some(slot) = highlighter.colors.iter().position(|c| *c == m.color) else {
+            let Some(slot) = highlighter.styles.iter().position(|s| *s == m.style) else {
                 continue;
             };
             let value = slot as u8 + 1;
@@ -391,11 +437,13 @@ fn cells_in(
     })
 }
 
-/// 程序没有着色的格子：默认前景色、不反色（宽字符的后半跟着前半，不看）。
+/// 程序没有着色的格子：默认的前景色与背景色、不反色（宽字符的后半跟着前半，不看）。
 fn is_plain(snapshot: &GridSnapshot, point: GridPoint) -> bool {
     snapshot.cell(point).is_some_and(|cell| {
         cell.is_spacer()
-            || (cell.fg == Color::Foreground && !cell.flags.contains(CellFlags::INVERSE))
+            || (cell.fg == Color::Foreground
+                && cell.bg == Color::Background
+                && !cell.flags.contains(CellFlags::INVERSE))
     })
 }
 
@@ -414,8 +462,17 @@ mod tests {
             pattern: pattern.into(),
             regex,
             case_sensitive: false,
-            color,
+            color: Some(color),
+            background: None,
             enabled: true,
+        }
+    }
+
+    /// 只改文字颜色的样式
+    fn fg(color: HighlightColor) -> HighlightStyle {
+        HighlightStyle {
+            color: Some(color),
+            background: None,
         }
     }
 
@@ -452,7 +509,7 @@ mod tests {
         highlighter
             .find_matches(text)
             .into_iter()
-            .map(|m| (text[m.range].to_string(), m.color))
+            .map(|m| (text[m.range].to_string(), m.style.color.unwrap()))
             .collect()
     }
 
@@ -536,11 +593,11 @@ mod tests {
             vec![
                 HighlightMatch {
                     range: 0..6,
-                    color: HighlightColor::Red
+                    style: fg(HighlightColor::Red)
                 },
                 HighlightMatch {
                     range: 7..10,
-                    color: HighlightColor::Green
+                    style: fg(HighlightColor::Green)
                 },
             ]
         );
@@ -601,9 +658,9 @@ mod tests {
         assert_eq!(HighlightColor::Custom(orange).fallback(&ansi), orange);
     }
 
-    // 颜色表：不重复，按规则的先后；停用的、无效的规则的颜色不算
+    // 样式表：不重复，按规则的先后；停用的、无效的规则的样式不算；同一种文字颜色带不带背景色是两种样式
     #[test]
-    fn colors_are_listed_once_in_rule_order() {
+    fn styles_are_listed_once_in_rule_order() {
         let orange = HighlightColor::Custom(Rgb {
             r: 0xff,
             g: 0x88,
@@ -611,6 +668,11 @@ mod tests {
         });
         let mut disabled = rule("x", false, HighlightColor::Blue);
         disabled.enabled = false;
+        let mut on_yellow = rule("e", false, HighlightColor::Red);
+        on_yellow.background = Some(HighlightColor::Yellow);
+        let mut only_background = on_yellow.clone();
+        only_background.pattern = "f".into();
+        only_background.color = None;
         let (highlighter, _) = Highlighter::new(&[
             rule("a", false, orange),
             rule("b", false, HighlightColor::BrightRed),
@@ -618,16 +680,32 @@ mod tests {
             disabled,
             rule("(", true, HighlightColor::Green),
             rule("d", false, HighlightColor::Red),
+            on_yellow.clone(),
+            only_background.clone(),
         ]);
         assert_eq!(
-            highlighter.colors(),
-            [orange, HighlightColor::BrightRed, HighlightColor::Red]
+            highlighter.styles(),
+            [
+                fg(orange),
+                fg(HighlightColor::BrightRed),
+                fg(HighlightColor::Red),
+                on_yellow.style(),
+                only_background.style(),
+            ]
         );
         assert_eq!(
-            highlighter.find_matches("d c")[1].color,
-            orange,
-            "匹配带着规则的颜色"
+            highlighter.find_matches("d c")[1].style,
+            fg(orange),
+            "匹配带着规则的样式"
         );
+        // 没有算好的颜色时：文字、背景各用配色中的颜色
+        let ansi: [Rgb; 16] = std::array::from_fn(|i| Rgb {
+            r: i as u8,
+            g: 0,
+            b: 0,
+        });
+        let paint = only_background.style().fallback(&ansi);
+        assert_eq!((paint.fg, paint.bg.map(|c| c.r)), (None, Some(3)));
     }
 
     #[test]
@@ -642,8 +720,8 @@ mod tests {
         snapshot.cell_mut(GridPoint::new(2, 0)).unwrap().fg = Color::Indexed(1);
         let cells = visible_highlights(&snapshot, &highlighter, &mut cache, 3, columns).unwrap();
         let at = |line: usize, column: usize| cells[line * columns + column];
-        // 内置规则的第一条是红色：颜色表的第一种
-        assert_eq!(highlighter.colors()[0], HighlightColor::Red);
+        // 内置规则的第一条是红色：样式表的第一种
+        assert_eq!(highlighter.styles()[0], fg(HighlightColor::Red));
         let red = 1;
         // 折行的 "error" 跨两行
         assert_eq!(
@@ -658,6 +736,29 @@ mod tests {
         assert_eq!(cache.current.len(), 2);
         let again = visible_highlights(&snapshot, &highlighter, &mut cache, 3, columns).unwrap();
         assert_eq!(again, cells);
+    }
+
+    // 程序垫过背景色的文字也不改；什么也不改的规则照样占着这一处（靠后的规则不再匹配这里），只是不画
+    #[test]
+    fn visible_cells_skip_program_backgrounds_and_empty_styles() {
+        let mut snapshot = GridSnapshot::default();
+        mock_kernel("error one\r\nerror two\r\nskip me").snapshot(&mut snapshot, 3);
+        snapshot.cell_mut(GridPoint::new(1, 2)).unwrap().bg = Color::Indexed(4);
+        let mut quiet = rule("skip", false, HighlightColor::Red);
+        quiet.color = None;
+        let (highlighter, _) = Highlighter::new(&[
+            quiet,
+            rule("error", false, HighlightColor::Red),
+            rule("skip me", false, HighlightColor::Green),
+        ]);
+        let highlighter = Arc::new(highlighter);
+        let columns = snapshot.columns();
+        let mut cache = HighlightCache::default();
+        let cells = visible_highlights(&snapshot, &highlighter, &mut cache, 3, columns).unwrap();
+        let at = |line: usize, column: usize| cells[line * columns + column];
+        assert_ne!(at(0, 0), 0);
+        assert_eq!(at(1, 0), 0, "程序垫过背景色的不改");
+        assert_eq!((at(2, 0), at(2, 5)), (0, 0), "skip 被什么也不改的规则占着");
     }
 }
 
@@ -675,7 +776,8 @@ mod bench {
             pattern: pattern.into(),
             regex,
             case_sensitive: false,
-            color,
+            color: Some(color),
+            background: None,
             enabled: true,
         };
         let mut rules = vec![

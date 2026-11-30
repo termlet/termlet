@@ -83,7 +83,7 @@ pub(super) fn open_rename(group: String, window: &mut Window, cx: &mut App) {
             value: group,
             placeholder: SharedString::default(),
             select_all: true,
-            ok_label: t!("common.save"),
+            ok_label: t!("common.rename"),
             input_id: "snippet-group-rename",
         },
         submit,

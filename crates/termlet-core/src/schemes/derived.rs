@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use super::color::Rgb;
-use super::{ansi_color, contrast_ratio, is_dark_scheme, mix};
+use super::{MIN_CONTRAST_ON, ansi_color, contrast_ratio, is_dark, is_dark_scheme, mix};
 use crate::model::ColorScheme;
 
 /// 16 色的前 8 种（之后是同顺序的 bright 一组）。
@@ -245,6 +245,8 @@ impl HighlightColor {
 pub struct HighlightPalette {
     /// 按 [`HighlightColor::NAMED`] 的顺序
     named: [String; 18],
+    /// 红、绿、黄、蓝、紫、青的普通色与 bright 色（有背景色时按它重新挑文字颜色）
+    pairs: [(String, String); 6],
     background: String,
     foreground: String,
 }
@@ -268,6 +270,48 @@ impl HighlightPalette {
                 self.named[slot].clone()
             }
         }
+    }
+
+    /// 一条规则在这套配色上画成的样子：文字颜色与背景色，`None` 为不改变。
+    ///
+    /// - 没有背景色时文字颜色同 [`Self::get`]。
+    /// - 背景色与文字颜色用同一张颜色表：配色中的颜色取 [`Self::get`] 算好的，自定义的原样（不按终端的背景调）。
+    /// - 有背景色时文字按它挑：“不改变”的在配色的前景色对它不到 4.5:1 时换成前景、背景中对它更清楚的一种；
+    ///   自动的六种与按终端背景挑的同一套（[`highlight_palette`]），深色、亮色、自定义的用选的；都在对它不到 3:1 时
+    ///   向那种清楚的文字颜色混合。
+    pub fn style(
+        &self,
+        color: Option<HighlightColor>,
+        background: Option<HighlightColor>,
+    ) -> (Option<String>, Option<String>) {
+        let Some(background) = background else {
+            return (color.map(|c| self.get(c)), None);
+        };
+        let bg = match background {
+            HighlightColor::Custom(rgb) => rgb.to_hex(),
+            named => self.get(named),
+        };
+        let plain = if contrast_ratio(&self.foreground, &bg) >= MIN_CONTRAST_ON
+            || contrast_ratio(&self.foreground, &bg) >= contrast_ratio(&self.background, &bg)
+        {
+            &self.foreground
+        } else {
+            &self.background
+        };
+        let fg = match color {
+            None => (plain != &self.foreground).then(|| plain.clone()),
+            Some(HighlightColor::Custom(rgb)) => Some(ensure_highlight_contrast(
+                &rgb.to_hex(),
+                &bg,
+                plain,
+                MIN_HIGHLIGHT_CONTRAST,
+            )),
+            Some(named) => named.ansi().map(|(ansi, tone)| {
+                let (normal, bright) = &self.pairs[ansi.index() - 1];
+                named_on(normal, bright, tone, &bg, plain)
+            }),
+        };
+        (fg, Some(bg))
     }
 }
 
@@ -298,44 +342,57 @@ fn ensure_highlight_contrast(color: &str, bg: &str, toward: &str, min: f64) -> S
     toward.to_string()
 }
 
-/// 关键词高亮的颜色：自动的六种各在普通的与 bright 的一组之间选对背景更清楚、更鲜艳的（深色配色先看 bright 一组，
-/// 浅色先看普通的一组，另一组明显更好时才换：Solarized Dark 等的 bright 一组多是灰色）；深色、亮色两组固定取普通的、
-/// bright 的一组。对背景仍不到 3:1 时向前景色混合（浅色配色的黄色常常只有 2:1 左右）。
+/// 配色中的一种颜色（普通色 `normal`、bright 色 `bright`）作为文字在背景 `bg` 上的样子：自动的在两组之间选对背景
+/// 更清楚、更鲜艳的（深色背景先看 bright 一组，浅色先看普通的一组，另一组明显更好时才换：Solarized Dark 等的 bright
+/// 一组多是灰色）；深色、亮色两组固定取普通的、bright 的一组。对背景仍不到 3:1 时向 `toward` 混合。
+fn named_on(normal: &str, bright: &str, tone: HighlightTone, bg: &str, toward: &str) -> String {
+    let pick = match tone {
+        HighlightTone::Dark => normal,
+        HighlightTone::Bright => bright,
+        HighlightTone::Auto => {
+            let (first, second) = if is_dark(bg) {
+                (bright, normal)
+            } else {
+                (normal, bright)
+            };
+            if highlight_score(second, bg) > highlight_score(first, bg) + 0.05 {
+                second
+            } else {
+                first
+            }
+        }
+    };
+    ensure_highlight_contrast(pick, bg, toward, MIN_HIGHLIGHT_CONTRAST)
+}
+
+/// 关键词高亮的颜色：配色中的十八种按终端的背景算好（见 [`named_on`]），对背景仍不到 3:1 时向前景色混合（浅色配色的
+/// 黄色常常只有 2:1 左右）。
 pub fn highlight_palette(scheme: &ColorScheme) -> HighlightPalette {
-    let dark = is_dark_scheme(scheme);
     let bg = scheme.background.as_str();
     let fg = scheme.foreground.as_str();
+    let pairs: [(String, String); 6] = std::array::from_fn(|i| {
+        (
+            ansi_color(scheme, i + 1).to_string(),
+            ansi_color(scheme, i + 9).to_string(),
+        )
+    });
     let named = HighlightColor::NAMED.map(|color| {
         let Some((ansi, tone)) = color.ansi() else {
             return fg.to_string();
         };
-        let i = ansi.index();
-        let normal = ansi_color(scheme, i);
-        let bright = ansi_color(scheme, i + 8);
-        let pick = match tone {
-            HighlightTone::Dark => normal,
-            HighlightTone::Bright => bright,
-            HighlightTone::Auto => {
-                let (first, second) = if dark {
-                    (bright, normal)
-                } else {
-                    (normal, bright)
-                };
-                if highlight_score(second, bg) > highlight_score(first, bg) + 0.05 {
-                    second
-                } else {
-                    first
-                }
-            }
-        };
-        ensure_highlight_contrast(pick, bg, fg, MIN_HIGHLIGHT_CONTRAST)
+        let (normal, bright) = &pairs[ansi.index() - 1];
+        named_on(normal, bright, tone, bg, fg)
     });
     HighlightPalette {
         named,
+        pairs,
         background: bg.to_string(),
         foreground: fg.to_string(),
     }
 }
+
+/// 一行文字中命中高亮规则的一处：字节范围、文字颜色与背景色（`None` 为不改变）。
+pub type HighlightHit = (Range<usize>, Option<HighlightColor>, Option<HighlightColor>);
 
 /// 预览中的一段文字：前景、背景（`None` 时用配色的前景、背景）与粗体。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -374,18 +431,19 @@ impl SampleSpan {
 /// 配色卡片、编辑器预览中的固定示例：提示符与光标、`ls` 的目录 / 链接 / 可执行文件与选中的文字、`git diff` 的增删行、
 /// 按用户的关键词高亮规则着色的日志。与终端一致，粗体的普通色显示为 bright 一组（ls、bash 提示符的默认配色是粗体）。
 ///
-/// `matches` 给出一行文字中命中高亮规则的位置（字节范围，按顺序、互不重叠）与颜色；关闭高亮时返回空。
+/// `matches` 给出一行文字中命中高亮规则的位置（字节范围，按顺序、互不重叠）、文字颜色与背景色（`None` 为不改变）；
+/// 关闭高亮时返回空。
 /// 位置不合法（越界、不在字符边界上、与前一段重叠）的命中忽略。
 pub fn scheme_sample(
     scheme: &ColorScheme,
-    matches: impl Fn(&str) -> Vec<(Range<usize>, HighlightColor)>,
+    matches: impl Fn(&str) -> Vec<HighlightHit>,
 ) -> Vec<Vec<SampleSpan>> {
     let c = |i: usize| ansi_color(scheme, i);
     let palette = highlight_palette(scheme);
     let highlighted = |text: &'static str| -> Vec<SampleSpan> {
         let mut out = Vec::new();
         let mut at = 0;
-        for (range, color) in matches(text) {
+        for (range, color, background) in matches(text) {
             if range.start < at || range.start >= range.end {
                 continue;
             }
@@ -396,7 +454,12 @@ pub fn scheme_sample(
             if !before.is_empty() {
                 out.push(SampleSpan::plain(before));
             }
-            out.push(SampleSpan::fg(hit, &palette.get(color)));
+            let (fg, bg) = palette.style(color, background);
+            out.push(SampleSpan {
+                fg,
+                bg,
+                ..SampleSpan::plain(hit)
+            });
             at = range.end;
         }
         if let Some(rest) = text.get(at..).filter(|r| !r.is_empty()) {
