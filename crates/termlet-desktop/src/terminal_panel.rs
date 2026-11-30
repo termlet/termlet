@@ -986,6 +986,14 @@ impl TerminalPanel {
         &self.session
     }
 
+    /// 结束会话（本地终端：结束 shell），测试删除 shell 所在的目录前用。
+    #[cfg(test)]
+    pub(crate) fn end_session(&self, cx: &App) {
+        if let Some(view) = &self.view {
+            view.read(cx).engine().close();
+        }
+    }
+
     /// 本地终端或 WSL：关闭时结束的是其中运行的程序，而不是断开连接。
     pub fn is_local_session(&self) -> bool {
         !self.session.is_ssh()

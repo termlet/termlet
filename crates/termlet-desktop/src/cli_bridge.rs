@@ -1144,7 +1144,7 @@ mod tests {
         });
         assert_eq!(dirs, [Some(dir.clone())]);
         assert_eq!(cx.update(|cx| live_windows(cx).len()), 1, "不另开窗口");
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::testkit::remove_shell_dir(cx, &workspace, &dir);
     }
 
     // Windows、Linux：关闭最后一个窗口后退出

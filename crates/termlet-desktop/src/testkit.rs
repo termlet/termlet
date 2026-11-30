@@ -151,6 +151,25 @@ pub(crate) fn wait_until(
     });
 }
 
+/// 删除测试建的、在其中开过本地终端的目录：先结束 `workspace` 中各终端的 shell（Windows 上删不掉进程的当前目录），
+/// 进程退出要一会儿，删不掉时重试；10 秒还删不掉就失败，免得在临时目录里越积越多。
+pub(crate) fn remove_shell_dir(
+    cx: &mut TestAppContext,
+    workspace: &gpui_kit::Entity<crate::workspace::Workspace>,
+    dir: &std::path::Path,
+) {
+    cx.update(|cx| {
+        for panel in workspace.read(cx).live_terminals() {
+            panel.read(cx).end_session(cx);
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while let Err(e) = std::fs::remove_dir_all(dir) {
+        assert!(Instant::now() < deadline, "删不掉 {}：{e}", dir.display());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// 测试容器的 sshd（`TERMLET_TEST_SSH=127.0.0.1:2222`，账号 termlet / termlet-e2e）；没有设置时为 `None`，测试跳过。
 pub(crate) fn test_server() -> Option<(String, u16)> {
     let value = std::env::var("TERMLET_TEST_SSH").ok()?;

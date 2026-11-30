@@ -1590,8 +1590,12 @@ impl HostForm {
                     }
             }
             Page::Other => {
+                // “AI 与自动化”一节：与新建主机的默认不同、或设了单独的凭据时才算
+                let cli = self.protocol == Protocol::Ssh
+                    && (self.cli_allowed != CliAccess::default().allowed
+                        || (self.cli_allowed && self.cli_separate));
                 self.favorite
-                    || (self.protocol == Protocol::Ssh && self.cli_allowed)
+                    || cli
                     || !self.tags.read(cx).value().trim().is_empty()
                     || !self.note.read(cx).value().trim().is_empty()
             }
@@ -1615,7 +1619,14 @@ impl HostForm {
                 .icon(Icon::new(page.icon()))
                 .active(self.page == page);
             let item = if dot {
-                item.suffix(|_, cx| div().size_1p5().rounded_full().bg(cx.theme().primary))
+                item.suffix(|_, cx| {
+                    div()
+                        .id("host-page-dot")
+                        .test_support()
+                        .size_1p5()
+                        .rounded_full()
+                        .bg(cx.theme().primary)
+                })
             } else {
                 item
             };
@@ -3119,6 +3130,36 @@ mod tests {
         });
         assert!(totp, "存了 TOTP 密钥");
         assert!(host.cli.allowed, "允许 AI 工具与脚本使用");
+    }
+
+    // “其他”页的小圆点跟着“AI 与自动化”一节：新建主机时不亮，允许 AI 工具与脚本使用、设了单独的凭据时亮，
+    // 不允许时（单独的凭据藏起来、不保存）不亮
+    #[gpui_kit::test]
+    fn other_page_dot_follows_ai_access(cx: &mut TestAppContext) {
+        fn lit(window: &mut gpui_kit::Window) -> bool {
+            window
+                .within("host-pages-3")
+                .try_find("host-page-dot")
+                .is_some()
+        }
+
+        let handle = open_workspace(cx);
+        new_ssh_host(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            assert!(!lit(window), "新建主机");
+            window.click("host-pages-3", cx);
+            window.render_frame(cx);
+            window.click("host-cli", cx);
+            window.render_frame(cx);
+            assert!(lit(window), "允许 AI 工具与脚本使用");
+            window.click("host-cli-separate", cx);
+            window.render_frame(cx);
+            assert!(lit(window), "设了单独的凭据");
+            window.click("host-cli", cx);
+            window.render_frame(cx);
+            assert!(!lit(window), "不允许");
+        })
+        .unwrap();
     }
 
     // 私钥是一个下拉：密钥库中有密钥时默认选第一把；选“粘贴私钥内容”后出现内容与证书，选“私钥文件”后出现路径

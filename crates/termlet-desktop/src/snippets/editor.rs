@@ -297,7 +297,11 @@ impl Render for SnippetForm {
                         )
                     })
                     .cancel("snippet-cancel")
-                    .confirm(Button::new("snippet-save").label(t!("common.save"))),
+                    .confirm(Button::new("snippet-save").label(if self.id.is_some() {
+                        t!("common.save")
+                    } else {
+                        t!("common.create")
+                    })),
             )
     }
 }

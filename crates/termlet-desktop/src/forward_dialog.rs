@@ -109,11 +109,13 @@ fn open(
             .overlay_closable(false)
             .child(form.clone())
             .on_ok(save)
-            .footer(
-                DialogButtons::new()
-                    .cancel("forward-cancel")
-                    .confirm(Button::new("forward-save").label(t!("common.save"))),
-            )
+            .footer(DialogButtons::new().cancel("forward-cancel").confirm(
+                Button::new("forward-save").label(if editing {
+                    t!("common.save")
+                } else {
+                    t!("common.create")
+                }),
+            ))
     });
 }
 

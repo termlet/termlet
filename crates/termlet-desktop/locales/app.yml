@@ -35,6 +35,12 @@ common.create:
   zh-TW: 建立
   ja: 作成
   ko: 만들기
+common.add:
+  zh-CN: 添加
+  en: Add
+  zh-TW: 新增
+  ja: 追加
+  ko: 추가
 common.done:
   zh-CN: 完成
   en: Done

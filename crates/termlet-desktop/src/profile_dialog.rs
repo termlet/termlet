@@ -94,7 +94,11 @@ fn open(id: Option<ProfileId>, window: &mut Window, cx: &mut App) {
             .footer(
                 DialogButtons::new().cancel("profile-cancel").confirm(
                     Button::new("profile-save")
-                        .label(t!("common.save"))
+                        .label(if editing {
+                            t!("common.save")
+                        } else {
+                            t!("common.create")
+                        })
                         .loading(form.read(cx).saving),
                 ),
             )

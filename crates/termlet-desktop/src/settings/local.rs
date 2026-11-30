@@ -844,7 +844,14 @@ impl Render for ShellEditor {
                         )
                     })
                     .cancel("shell-cancel")
-                    .confirm(Button::new("shell-save").label(t!("common.save"))),
+                    // 与标题“添加本地终端”同一个词
+                    .confirm(Button::new("shell-save").label(
+                        if matches!(self.editing, Editing::Custom(None)) {
+                            t!("common.add")
+                        } else {
+                            t!("common.save")
+                        },
+                    )),
             )
     }
 }

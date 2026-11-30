@@ -331,6 +331,6 @@ mod tests {
         .unwrap();
         cx.run_until_parked();
         assert_eq!(local_dirs(cx, &workspace).len(), 1, "不存在的目录不打开");
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::testkit::remove_shell_dir(cx, &workspace, &dir);
     }
 }
