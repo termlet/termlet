@@ -9,12 +9,11 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, rems,
+    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, TestSupportExt as _,
+    Window, div, prelude::FluentBuilder as _, rems,
 };
 use termlet_core::id::SnippetId;
 use termlet_core::model::Snippet;
@@ -22,6 +21,7 @@ use termlet_core::snippet_order;
 use termlet_core::store::Position;
 
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::prose::{ProseLabel as _, prose};
 use crate::ui_scale::DialogTitleExt as _;
 use crate::{store_errors, t};
@@ -88,6 +88,8 @@ struct SnippetForm {
     /// 发送后立即执行（保存时内容末尾加换行）
     run: bool,
     error: Option<SharedString>,
+    /// 点过“保存”（或按过 Enter）：之后一直写明还缺什么，填上了就不再写
+    tried: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -141,17 +143,26 @@ impl SnippetForm {
             content,
             run,
             error: None,
+            tried: false,
             _subscriptions: subscriptions,
         }
     }
 
-    fn can_save(&self, cx: &App) -> bool {
-        !self.name.read(cx).value().trim().is_empty()
-            && !self.content.read(cx).value().trim().is_empty()
+    /// 还没填的必填项；都填了时为 `None`。
+    fn missing(&self, cx: &App) -> Option<SharedString> {
+        if self.name.read(cx).value().trim().is_empty() {
+            Some(t!("snippets.name_required"))
+        } else if self.content.read(cx).value().trim().is_empty() {
+            Some(t!("snippets.content_required"))
+        } else {
+            None
+        }
     }
 
     fn save(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.can_save(cx) {
+        self.tried = true;
+        if self.missing(cx).is_some() {
+            cx.notify();
             return false;
         }
         let body = self
@@ -232,7 +243,11 @@ impl SnippetForm {
 impl Render for SnippetForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let can_save = self.can_save(cx);
+        let problem = self
+            .tried
+            .then(|| self.missing(cx))
+            .flatten()
+            .or_else(|| self.error.clone());
         v_flex()
             .gap_3()
             .child(
@@ -270,34 +285,19 @@ impl Render for SnippetForm {
                     })),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(theme.danger)
-                            .when_some(self.error.clone(), |this, e| this.child(e)),
-                    )
-                    .child(
-                        Button::new("snippet-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("snippet-save")
-                            .primary()
-                            .label(t!("common.save"))
-                            .disabled(!can_save)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.save(cx) {
-                                    window.close_dialog(cx);
-                                }
-                            })),
-                    ),
+                DialogButtons::new()
+                    .when_some(problem, |buttons, problem| {
+                        buttons.result(
+                            div()
+                                .id("snippet-error")
+                                .test_support()
+                                .text_sm()
+                                .text_color(theme.danger)
+                                .child(prose(problem)),
+                        )
+                    })
+                    .cancel("snippet-cancel")
+                    .confirm(Button::new("snippet-save").label(t!("common.save"))),
             )
     }
 }

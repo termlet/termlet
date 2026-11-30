@@ -31,6 +31,7 @@ use termlet_core::localshell::Profile;
 use termlet_core::model::{LocalShell, ShellOverride, ShellSettings};
 
 use crate::choice::{Choice, ChoiceState, choice_state};
+use crate::dialog_footer::DialogButtons;
 use crate::folder_menu::FolderMenuSection;
 use crate::local_shell::{LocalTarget, shell_key};
 use crate::prose::prose;
@@ -775,7 +776,7 @@ impl ShellEditor {
 impl Render for ShellEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (border, danger, muted) = (theme.border, theme.danger, theme.muted_foreground);
+        let (danger, muted) = (theme.danger, theme.muted_foreground);
         let detected = match &self.editing {
             Editing::Detected(profile) => Some(profile.path.display().to_string()),
             Editing::Custom(_) => None,
@@ -827,15 +828,14 @@ impl Render for ShellEditor {
                 ),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(border)
-                    .when(is_detected, |this| {
-                        this.child(
+                DialogButtons::new()
+                    .separator()
+                    .when_some(self.error.clone(), |buttons, e| {
+                        buttons.result(div().text_sm().text_color(danger).child(e))
+                    })
+                    .when(is_detected, |buttons| {
+                        buttons.aux(
                             Button::new("shell-reset")
-                                .ghost()
                                 .icon(IconName::RotateCcw)
                                 .label(t!("local_shell.reset"))
                                 .on_click(
@@ -843,28 +843,8 @@ impl Render for ShellEditor {
                                 ),
                         )
                     })
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(danger)
-                            .when_some(self.error.clone(), |this, e| this.child(e)),
-                    )
-                    .child(
-                        Button::new("shell-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("shell-save")
-                            .primary()
-                            .label(t!("common.save"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.save(window, cx) {
-                                    window.close_dialog(cx);
-                                }
-                            })),
-                    ),
+                    .cancel("shell-cancel")
+                    .confirm(Button::new("shell-save").label(t!("common.save"))),
             )
     }
 }

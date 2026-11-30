@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
@@ -29,6 +29,7 @@ use termlet_core::store::Record;
 
 use super::{CommandInput, command_input, editor};
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::keymap::{key_os, pressed};
 use crate::prose::prose;
 use crate::scrolling::TrackedScroll as _;
@@ -566,36 +567,29 @@ impl CommandPicker {
             .when_some(self.error.clone(), |this, error| {
                 this.child(div().text_sm().text_color(theme.danger).child(prose(error)))
             })
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
+            .child({
+                // 直接填参数（预设的快捷命令）时只有取消；从列表进来时左边是返回列表
+                let buttons = if self.preset {
+                    DialogButtons::new().cancel("picker-back")
+                } else {
+                    DialogButtons::new().aux(
                         Button::new("picker-back")
-                            .label(if self.preset {
-                                t!("common.cancel")
-                            } else {
-                                t!("picker.back")
-                            })
+                            .label(t!("picker.back"))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                if this.preset {
-                                    window.close_dialog(cx);
-                                } else {
-                                    this.filling = None;
-                                    this.focus_first(window, cx);
-                                    cx.notify();
-                                }
+                                this.filling = None;
+                                this.focus_first(window, cx);
+                                cx.notify();
                             })),
                     )
-                    .child(
-                        Button::new("picker-param-submit")
-                            .primary()
-                            .label(submit_label)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.submit_params(window, cx)),
-                            ),
-                    ),
-            )
+                };
+                buttons.commit(
+                    Button::new("picker-param-submit")
+                        .label(submit_label)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.submit_params(window, cx)),
+                        ),
+                )
+            })
     }
 
     fn render_item(&self, ix: usize, item: &Item, cx: &Context<Self>) -> impl IntoElement {

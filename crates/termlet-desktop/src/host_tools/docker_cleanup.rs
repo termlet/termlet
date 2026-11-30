@@ -33,6 +33,7 @@ use super::docker::DockerPage;
 use super::shared::{self, PageContext};
 use super::target::HostLabel;
 use super::{audit, errors};
+use crate::dialog_footer::DialogButtons;
 use crate::notify::{Notice, NoticeLine};
 use crate::prose::prose;
 use crate::sftp::list_model::{format_size, visible_name};
@@ -484,7 +485,6 @@ impl CleanupDialog {
 
     /// 底部：左边是合计（可释放、已释放），右边是按钮。
     fn render_footer(&self, plan: Option<&CleanupPlan>, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
         let finished = !self.steps.is_empty() && !self.running;
         let total: Option<SharedString> = if finished {
             let outcomes: Vec<Result<PruneOutcome, SharedString>> = self
@@ -511,48 +511,31 @@ impl CleanupDialog {
         };
         let can_run =
             plan.is_some_and(|plan| !self.planned(plan).is_empty()) && self.steps.is_empty();
-        let buttons: Vec<AnyElement> = if finished {
-            vec![
-                Button::new("tools-cleanup-close")
-                    .primary()
-                    .label(t!("common.close"))
-                    .on_click(|_, window, cx| window.close_dialog(cx))
-                    .into_any_element(),
-            ]
+        let total = div()
+            .id("tools-cleanup-total")
+            .test_support()
+            .when(finished, |this| this.font_medium())
+            .children(total.map(prose));
+        let buttons = DialogButtons::new().separator().status(total);
+        if finished {
+            buttons.close("tools-cleanup-close")
         } else {
-            vec![
-                Button::new("tools-cleanup-cancel")
-                    .label(t!("common.cancel"))
-                    .disabled(self.running)
-                    .on_click(|_, window, cx| window.close_dialog(cx))
-                    .into_any_element(),
-                Button::new("tools-cleanup-run")
-                    .danger()
-                    .icon(IconName::BrushCleaning)
-                    .label(t!("tools.cleanup.run"))
-                    .loading(self.running)
-                    .disabled(!can_run)
-                    .on_click(cx.listener(|this, _, window, cx| this.run(window, cx)))
-                    .into_any_element(),
-            ]
-        };
-        h_flex()
-            .gap_2()
-            .pt_3()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .id("tools-cleanup-total")
-                    .test_support()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .when(finished, |this| this.font_medium())
-                    .children(total.map(prose)),
-            )
-            .children(buttons)
-            .into_any_element()
+            buttons
+                .cancel_with(
+                    Button::new("tools-cleanup-cancel")
+                        .label(t!("common.cancel"))
+                        .disabled(self.running),
+                )
+                .commit_danger(
+                    Button::new("tools-cleanup-run")
+                        .icon(IconName::BrushCleaning)
+                        .label(t!("tools.cleanup.run"))
+                        .loading(self.running)
+                        .disabled(!can_run)
+                        .on_click(cx.listener(|this, _, window, cx| this.run(window, cx))),
+                )
+        }
+        .into_any_element()
     }
 }
 

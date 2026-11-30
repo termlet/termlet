@@ -23,12 +23,6 @@ common.delete:
   zh-TW: 刪除
   ja: 削除
   ko: 삭제
-common.ok:
-  zh-CN: 确定
-  en: OK
-  zh-TW: 確定
-  ja: OK
-  ko: 확인
 common.close:
   zh-CN: 关闭
   en: Close
@@ -41,6 +35,24 @@ common.create:
   zh-TW: 建立
   ja: 作成
   ko: 만들기
+common.done:
+  zh-CN: 完成
+  en: Done
+  zh-TW: 完成
+  ja: 完了
+  ko: 완료
+common.rename:
+  zh-CN: 重命名
+  en: Rename
+  zh-TW: 重新命名
+  ja: 名前の変更
+  ko: 이름 바꾸기
+common.overwrite:
+  zh-CN: 覆盖
+  en: Overwrite
+  zh-TW: 覆寫
+  ja: 上書き
+  ko: 덮어쓰기
 common.apply:
   zh-CN: 应用
   en: Apply

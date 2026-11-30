@@ -159,7 +159,13 @@ impl PermForm {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || !self.octal_valid(cx) || self.blocked().is_some() {
+        // 有横线的位时，不能提交的原因已经写在按钮上方
+        if self.busy || self.blocked().is_some() {
+            return;
+        }
+        if !self.octal_valid(cx) {
+            self.error = Some(t!("sftp.perm.octal_invalid"));
+            cx.notify();
             return;
         }
         let items: Vec<(&str, u32)> = self
@@ -303,7 +309,6 @@ impl Render for PermForm {
         let mixed = self.change.mixed() != 0;
         let has_dir = self.has_dir();
         let blocked = self.blocked();
-        let valid = self.octal_valid(cx);
         v_flex()
             .gap_3()
             .child(
@@ -375,7 +380,7 @@ impl Render for PermForm {
                     Button::new("perm-ok")
                         .label(t!("common.apply"))
                         .loading(self.busy)
-                        .disabled(self.busy || !valid || blocked.is_some())
+                        .disabled(self.busy)
                         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
                 ),
             )

@@ -17,13 +17,14 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window, div, prelude::FluentBuilder as _, px, rems, size,
+    Subscription, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px, rems, size,
 };
 use termlet_core::id::{GroupId, HostId};
 use termlet_core::model::{Group, Host};
 use termlet_core::store::Store;
 
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::sidebar::rows::{TreeRow, group_members, tree_rows};
 use crate::t;
@@ -75,6 +76,8 @@ pub(super) struct HostPicker {
     /// 用到的标签（按名称）
     tags: Vec<String>,
     on_done: OnDone,
+    /// 一台都没选时点过“完成”：在按钮上方说明
+    tried: bool,
     scroll: VirtualListScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -110,6 +113,7 @@ impl HostPicker {
             selected: selected.into_iter().collect(),
             tags: Vec::new(),
             on_done,
+            tried: false,
             scroll: VirtualListScrollHandle::new(),
             _subscriptions: subscriptions,
         };
@@ -187,6 +191,8 @@ impl HostPicker {
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = self.chosen();
         if chosen.is_empty() {
+            self.tried = true;
+            cx.notify();
             return;
         }
         window.close_dialog(cx);
@@ -371,27 +377,25 @@ impl Render for HostPicker {
                 )
             })
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(
+                DialogButtons::new()
+                    .when(self.tried && count == 0, |buttons| {
+                        buttons.result(
+                            div()
+                                .id("batch-pick-none")
+                                .test_support()
+                                .text_sm()
+                                .text_color(cx.theme().danger)
+                                .child(prose(t!("batch.pick_none"))),
+                        )
+                    })
+                    .status(
                         div()
-                            .flex_1()
                             .text_xs()
                             .text_color(muted)
                             .child(prose(t!("batch.pick_count", count = count))),
                     )
-                    .child(
-                        Button::new("batch-pick-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("batch-pick-ok")
-                            .primary()
-                            .label(t!("common.ok"))
-                            .disabled(count == 0)
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
+                    .cancel("batch-pick-cancel")
+                    .confirm(Button::new("batch-pick-ok").label(t!("common.done"))),
             )
     }
 }

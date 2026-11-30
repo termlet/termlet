@@ -3,7 +3,7 @@
 //! （[`crate::notify::show`]：弹出的通知会被对话框盖住）。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
@@ -15,6 +15,7 @@ use termlet_core::model::{KeyEntry, Kind};
 use termlet_core::store::StoreEvent;
 
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::notify::NoticeLine;
 use crate::prose::prose;
 use crate::t;
@@ -130,18 +131,9 @@ impl Render for PublicKeyView {
                     .child(super::certificate::section(&self.id, &self.certificate, cx)),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .child(self.notice.clone()),
-                    )
-                    .child(
+                DialogButtons::new()
+                    .aux(
                         Button::new("key-copy-public")
-                            .outline()
                             .icon(IconName::Copy)
                             .label(if self.copied {
                                 t!("keys.copied")
@@ -156,21 +148,16 @@ impl Render for PublicKeyView {
                                 cx.notify();
                             })),
                     )
-                    .child(
+                    .aux(
                         Button::new("key-export-public")
-                            .outline()
                             .icon(IconName::FileDown)
                             .label(t!("keys.export_public"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 super::export::export_public(this.id.clone(), window, cx)
                             })),
                     )
-                    .child(
-                        Button::new("key-view-close")
-                            .primary()
-                            .label(t!("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+                    .status(self.notice.clone())
+                    .close("key-view-close"),
             )
     }
 }

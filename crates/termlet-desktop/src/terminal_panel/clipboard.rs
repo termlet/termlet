@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use termlet_terminal::{ClipboardText, MAX_CLIPBOARD_WRITE};
 
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::t;
 
@@ -137,7 +138,8 @@ fn open_content(
                             .child(preview.clone()),
                     ),
             )
-            .ok_text(t!("common.close"))
+            // 只读：一个带边框的“关闭”，不用黑底
+            .footer(DialogButtons::new().close("clipboard-written-close"))
     });
 }
 

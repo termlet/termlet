@@ -593,8 +593,13 @@ impl LocalPane {
                     .description(prose(t!("local.not_recyclable_detail")))
                     .ok_text(t!("local.delete_permanently")),
             };
+            // 移到回收站还能找回，不用警示样式；永久删除才用
             alert
-                .ok_variant(ButtonVariant::Danger)
+                .ok_variant(if permanent {
+                    ButtonVariant::Danger
+                } else {
+                    ButtonVariant::Primary
+                })
                 .cancel_text(t!("common.cancel"))
                 .on_ok(move |_, window, cx| {
                     let _ = pane.update(cx, |this, cx| {

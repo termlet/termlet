@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
@@ -24,6 +24,7 @@ use termlet_core::store::{Store, StoreEvent};
 
 use super::errors;
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::t;
 use crate::ui_scale::DialogTitleExt as _;
@@ -290,30 +291,25 @@ impl SnippetExportDialog {
 
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        h_flex()
-            .gap_2()
-            .pt_3()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .id("snippet-export-error")
-                    .test_support()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .text_color(theme.danger)
-                    .when_some(self.error.clone(), |this, error| this.child(prose(error))),
-            )
-            .child(
+        DialogButtons::new()
+            .separator()
+            .when_some(self.error.clone(), |buttons, error| {
+                buttons.result(
+                    div()
+                        .id("snippet-export-error")
+                        .test_support()
+                        .text_sm()
+                        .text_color(theme.danger)
+                        .child(prose(error)),
+                )
+            })
+            .cancel_with(
                 Button::new("snippet-export-cancel")
                     .label(t!("common.cancel"))
-                    .disabled(self.busy)
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                    .disabled(self.busy),
             )
-            .child(
+            .commit(
                 Button::new("snippet-export-submit")
-                    .primary()
                     .label(t!("backup_ui.snippet_export.submit", count = self.count()))
                     .loading(self.busy)
                     .disabled(!self.ready())
@@ -350,24 +346,13 @@ impl SnippetExportDialog {
                     ),
             )
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
+                DialogButtons::new()
+                    .aux(
                         Button::new("snippet-export-reveal")
-                            .outline()
                             .label(t!("sftp.show_in_folder"))
                             .on_click(move |_, _, cx| cx.reveal_path(&path)),
                     )
-                    .child(
-                        Button::new("snippet-export-close")
-                            .primary()
-                            .label(t!("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+                    .close("snippet-export-close"),
             )
     }
 }

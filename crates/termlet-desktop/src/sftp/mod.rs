@@ -51,7 +51,7 @@ pub(crate) fn scroll_path_to_end(input: &mut InputState, cx: &mut Context<InputS
     input.set_scroll_offset(point(px(-1_000_000.), px(0.)), cx);
 }
 
-/// 输入名称（新建文件夹、重命名）：有原名时打开后全选。
+/// 输入名称（新建文件夹、重命名）：有原名时是重命名，打开后全选；没有时是新建文件夹，主按钮写“创建”。
 pub(crate) fn prompt_name(
     title: SharedString,
     value: String,
@@ -60,13 +60,18 @@ pub(crate) fn prompt_name(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let renaming = !value.is_empty();
     name_dialog::open(
         NameDialog {
             title,
-            select_all: !value.is_empty(),
+            select_all: renaming,
             value,
             placeholder: SharedString::default(),
-            ok_label: t!("common.ok"),
+            ok_label: if renaming {
+                t!("common.rename")
+            } else {
+                t!("common.create")
+            },
             input_id,
         },
         submit,

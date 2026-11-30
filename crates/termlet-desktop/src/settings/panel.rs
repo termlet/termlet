@@ -24,6 +24,7 @@ use gpui_kit::{
 };
 
 use super::{SettingsForm, Target};
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::ui_scale::DialogTitleExt as _;
 use crate::{notify, t};
@@ -410,22 +411,15 @@ impl Render for CloseConfirm {
                     .child(prose(t!("settings.close_description"))),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("settings-close-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(div().flex_1())
-                    .child(
+                DialogButtons::new()
+                    .aux_danger(
                         Button::new("settings-close-discard")
                             .label(t!("settings.discard"))
                             .on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))),
                     )
-                    .child(
+                    .cancel("settings-close-cancel")
+                    .commit(
                         Button::new("settings-close-save")
-                            .primary()
                             .label(t!("common.save"))
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),

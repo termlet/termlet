@@ -1,4 +1,5 @@
-//! 快捷命令页的界面测试：拖动排序（组内、跨组、分组标题）、分组的重命名与整组删除、编辑时选已有分组。
+//! 快捷命令页的界面测试：拖动排序（组内、跨组、分组标题）、分组的重命名与整组删除、编辑时选已有分组、
+//! 没填完时点“保存”写明缺什么。
 //! 文案按本线程的语言（默认简体中文）查找。
 
 use gpui_kit::test::TestWindowExt as _;
@@ -313,4 +314,42 @@ fn editor_picks_an_existing_group(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let saved = cx.update(|cx| AppState::store(cx).get::<Snippet>(&s1).unwrap());
     assert_eq!(saved.doc.group, "运维");
+}
+
+// 没填完时“保存”照样能点：写明缺什么、不关闭；填上以后提示消失，再点保存并关闭
+#[gpui_kit::test]
+fn editor_says_what_is_missing(cx: &mut TestAppContext) {
+    let handle = open_snippets(cx);
+    cx.update_window(handle, |_, window, cx| {
+        super::editor::open_new(String::new(), "uptime".into(), window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("snippet-error").is_none(),
+            "还没点保存时不提示"
+        );
+        window.click("snippet-save", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("snippet-error").is_some(), "写明缺名称");
+        assert!(window.try_find("snippet-save").is_some(), "缺东西时不关闭");
+        window.click("snippet-name", cx);
+        window.input("负载", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("snippet-error").is_none(),
+            "填上以后提示消失"
+        );
+        window.click("snippet-save", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("snippet-save").is_none(), "保存后关闭");
+    })
+    .unwrap();
+    assert_eq!(layout(cx), vec!["-: 负载"]);
 }

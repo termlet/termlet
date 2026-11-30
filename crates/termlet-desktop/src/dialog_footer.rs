@@ -71,12 +71,25 @@ impl DialogButtons {
         self
     }
 
+    /// 两组按钮之间的一行短状态（已选 N 台、合计……），放不下时截断。
+    pub fn status(mut self, element: impl IntoElement) -> Self {
+        self.status = Some(element.into_any_element());
+        self
+    }
+
+    /// 按钮上方一整行的结果与错误。
+    pub fn result(mut self, element: impl IntoElement) -> Self {
+        self.result = Some(element.into_any_element());
+        self
+    }
+
     /// 写着“取消”的取消。
     pub fn cancel(self, id: impl Into<ElementId>) -> Self {
         self.cancel_with(Button::new(id).label(t!("common.cancel")))
     }
 
-    /// 文案另写的取消（以后再说、跳过）。
+    /// 文案另写的取消（以后再说、跳过）。按钮不要另带点击处理：点击由对话框的 Cancel 动作处理（`on_cancel`、
+    /// `on_close`）。
     pub fn cancel_with(mut self, button: Button) -> Self {
         self.cancel = Some(button.with_variant(ButtonVariant::Default).outline());
         self

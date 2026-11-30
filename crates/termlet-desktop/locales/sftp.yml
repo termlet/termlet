@@ -119,6 +119,12 @@ sftp.perm.octal:
   zh-TW: 八進位
   ja: 8 進数
   ko: 8진수
+sftp.perm.octal_invalid:
+  zh-CN: 八进制请写 3 或 4 位 0–7 的数字，例如 755。
+  en: Enter 3 or 4 octal digits (0–7), such as 755.
+  zh-TW: 八進位請寫 3 或 4 位 0–7 的數字，例如 755。
+  ja: 8 進数は 0～7 の数字を 3 桁か 4 桁で入力してください（例：755）。
+  ko: "8진수는 0~7 숫자 3자리 또는 4자리로 입력하세요(예: 755)."
 sftp.perm.recursive:
   zh-CN: 同时修改其中的文件与子目录
   en: Also change the files and subfolders inside
@@ -564,9 +570,9 @@ local.trash:
   ja: ごみ箱に移動
   ko: 휴지통으로 이동
 local.confirm_trash:
-  zh-CN: 确定把 %{names} 移到回收站吗？
+  zh-CN: 把 %{names} 移到回收站？
   en: Move %{names} to the Recycle Bin?
-  zh-TW: 確定要把 %{names} 移到資源回收筒嗎？
+  zh-TW: 把 %{names} 移到資源回收筒？
   ja: "%{names} をごみ箱に移動しますか？"
   ko: "%{names}을(를) 휴지통으로 이동하시겠습니까?"
 local.delete_permanently:
@@ -576,9 +582,9 @@ local.delete_permanently:
   ja: 完全に削除
   ko: 영구 삭제
 local.confirm_delete:
-  zh-CN: 确定永久删除 %{names} 吗？
+  zh-CN: 永久删除 %{names}？
   en: Permanently delete %{names}?
-  zh-TW: 確定要永久刪除 %{names} 嗎？
+  zh-TW: 永久刪除 %{names}？
   ja: "%{names} を完全に削除しますか？"
   ko: "%{names}을(를) 영구 삭제하시겠습니까?"
 local.delete_detail:

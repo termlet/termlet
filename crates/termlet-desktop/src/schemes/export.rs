@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -16,6 +16,7 @@ use gpui_kit::{
 use termlet_core::schemes::{to_iterm_colors, to_windows_terminal_json};
 
 use super::{SchemeEntry, SchemeSwatch, mode_label};
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::t;
 use crate::ui_scale::DialogTitleExt as _;
@@ -239,27 +240,14 @@ impl Render for SchemeExport {
                     ),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .text_color(theme.danger)
-                            .when_some(error, |this, error| this.child(prose(error))),
-                    )
-                    .child(
-                        Button::new("scheme-export-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
+                DialogButtons::new()
+                    .separator()
+                    .when_some(error, |buttons, error| {
+                        buttons.result(div().text_sm().text_color(theme.danger).child(prose(error)))
+                    })
+                    .cancel("scheme-export-cancel")
+                    .commit(
                         Button::new("scheme-export-save")
-                            .primary()
                             .label(t!("schemes.export.save", count = count))
                             .loading(self.busy)
                             .disabled(self.busy || self.invalid())

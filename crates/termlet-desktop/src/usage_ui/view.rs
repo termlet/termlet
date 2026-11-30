@@ -3,7 +3,7 @@
 //! 由设置中的“查看发送的内容…”打开。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -17,6 +17,7 @@ use gpui_kit::{
 use termlet_core::usage::{Destination, Preview, UsageReporter};
 
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::t;
 use crate::ui_scale::DialogTitleExt as _;
@@ -130,11 +131,7 @@ impl UsageView {
 impl Render for UsageView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (muted, border, mono) = (
-            theme.muted_foreground,
-            theme.border,
-            theme.mono_font_family.clone(),
-        );
+        let (muted, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
         let field = |name: &'static str, meaning: SharedString| {
             h_flex()
                 .gap_2()
@@ -248,15 +245,10 @@ impl Render for UsageView {
                     }),
             )
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(
+                DialogButtons::new()
+                    .separator()
+                    .aux(
                         Button::new("usage-view-copy")
-                            .outline()
                             .icon(IconName::Copy)
                             .label(if self.copied {
                                 t!("usage.view.copied")
@@ -266,12 +258,7 @@ impl Render for UsageView {
                             .disabled(self.json().is_none())
                             .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
                     )
-                    .child(
-                        Button::new("usage-view-close")
-                            .primary()
-                            .label(t!("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+                    .close("usage-view-close"),
             )
     }
 }

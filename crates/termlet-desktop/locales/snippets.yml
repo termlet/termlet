@@ -77,6 +77,18 @@ snippets.content:
   zh-TW: 指令內容，可多行
   ja: コマンド（複数行可）
   ko: 명령(여러 줄 가능)
+snippets.name_required:
+  zh-CN: 请填写名称。
+  en: Enter a name.
+  zh-TW: 請填寫名稱。
+  ja: 名前を入力してください。
+  ko: 이름을 입력하세요.
+snippets.content_required:
+  zh-CN: 请填写命令内容。
+  en: Enter the command.
+  zh-TW: 請填寫指令內容。
+  ja: コマンドを入力してください。
+  ko: 명령을 입력하세요.
 snippets.params_hint:
   zh-CN: 可以用 {{名称}} 或 {{名称:默认值}} 作为参数，发送前填写（名称由文字、数字、下划线组成，中间可以有空格、点、连字符；{{.Names}} 这类 Go 模板等其他写法原样发送）。
   en: Use {{name}} or {{name:default}} as parameters to fill in before sending. Names are letters, digits and underscores, optionally joined by spaces, dots or hyphens; other forms such as Go templates like {{.Names}} are sent as they are.

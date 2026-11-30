@@ -467,6 +467,12 @@ batch.pick_by_tag:
   zh-TW: 依標籤新增：
   ja: タグで追加：
   ko: "태그로 추가:"
+batch.pick_none:
+  zh-CN: 请至少选一台主机。
+  en: Choose at least one host.
+  zh-TW: 請至少選一台主機。
+  ja: ホストを 1 台以上選択してください。
+  ko: 호스트를 하나 이상 선택하세요.
 batch.pick_count:
   zh-CN: 已选 %{count} 台
   en: "%{count} selected"

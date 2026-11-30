@@ -313,7 +313,15 @@ impl AttachForm {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.content_empty(cx) {
+        if self.busy {
+            return;
+        }
+        if self.content_empty(cx) {
+            self.error = Some(match self.from {
+                Source::File => t!("keys.error.certificate_file_required"),
+                Source::Pasted => t!("keys.error.certificate_pasted_required"),
+            });
+            cx.notify();
             return;
         }
         let source = match self.from {
@@ -393,7 +401,6 @@ impl Render for AttachForm {
                 .font_family(theme.mono_font_family.clone())
                 .into_any_element(),
         };
-        let empty = self.content_empty(cx);
         v_flex()
             .gap_3()
             .child(
@@ -419,7 +426,7 @@ impl Render for AttachForm {
                     Button::new("key-cert-submit")
                         .label(t!("keys.certificate_attach_submit"))
                         .loading(self.busy)
-                        .disabled(self.busy || empty)
+                        .disabled(self.busy)
                         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
                 ),
             )

@@ -29,6 +29,7 @@ use termlet_core::schemes::{
 };
 
 use super::{SampleHighlights, SchemeSample, ansi_name};
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::t;
 use crate::ui_scale::DialogTitleExt as _;
@@ -721,34 +722,28 @@ impl Render for SchemeImport {
                     }),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .text_color(theme.danger)
-                            .when(over, |this| {
-                                this.child(prose(t!(
-                                    "schemes.import.over",
-                                    count = remaining,
-                                    max = MAX_CUSTOM_SCHEMES
-                                )))
-                            })
-                            .when_some(self.error.clone(), |this, error| this.child(prose(error))),
-                    )
-                    .child(
-                        Button::new("scheme-import-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
+                DialogButtons::new()
+                    .separator()
+                    .when(over || self.error.is_some(), |buttons| {
+                        buttons.result(
+                            div()
+                                .text_sm()
+                                .text_color(theme.danger)
+                                .when(over, |this| {
+                                    this.child(prose(t!(
+                                        "schemes.import.over",
+                                        count = remaining,
+                                        max = MAX_CUSTOM_SCHEMES
+                                    )))
+                                })
+                                .when_some(self.error.clone(), |this, error| {
+                                    this.child(prose(error))
+                                }),
+                        )
+                    })
+                    .cancel("scheme-import-cancel")
+                    .commit(
                         Button::new("scheme-import-apply")
-                            .primary()
                             .label(t!("schemes.import.apply", count = picked))
                             .disabled(self.busy || picked == 0 || over)
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),

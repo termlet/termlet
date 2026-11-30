@@ -239,6 +239,18 @@ keys.export_mismatch:
   zh-TW: 兩次輸入的私密金鑰密碼不一致
   ja: 入力したパスフレーズが一致しません
   ko: 입력한 암호 문구가 일치하지 않습니다
+keys.export_repeat_required:
+  zh-CN: 请再输入一次私钥密码。
+  en: Enter the passphrase again.
+  zh-TW: 請再輸入一次私密金鑰密碼。
+  ja: 秘密鍵のパスフレーズをもう一度入力してください。
+  ko: 개인 키 암호 문구를 한 번 더 입력하세요.
+keys.export_ack_required:
+  zh-CN: 请先勾选上面的确认。
+  en: Tick the confirmation above first.
+  zh-TW: 請先勾選上面的確認。
+  ja: 上の確認にチェックを入れてください。
+  ko: 위의 확인란을 먼저 선택하세요.
 keys.export_acknowledge:
   zh-CN: 我了解风险，确定要导出私钥
   en: I understand the risk and want to export the private key
@@ -252,9 +264,9 @@ keys.export_submit:
   ja: 保存先を選択してエクスポート
   ko: 저장 위치 선택 후 내보내기
 keys.export_overwrite:
-  zh-CN: "%{path} 已存在，确定覆盖吗？"
+  zh-CN: 覆盖已存在的 %{path}？
   en: "%{path} already exists. Overwrite it?"
-  zh-TW: "%{path} 已存在，確定要覆寫嗎？"
+  zh-TW: 覆寫已存在的 %{path}？
   ja: "%{path} はすでに存在します。上書きしますか？"
   ko: "%{path}이(가) 이미 있습니다. 덮어쓰시겠습니까?"
 keys.exported:
@@ -365,6 +377,30 @@ keys.deploy_hostkey_hint:
   zh-TW: 主機指紋未被接受：請確認指紋後再部署（也可以先在終端機中連線這台主機一次）。
   ja: ホストキーが受け入れられていません。フィンガープリントを確認してから配置してください（先にターミナルでこのホストに一度接続しておく方法もあります）。
   ko: 호스트 키가 수락되지 않았습니다. 지문을 확인한 후 다시 배포하세요(먼저 터미널에서 이 호스트에 한 번 연결해도 됩니다).
+keys.error.file_required:
+  zh-CN: 请填写私钥文件的路径。
+  en: Enter the path to the private key file.
+  zh-TW: 請填寫私密金鑰檔案的路徑。
+  ja: 秘密鍵ファイルのパスを入力してください。
+  ko: 개인 키 파일 경로를 입력하세요.
+keys.error.pasted_required:
+  zh-CN: 请粘贴私钥的内容。
+  en: Paste the private key.
+  zh-TW: 請貼上私密金鑰的內容。
+  ja: 秘密鍵の内容を貼り付けてください。
+  ko: 개인 키 내용을 붙여넣으세요.
+keys.error.certificate_file_required:
+  zh-CN: 请填写证书文件的路径。
+  en: Enter the path to the certificate file.
+  zh-TW: 請填寫憑證檔案的路徑。
+  ja: 証明書ファイルのパスを入力してください。
+  ko: 인증서 파일 경로를 입력하세요.
+keys.error.certificate_pasted_required:
+  zh-CN: 请粘贴证书的内容。
+  en: Paste the certificate.
+  zh-TW: 請貼上憑證的內容。
+  ja: 証明書の内容を貼り付けてください。
+  ko: 인증서 내용을 붙여넣으세요.
 keys.error.name_too_long:
   zh-CN: 名称不能超过 64 个字符
   en: The name can't be longer than 64 characters

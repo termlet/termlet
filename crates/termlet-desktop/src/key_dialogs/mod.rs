@@ -31,7 +31,7 @@ pub fn rename(id: KeyId, window: &mut Window, cx: &mut App) {
             value: record.doc.name.clone(),
             placeholder: SharedString::default(),
             select_all: true,
-            ok_label: t!("common.ok"),
+            ok_label: t!("common.rename"),
             input_id: "key-rename",
         },
         Box::new(move |name, _, _| {

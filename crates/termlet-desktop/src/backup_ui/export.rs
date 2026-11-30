@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -31,6 +31,7 @@ use termlet_core::store::Store;
 
 use super::{PasswordCheck, PasswordPair, errors};
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::prose::{ProseLabel as _, prose};
 use crate::sidebar::rows::{TreeRow, group_members, tree_rows};
 use crate::t;
@@ -545,54 +546,38 @@ impl ExportDialog {
                     }),
             )
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
+                DialogButtons::new()
+                    .aux(
                         Button::new("export-reveal")
-                            .outline()
                             .label(t!("sftp.show_in_folder"))
                             .on_click(move |_, _, cx| cx.reveal_path(&path)),
                     )
-                    .child(
-                        Button::new("export-close")
-                            .primary()
-                            .label(t!("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+                    .close("export-close"),
             )
     }
 
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let count = self.selected.len();
-        h_flex()
-            .gap_2()
-            .pt_3()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .id("export-error")
-                    .test_support()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .text_color(theme.danger)
-                    .when_some(self.error.clone(), |this, error| this.child(prose(error))),
-            )
-            .child(
+        DialogButtons::new()
+            .separator()
+            .when_some(self.error.clone(), |buttons, error| {
+                buttons.result(
+                    div()
+                        .id("export-error")
+                        .test_support()
+                        .text_sm()
+                        .text_color(theme.danger)
+                        .child(prose(error)),
+                )
+            })
+            .cancel_with(
                 Button::new("export-cancel")
                     .label(t!("common.cancel"))
-                    .disabled(self.busy)
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                    .disabled(self.busy),
             )
-            .child(
+            .commit(
                 Button::new("export-submit")
-                    .primary()
                     .label(t!("backup_ui.export.submit", count = count))
                     .loading(self.busy)
                     .disabled(!self.ready(cx))

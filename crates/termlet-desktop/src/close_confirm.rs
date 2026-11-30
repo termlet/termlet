@@ -4,15 +4,16 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Window, div, rems,
 };
 
 use crate::app_state::AppState;
+use crate::dialog_footer::DialogButtons;
 use crate::prose::{ProseLabel as _, prose};
 use crate::t;
 use crate::ui_scale::DialogTitleExt as _;
@@ -258,20 +259,11 @@ impl Render for CloseForm {
                     })),
             )
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("close-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("close-confirm")
-                            .with_variant(ButtonVariant::Danger)
-                            .label(self.confirm_label.clone())
-                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
-                    ),
+                DialogButtons::new().cancel("close-cancel").commit_danger(
+                    Button::new("close-confirm")
+                        .label(self.confirm_label.clone())
+                        .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
+                ),
             )
     }
 }

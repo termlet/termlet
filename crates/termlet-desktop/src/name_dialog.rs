@@ -6,14 +6,15 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _, rems,
 };
 
+use crate::dialog_footer::DialogButtons;
 use crate::dialog_token::{DialogToken, close_own};
 use crate::prose::prose;
 use crate::t;
@@ -146,31 +147,25 @@ impl NameForm {
 
 impl Render for NameForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let empty = self.name.read(cx).value().trim().is_empty();
         v_flex()
             .gap_3()
             .child(Input::new(&self.name).id(self.input_id))
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(cx.theme().danger)
-                            .when_some(self.error.clone(), |this, error| this.child(prose(error))),
-                    )
-                    .child(
-                        Button::new("name-dialog-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
+                DialogButtons::new()
+                    .when_some(self.error.clone(), |buttons, error| {
+                        buttons.result(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().danger)
+                                .child(prose(error)),
+                        )
+                    })
+                    .cancel("name-dialog-cancel")
+                    .commit(
                         Button::new("name-dialog-ok")
-                            .primary()
                             .label(self.ok_label.clone())
                             .loading(self.busy)
-                            .disabled(self.busy || empty)
+                            .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
                     ),
             )

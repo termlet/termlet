@@ -91,7 +91,7 @@ fn save_public(id: KeyId, path: PathBuf, overwrite: bool, window: &mut Window, c
                         alert
                             .confirm()
                             .title(t!("keys.export_overwrite", path = shown.clone()))
-                            .ok_text(t!("common.ok"))
+                            .ok_text(t!("common.overwrite"))
                             .ok_variant(ButtonVariant::Danger)
                             .cancel_text(t!("common.cancel"))
                             .on_ok(move |_, window, cx| {
@@ -203,10 +203,23 @@ impl ExportForm {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Ok(passphrase) = self.passphrase(cx) else {
+        if self.busy {
             return;
+        }
+        let passphrase = match self.passphrase(cx) {
+            Ok(passphrase) => passphrase,
+            // 两次不一致时上面已经写着；只填了一次时说明要再输一次
+            Err(mismatch) => {
+                if !mismatch {
+                    self.error = Some(t!("keys.export_repeat_required"));
+                    cx.notify();
+                }
+                return;
+            }
         };
-        if !self.acknowledged || self.busy {
+        if !self.acknowledged {
+            self.error = Some(t!("keys.export_ack_required"));
+            cx.notify();
             return;
         }
         let dir = dirs_home();
@@ -287,7 +300,7 @@ impl ExportForm {
             alert
                 .confirm()
                 .title(t!("keys.export_overwrite", path = shown.clone()))
-                .ok_text(t!("common.ok"))
+                .ok_text(t!("common.overwrite"))
                 .ok_variant(ButtonVariant::Danger)
                 .cancel_text(t!("common.cancel"))
                 .on_ok(move |_, window, cx| {
@@ -347,7 +360,6 @@ impl Render for ExportForm {
                 .into_any_element();
         }
         let mismatch = matches!(self.passphrase(cx), Err(true));
-        let ready = self.acknowledged && self.passphrase(cx).is_ok() && !self.busy;
         let has_first = !self.passphrase.read(cx).value().is_empty();
         v_flex()
             .gap_3()
@@ -361,7 +373,13 @@ impl Render for ExportForm {
                     .text_sm()
                     .text_color(warning)
                     .child(Icon::new(IconName::TriangleAlert).small().flex_none())
-                    .child(prose(t!("keys.export_warning"))),
+                    // 占住剩下的宽度才能折行，否则整句排成一行、右端被裁掉
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(prose(t!("keys.export_warning"))),
+                    ),
             )
             .child(
                 Input::new(&self.passphrase)
@@ -389,6 +407,7 @@ impl Render for ExportForm {
                     .checked(self.acknowledged)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.acknowledged = *checked;
+                        this.error = None;
                         cx.notify();
                     })),
             )
@@ -400,7 +419,7 @@ impl Render for ExportForm {
                     Button::new("key-export-submit")
                         .label(t!("keys.export_submit"))
                         .loading(self.busy)
-                        .disabled(!ready)
+                        .disabled(self.busy)
                         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
                 ),
             )

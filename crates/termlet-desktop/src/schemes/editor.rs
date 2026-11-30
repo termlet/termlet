@@ -7,14 +7,12 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
@@ -24,6 +22,7 @@ use termlet_core::model::ColorScheme;
 use termlet_core::schemes::{self, MAX_SCHEME_NAME, is_valid_scheme, unique_name};
 
 use super::{SampleHighlights, SchemeSample, ansi_name, hex_of, hsla, unreadable_names};
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::scrolling::ScrollGutter as _;
 use crate::t;
@@ -517,35 +516,13 @@ impl Render for SchemeEditor {
                     ),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .text_color(theme.danger)
-                            .when_some(error, |this, error| this.child(prose(error))),
-                    )
-                    .child(
-                        Button::new("scheme-editor-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("scheme-editor-save")
-                            .primary()
-                            .label(t!("schemes.editor.done"))
-                            .disabled(result.is_none())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.submit(window, cx) {
-                                    window.close_dialog(cx);
-                                }
-                            })),
-                    ),
+                DialogButtons::new()
+                    .separator()
+                    .when_some(error, |buttons, error| {
+                        buttons.result(div().text_sm().text_color(theme.danger).child(prose(error)))
+                    })
+                    .cancel("scheme-editor-cancel")
+                    .confirm(Button::new("scheme-editor-save").label(t!("common.done"))),
             )
     }
 }

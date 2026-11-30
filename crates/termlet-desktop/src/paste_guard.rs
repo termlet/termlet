@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use termlet_core::guard::{PasteCheck, PasteFinding};
 
+use crate::dialog_footer::DialogButtons;
 use crate::i18n;
 use crate::prose::prose;
 use crate::t;
@@ -149,15 +150,6 @@ impl PasteForm {
             done(Some(text), window, cx);
         }
     }
-
-    /// “取消”按钮：程序关闭对话框不会触发 `on_close`，在这里回调（同步输入等着它才继续）。
-    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let done = self.done.borrow_mut().take();
-        window.close_dialog(cx);
-        if let Some(done) = done {
-            done(None, window, cx);
-        }
-    }
 }
 
 impl Render for PasteForm {
@@ -196,29 +188,18 @@ impl Render for PasteForm {
                             .font_family(termlet_terminal::fonts::DEFAULT_FAMILY),
                     ),
             )
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
-                        Button::new("paste-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-                    )
-                    .child(
-                        Button::new("paste-confirm")
-                            .with_variant(if self.danger {
-                                ButtonVariant::Danger
-                            } else {
-                                ButtonVariant::Primary
-                            })
-                            .label(t!("paste.confirm"))
-                            .disabled(self.text.read(cx).value().is_empty())
-                            .on_click(cx.listener(|this, _, window, cx| this.paste(window, cx))),
-                    ),
-            )
+            .child({
+                // 取消与 Esc、右上角的 × 一样经对话框的 on_close 回调（同步输入等着它才继续）
+                let paste = Button::new("paste-confirm")
+                    .label(t!("paste.confirm"))
+                    .disabled(self.text.read(cx).value().is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| this.paste(window, cx)));
+                let buttons = DialogButtons::new().separator().cancel("paste-cancel");
+                if self.danger {
+                    buttons.commit_danger(paste)
+                } else {
+                    buttons.commit(paste)
+                }
+            })
     }
 }

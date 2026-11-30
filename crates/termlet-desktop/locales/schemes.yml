@@ -461,12 +461,6 @@ schemes.editor.preview:
   zh-TW: 預覽
   ja: プレビュー
   ko: 미리 보기
-schemes.editor.done:
-  zh-CN: 确定
-  en: Done
-  zh-TW: 確定
-  ja: OK
-  ko: 확인
 schemes.import.title:
   zh-CN: 导入终端配色
   en: Import color schemes

@@ -31,6 +31,7 @@ use termlet_core::termrun::TerminalError;
 
 use crate::app_state::AppState;
 use crate::close_confirm::CloseSummary;
+use crate::dialog_footer::DialogButtons;
 use crate::i18n;
 use crate::prose::prose;
 use crate::t;
@@ -668,7 +669,7 @@ fn ask_approval(request: ApprovalRequest, cx: &mut App) {
                 return alert
                     .title(title.clone())
                     .description(prose(t!("cli.approval.expired")))
-                    .ok_text(t!("common.close"));
+                    .footer(DialogButtons::new().close("cli-approval-close"));
             }
             let alert = match caller_brand {
                 Some(brand) => {

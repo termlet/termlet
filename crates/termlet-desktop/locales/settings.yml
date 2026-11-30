@@ -2111,6 +2111,12 @@ known_hosts.ca_key_placeholder:
   zh-TW: CA 的公開金鑰（ssh-ed25519 AAAA…），或一整行 @cert-authority
   ja: CA の公開鍵（ssh-ed25519 AAAA…）、または @cert-authority の行全体
   ko: CA의 공개 키(ssh-ed25519 AAAA…) 또는 @cert-authority 줄 전체
+known_hosts.ca_key_required:
+  zh-CN: 请粘贴 CA 的公钥。
+  en: Paste the CA's public key.
+  zh-TW: 請貼上 CA 的公開金鑰。
+  ja: CA の公開鍵を貼り付けてください。
+  ko: CA의 공개 키를 붙여넣으세요.
 known_hosts.ca_invalid_hosts:
   zh-CN: 请填写主机名模式（不能含空格）。
   en: Enter the host patterns (without spaces).

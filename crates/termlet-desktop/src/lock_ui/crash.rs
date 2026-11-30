@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use termlet_core::crash::{CrashLog, CrashRecord, MAX_RECORDS, Upload};
 
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::scrolling::ScrollGutter as _;
 use crate::t;
@@ -304,7 +305,7 @@ impl CrashLogView {
 impl Render for CrashLogView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (muted, danger, border) = (theme.muted_foreground, theme.danger, theme.border);
+        let (muted, danger) = (theme.muted_foreground, theme.danger);
         let has_records = self.records.as_ref().is_some_and(|r| !r.is_empty());
         let body = match &self.records {
             None => div()
@@ -349,39 +350,22 @@ impl Render for CrashLogView {
                     .child(body),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .text_xs()
-                            .when_some(self.error.clone(), |this, error| {
-                                this.child(div().text_color(danger).child(prose(error)))
-                            })
-                            .child(self.notice.clone()),
-                    )
-                    .when(has_records, |this| {
-                        this.child(
+                DialogButtons::new()
+                    .separator()
+                    .when_some(self.error.clone(), |buttons, error| {
+                        buttons.result(div().text_xs().text_color(danger).child(prose(error)))
+                    })
+                    .when(has_records, |buttons| {
+                        buttons.aux_danger(
                             Button::new("crash-delete-all")
-                                .outline()
-                                .small()
                                 .label(t!("lock_ui.crash.delete_all"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.confirm_delete_all(window, cx)
                                 })),
                         )
                     })
-                    .child(
-                        Button::new("crash-close")
-                            .small()
-                            .label(t!("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+                    .status(div().text_xs().child(self.notice.clone()))
+                    .close("crash-close"),
             )
     }
 }

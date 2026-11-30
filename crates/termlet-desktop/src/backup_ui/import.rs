@@ -55,6 +55,7 @@ use termlet_core::secret::SecretString;
 use super::errors;
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state};
+use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
 use crate::scrolling::ScrollGutter as _;
 use crate::t;
@@ -1837,30 +1838,25 @@ impl ImportDialog {
         } else {
             t!("backup_ui.import.apply", count = self.chosen().len())
         };
-        h_flex()
-            .gap_2()
-            .pt_3()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .id("import-error")
-                    .test_support()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .text_color(theme.danger)
-                    .when_some(self.error.clone(), |this, error| this.child(prose(error))),
-            )
-            .child(
+        DialogButtons::new()
+            .separator()
+            .when_some(self.error.clone(), |buttons, error| {
+                buttons.result(
+                    div()
+                        .id("import-error")
+                        .test_support()
+                        .text_sm()
+                        .text_color(theme.danger)
+                        .child(prose(error)),
+                )
+            })
+            .cancel_with(
                 Button::new("import-cancel")
                     .label(t!("common.cancel"))
-                    .disabled(self.busy == Some(Busy::Importing))
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                    .disabled(self.busy == Some(Busy::Importing)),
             )
-            .child(
+            .commit(
                 Button::new("import-apply")
-                    .primary()
                     .label(label)
                     .loading(self.busy == Some(Busy::Importing))
                     .disabled(!self.can_apply())
@@ -1992,19 +1988,7 @@ impl ImportDialog {
                 )
             })
             .when(!has_failures, |this| this.child(div().flex_1()))
-            .child(
-                h_flex()
-                    .justify_end()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(
-                        Button::new("import-close")
-                            .primary()
-                            .label(t!("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
-            )
+            .child(DialogButtons::new().separator().close("import-close"))
     }
 }
 

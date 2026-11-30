@@ -10,9 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
@@ -306,6 +304,11 @@ impl AddForm {
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let hosts = self.hosts.read(cx).value().trim().to_string();
         let key = self.key.read(cx).value().trim().to_string();
+        if key.is_empty() {
+            self.error = Some(t!("known_hosts.ca_key_required"));
+            cx.notify();
+            return;
+        }
         // 粘贴的是一整行 @cert-authority：主机名模式取自这一行（另外填了的以填写的为准）
         let parsed = if key.starts_with("@cert-authority") {
             host_ca::parse_line(&key).and_then(|ca| {
@@ -344,7 +347,6 @@ impl AddForm {
 impl Render for AddForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let empty = self.key.read(cx).value().trim().is_empty();
         v_flex()
             .gap_3()
             .child(
@@ -362,7 +364,6 @@ impl Render for AddForm {
                 DialogButtons::new().cancel("host-ca-cancel").commit(
                     Button::new("host-ca-submit")
                         .label(t!("known_hosts.ca_trust"))
-                        .disabled(empty)
                         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
                 ),
             )
