@@ -25,14 +25,14 @@ use gpui_kit::{
 use termlet_core::CoreError;
 use termlet_core::cli::http::lan::LanAddress;
 use termlet_core::cli::http::token;
-use termlet_core::cli::{APPROVAL_TIMEOUT, HttpError, HttpStatus, TokenKind, TokenView};
+use termlet_core::cli::{HttpError, HttpStatus, TokenKind, TokenView};
 use termlet_core::model::{CliHttpSettings, HttpScope};
 use termlet_core::proto::mcp::{http_url, http_url_at};
 
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::notify::{self, Notice};
-use crate::prose::{ProseLabel as _, prose};
+use crate::prose::prose;
 use crate::settings::section::{self, Tone};
 use crate::t;
 
@@ -732,47 +732,30 @@ impl HttpPanel {
         }
     }
 
-    /// 局域网的风险与限制：明文、防火墙、批准框在这台电脑上、没有传文件的工具。
+    /// 局域网的风险与前提：明文传输（要留意的风险）与防火墙；批准框在这台电脑上、怎样传文件见用户指南。
     fn render_lan_notes(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (warning, muted) = (theme.warning, theme.muted_foreground);
         let firewall = if cfg!(windows) {
-            t!("cli_ui.http.lan_firewall_windows")
+            t!("cli_ui.http.lan_firewall_windows_note")
         } else {
             t!(
-                "cli_ui.http.lan_firewall_other",
+                "cli_ui.http.lan_firewall_other_note",
                 port = self.draft_port().unwrap_or(self.saved_port)
             )
         };
-        let line = |id: &'static str, text: SharedString, color: Hsla| {
-            div()
-                .id(id)
-                .test_support()
-                .text_xs()
-                .text_color(color)
-                .child(prose(text))
-        };
         v_flex()
             .gap_1()
-            .child(line(
-                "cli-http-lan-plaintext",
-                t!("cli_ui.http.lan_plaintext"),
-                warning,
-            ))
-            .child(line("cli-http-lan-firewall", firewall, muted))
-            .child(line(
-                "cli-http-lan-approval",
-                t!(
-                    "cli_ui.http.lan_approval",
-                    seconds = APPROVAL_TIMEOUT.as_secs()
-                ),
-                muted,
-            ))
-            .child(line(
-                "cli-http-lan-tools",
-                t!("cli_ui.http.lan_tools"),
-                muted,
-            ))
+            .child(
+                div()
+                    .id("cli-http-lan-plaintext")
+                    .test_support()
+                    .child(section::warning(t!("cli_ui.http.lan_plaintext_note"), cx)),
+            )
+            .child(
+                div()
+                    .id("cli-http-lan-firewall")
+                    .test_support()
+                    .child(section::hint(firewall, cx)),
+            )
     }
 }
 
@@ -804,13 +787,19 @@ impl Render for HttpPanel {
         v_flex()
             .gap_2()
             .child(
-                Checkbox::new("cli-http-enabled")
-                    .prose_label(t!("cli_ui.http.enabled"))
-                    .checked(self.enabled)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        this.enabled = *checked;
-                        cx.notify();
-                    })),
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Checkbox::new("cli-http-enabled")
+                            .label(t!("cli_ui.http.enabled"))
+                            .checked(self.enabled)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.enabled = *checked;
+                                cx.notify();
+                            })),
+                    )
+                    // 只在 Termlet 运行时可用：紧跟开关说明
+                    .child(section::hint(note, cx).pl_6()),
             )
             .child(row(t!("cli_ui.http.scope"), muted, self.render_scope(cx)))
             .child(row(
@@ -858,6 +847,5 @@ impl Render for HttpPanel {
                 ))
                 .child(self.render_lan_notes(cx))
             })
-            .child(div().text_xs().text_color(muted).child(prose(note)))
     }
 }

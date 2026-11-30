@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 
 use super::{ColorsTab, Fold, Page};
-use crate::cli_ui::CliPart;
+use crate::cli_ui::{AccessTab, CliPart};
 use crate::i18n::Language;
 
 /// 设置项在页上的位置：收起的一节、页签。搜到时展开、切过去。
@@ -27,7 +27,7 @@ use crate::i18n::Language;
 pub(super) enum Place {
     Fold(Fold),
     Colors(ColorsTab),
-    /// AI 与自动化中默认收起的部分
+    /// AI 与自动化中默认收起的部分，以及“接入 AI 工具”中的一种方式（页签）
     Cli(CliPart),
 }
 
@@ -657,7 +657,7 @@ pub(super) static ITEMS: &[Item] = &[
     item(
         Page::Cli,
         "cli-access",
-        &["cli_ui.section.tool", "cli_ui.intro"],
+        &["cli_ui.section.tool", "cli_ui.access_hint"],
     )
     .at(Place::Cli(CliPart::Access)),
     item(
@@ -665,17 +665,18 @@ pub(super) static ITEMS: &[Item] = &[
         "cli-tool",
         &[
             "cli_ui.tool.label",
+            "cli_ui.tool.hint",
             "cli_ui.tool.add",
             "cli_ui.tool.examples",
         ],
     )
-    .at(Place::Cli(CliPart::Access)),
+    .at(Place::Cli(CliPart::Tab(AccessTab::Tool))),
     item(
         Page::Cli,
         "cli-skill",
         &["cli_ui.skill.label", "cli_ui.skill.hint"],
     )
-    .at(Place::Cli(CliPart::Access)),
+    .at(Place::Cli(CliPart::Tab(AccessTab::Skill))),
     item(
         Page::Cli,
         "cli-mcp",
@@ -688,7 +689,7 @@ pub(super) static ITEMS: &[Item] = &[
             "cli_ui.http.scope_lan",
         ],
     )
-    .at(Place::Cli(CliPart::Access)),
+    .at(Place::Cli(CliPart::Tab(AccessTab::Mcp))),
     item(
         Page::Cli,
         "cli-rules",
@@ -701,12 +702,13 @@ pub(super) static ITEMS: &[Item] = &[
             "cli_ui.rules.approval",
             "cli_ui.rules.approval_ask",
             "cli_ui.rules.approval_block",
+            "cli_ui.rules.approval_hint",
         ],
     ),
     item(
         Page::Cli,
         "cli-builtin-rules",
-        &["cli_ui.rules.builtin", "cli_ui.rules.builtin_hint"],
+        &["cli_ui.rules.builtin", "cli_ui.rules.builtin_enabled"],
     )
     .at(Place::Cli(CliPart::Builtin))
     .with(builtin_rule_texts),

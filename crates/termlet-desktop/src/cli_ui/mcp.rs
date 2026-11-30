@@ -30,6 +30,7 @@ use super::http::{HttpPanel, masked_token, row};
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::install_kind::{LinuxInstall, SYSTEM_CLI, linux_install};
 use crate::prose::prose;
+use crate::settings::section;
 use crate::t;
 
 /// 配置中启动 MCP 服务的命令。
@@ -116,38 +117,33 @@ fn tool_label(tool: AiTool) -> SharedString {
     }
 }
 
-/// 片段放在哪里、怎么生效。带令牌的 HTTP 片段都指向用户级的配置。
+/// 片段放在哪里（一句话；细节与例外见用户指南）。带令牌的 HTTP 片段另有一句提醒只放用户级的配置
+/// （`cli_ui.mcp.token_note`），这里同一个工具两种接入共用一句。
 fn where_text(tool: AiTool, form: SnippetForm, access: Access) -> SharedString {
     match (access, tool, form) {
         // HTTP 只有配置文件
         (_, AiTool::Codex, SnippetForm::File) | (Access::Http, AiTool::Codex, _) => {
-            t!("cli_ui.mcp.where_codex", seconds = CODEX_TOOL_TIMEOUT_SECS)
+            t!(
+                "cli_ui.mcp.where_codex_note",
+                seconds = CODEX_TOOL_TIMEOUT_SECS
+            )
         }
-        (_, AiTool::GeminiCli, SnippetForm::File) => t!("cli_ui.mcp.where_gemini_file"),
-        (Access::Stdio, AiTool::ClaudeCode, SnippetForm::Command) => {
-            t!("cli_ui.mcp.where_claude_code")
+        (Access::Stdio, AiTool::Codex, SnippetForm::Command) => {
+            t!("cli_ui.mcp.where_codex_command_note")
         }
+        (_, AiTool::GeminiCli, SnippetForm::File) => t!("cli_ui.mcp.where_gemini_file_note"),
+        (_, AiTool::GeminiCli, SnippetForm::Command) => t!("cli_ui.mcp.where_gemini_note"),
         (Access::Stdio, AiTool::ClaudeCode, SnippetForm::File) => {
-            t!("cli_ui.mcp.where_claude_code_file")
+            t!("cli_ui.mcp.where_claude_code_file_note")
         }
-        (Access::Stdio, AiTool::Codex, SnippetForm::Command) => t!(
-            "cli_ui.mcp.where_codex_command",
-            seconds = CODEX_TOOL_TIMEOUT_SECS
-        ),
-        (Access::Stdio, AiTool::Cursor, _) => t!("cli_ui.mcp.where_cursor"),
-        (Access::Stdio, AiTool::VsCode, _) => t!("cli_ui.mcp.where_vscode"),
-        (Access::Stdio, AiTool::GeminiCli, SnippetForm::Command) => t!("cli_ui.mcp.where_gemini"),
-        (Access::Stdio, AiTool::ClaudeDesktop, _) => t!("cli_ui.mcp.where_claude_desktop"),
-        (Access::Stdio, AiTool::Other, _) => t!("cli_ui.mcp.where_other"),
-        (Access::Http, AiTool::ClaudeCode, _) => t!("cli_ui.mcp.http_where_claude_code"),
-        (Access::Http, AiTool::Cursor, _) => t!("cli_ui.mcp.http_where_cursor"),
-        (Access::Http, AiTool::VsCode, _) => t!("cli_ui.mcp.http_where_vscode"),
-        (Access::Http, AiTool::GeminiCli, SnippetForm::Command) => {
-            t!("cli_ui.mcp.http_where_gemini")
-        }
+        (_, AiTool::ClaudeCode, _) => t!("cli_ui.mcp.where_claude_code_note"),
+        (_, AiTool::Cursor, _) => t!("cli_ui.mcp.where_cursor_note"),
+        (_, AiTool::VsCode, _) => t!("cli_ui.mcp.where_vscode_note"),
+        (Access::Stdio, AiTool::ClaudeDesktop, _) => t!("cli_ui.mcp.where_claude_desktop_note"),
         // 没有 HTTP 的片段，界面上只写这一句
-        (Access::Http, AiTool::ClaudeDesktop, _) => t!("cli_ui.mcp.http_claude_desktop"),
-        (Access::Http, AiTool::Other, _) => t!("cli_ui.mcp.http_where_other"),
+        (Access::Http, AiTool::ClaudeDesktop, _) => t!("cli_ui.mcp.claude_desktop_note"),
+        (Access::Stdio, AiTool::Other, _) => t!("cli_ui.mcp.where_other_note"),
+        (Access::Http, AiTool::Other, _) => t!("cli_ui.mcp.http_where_other_note"),
     }
 }
 
@@ -334,12 +330,7 @@ impl McpSection {
 
     /// 一行说明（灰色小字）。
     fn note(id: &'static str, text: SharedString, cx: &App) -> impl IntoElement {
-        div()
-            .id(id)
-            .test_support()
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
-            .child(prose(text))
+        div().id(id).test_support().child(section::hint(text, cx))
     }
 }
 
@@ -365,8 +356,19 @@ impl Render for McpSection {
             && tool != AiTool::ClaudeDesktop
             && snippets.is_empty();
         let lan_ip = self.http.read(cx).lan_ip(cx);
+        let has_snippets = !snippets.is_empty();
         v_flex()
             .gap_2()
+            // 先选用的是哪个 AI 工具，再选接入类型（两种共用选中的工具）
+            .child(row(
+                t!("cli_ui.mcp.tool"),
+                muted,
+                div().w(rems(16.)).child(
+                    crate::choice::select(&self.tools)
+                        .small()
+                        .id("cli-mcp-tool"),
+                ),
+            ))
             .child(row(
                 t!("cli_ui.mcp.access"),
                 muted,
@@ -390,19 +392,10 @@ impl Render for McpSection {
                         .child(Tab::new().label(t!("cli_ui.mcp.access_http"))),
                 ),
             ))
-            // 与下面的“AI 工具”等行共用一条标签列，不缩进
+            // HTTP 要先监听才有带令牌的配置：放在片段之前，与上面几行共用一条标签列
             .when(access == Access::Http, |this| {
-                this.child(div().py_1().child(self.http.clone()))
+                this.child(div().py_2().child(self.http.clone()))
             })
-            .child(row(
-                t!("cli_ui.mcp.tool"),
-                muted,
-                div().w(rems(16.)).child(
-                    crate::choice::select(&self.tools)
-                        .small()
-                        .id("cli-mcp-tool"),
-                ),
-            ))
             .when(access == Access::Http && lan_scope, |this| {
                 this.child(row(
                     t!("cli_ui.mcp.target"),
@@ -429,7 +422,7 @@ impl Render for McpSection {
                 ))
             })
             .when(
-                access == Access::Http && target == Target::Lan && !snippets.is_empty(),
+                access == Access::Http && target == Target::Lan && has_snippets,
                 |this| {
                     this.child(Self::note(
                         "cli-mcp-lan-target",
@@ -445,24 +438,40 @@ impl Render for McpSection {
                     cx,
                 ))
             })
-            .when(snippets.is_empty() && !no_lan_address, |this| {
+            .when(!has_snippets && !no_lan_address, |this| {
                 this.child(Self::note(
                     "cli-mcp-no-http",
-                    t!("cli_ui.mcp.http_claude_desktop"),
+                    t!("cli_ui.mcp.claude_desktop_note"),
                     cx,
                 ))
             })
             .children(snippets.into_iter().map(|(snippet, copy)| {
                 Self::render_snippet(tool, access, target, snippet, copy, cx)
             }))
+            // 片段下面的脚注：还不能复制的原因、带令牌的放哪里、已有配置时怎么合并
             .when_some(copy_blocked, |this, text| {
                 this.child(Self::note("cli-mcp-copy-later", text, cx))
             })
-            // Codex：它自己还会逐次确认（怎样省掉、意味着什么）；HTTP 还要绕开系统代理
+            .when(access == Access::Http && has_snippets, |this| {
+                this.child(Self::note(
+                    "cli-mcp-token-note",
+                    t!("cli_ui.mcp.token_note"),
+                    cx,
+                ))
+            })
+            // Codex 的配置是 TOML（mcp_servers），其余是 JSON 的 mcpServers
+            .when(has_snippets && tool != AiTool::Codex, |this| {
+                this.child(Self::note(
+                    "cli-mcp-servers-note",
+                    t!("cli_ui.mcp.servers_note"),
+                    cx,
+                ))
+            })
+            // Codex：它自己还会逐次确认（怎样省掉见用户指南）；HTTP 还要绕开系统代理
             .when(tool == AiTool::Codex, |this| {
                 this.child(Self::note(
                     "cli-mcp-codex-approval",
-                    t!("cli_ui.mcp.codex_approval"),
+                    t!("cli_ui.mcp.codex_approval_note"),
                     cx,
                 ))
             })
@@ -471,7 +480,7 @@ impl Render for McpSection {
                 |this| {
                     this.child(Self::note(
                         "cli-mcp-codex-proxy",
-                        t!("cli_ui.mcp.http_codex_proxy"),
+                        t!("cli_ui.mcp.codex_proxy_note"),
                         cx,
                     ))
                 },
@@ -483,7 +492,7 @@ impl Render for McpSection {
                 |this, ip| {
                     this.child(Self::note(
                         "cli-mcp-codex-proxy",
-                        t!("cli_ui.mcp.lan_codex_proxy", address = ip.to_string()),
+                        t!("cli_ui.mcp.lan_codex_proxy_note", address = ip.to_string()),
                         cx,
                     ))
                 },

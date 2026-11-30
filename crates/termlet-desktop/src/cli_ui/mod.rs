@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use termlet_core::cli::http::lan::LanAddress;
 
 pub(crate) use audit::{open_audit, refresh_open_audit};
-pub(crate) use page::{CliPage, Part as CliPart};
+pub(crate) use page::{AccessTab, CliPage, Part as CliPart};
 
 /// 开发构建中的命令行工具：cargo 把 termlet 编译在 termlet-desktop 的旁边（安装版中同一目录的 termlet.exe 就是
 /// Termlet.exe 本身，所以只认程序叫 termlet-desktop 的时候）。不是开发构建、或旁边没有时为 `None`。

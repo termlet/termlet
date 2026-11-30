@@ -12,41 +12,83 @@ cli_ui.enabled:
   ja: AI ツールとスクリプトからのアクセスを許可
   ko: AI 도구와 스크립트의 액세스 허용
 cli_ui.enabled_hint:
-  zh-CN: 只能使用编辑时允许了的主机；关闭时拒绝所有请求。
-  en: They can use only the hosts you've allowed. When this is off, all requests are refused.
-  zh-TW: 只能使用編輯時允許了的主機；關閉時拒絕所有要求。
-  ja: 使えるのは編集時に許可したホストだけです。オフにすると、すべての要求を拒否します。
-  ko: 편집할 때 허용한 호스트만 사용할 수 있습니다. 끄면 모든 요청을 거부합니다.
+  zh-CN: 只能使用你允许的主机，凭据始终留在 Termlet 中。
+  en: Only the hosts you allow can be used, and credentials stay in Termlet.
+  zh-TW: 只能使用你允許的主機，認證資訊始終留在 Termlet 中。
+  ja: 許可したホストだけを使用でき、認証情報は Termlet の中にとどまります。
+  ko: 허용한 호스트만 사용할 수 있으며 자격 증명은 Termlet 안에 남아 있습니다.
+cli_ui.allowed_hosts:
+  zh-CN: 已允许 %{count} 台主机使用
+  en: "Hosts allowed: %{count}"
+  zh-TW: 已允許 %{count} 台主機使用
+  ja: 許可したホスト：%{count} 台
+  ko: "허용한 호스트: %{count}대"
+cli_ui.allowed_hosts_none_note:
+  zh-CN: 还没有允许 AI 使用的主机：编辑主机时在“AI 与自动化”中勾选。
+  en: "No hosts are allowed yet: turn it on under “AI & automation” when editing a host."
+  zh-TW: 還沒有允許 AI 使用的主機：編輯主機時在「AI 與自動化」中勾選。
+  ja: AI に使用を許可したホストはまだありません。ホストの編集画面の「AI と自動化」でオンにしてください。
+  ko: AI 사용을 허용한 호스트가 아직 없습니다. 호스트를 편집할 때 'AI 및 자동화'에서 켜세요.
 cli_ui.auto_start:
-  zh-CN: Termlet 没有打开时也能使用（自动在后台启动）
-  en: Also works when Termlet isn't open (start it in the background)
-  zh-TW: Termlet 沒有開啟時也能使用（自動在背景啟動）
-  ja: Termlet を開いていないときも使用する（バックグラウンドで自動起動）
-  ko: Termlet이 열려 있지 않을 때도 사용(백그라운드에서 자동 시작)
+  zh-CN: Termlet 没有打开时也能使用
+  en: Also works when Termlet isn't open
+  zh-TW: Termlet 沒有開啟時也能使用
+  ja: Termlet を開いていないときも使用する
+  ko: Termlet이 열려 있지 않을 때도 사용
 cli_ui.auto_start_hint:
-  zh-CN: Termlet 没有运行时，termlet 命令在后台启动它（不显示窗口，10 分钟没有命令行请求后退出）。关闭后只在 Termlet 打开时可用，否则提示先打开 Termlet（退出码 7）。
-  en: When Termlet isn't running, the termlet command starts it in the background (no window; it quits after 10 minutes without command-line requests). When this is off, the CLI only works while Termlet is open; otherwise it asks you to open Termlet first (exit code 7).
-  zh-TW: Termlet 沒有執行時，termlet 指令會在背景啟動它（不顯示視窗，10 分鐘沒有命令列要求後結束）。關閉後只在 Termlet 開啟時可用，否則提示先開啟 Termlet（結束代碼 7）。
-  ja: Termlet が実行されていないときは、termlet コマンドがバックグラウンドで起動します（ウィンドウは表示せず、コマンドラインからの要求が 10 分間ないと終了します）。オフにすると Termlet を開いているときだけ使用でき、それ以外のときは先に Termlet を開くよう案内します（終了コード 7）。
-  ko: Termlet이 실행 중이 아니면 termlet 명령이 백그라운드에서 Termlet을 시작합니다(창은 표시하지 않으며, 명령줄 요청이 10분 동안 없으면 종료됨). 끄면 Termlet이 열려 있을 때만 사용할 수 있고, 그렇지 않으면 먼저 Termlet을 열라고 안내합니다(종료 코드 7).
-cli_ui.intro:
-  zh-CN: termlet 命令与 MCP 服务让你和 AI 工具（如 Claude Code）通过已保存的主机执行命令、上传下载文件，凭据始终留在 Termlet 中。主机需要在编辑时勾选“允许 AI 工具与脚本使用这台主机”，第一次使用前先在 Termlet 中连接一次，确认主机指纹。
-  en: The termlet command and the MCP server let you and AI tools (such as Claude Code) run commands and transfer files through saved hosts, while credentials stay in Termlet. Turn on “Allow AI tools and scripts to use this host” when editing a host, and connect to it once in Termlet to confirm its host key.
-  zh-TW: termlet 指令與 MCP 服務讓你和 AI 工具（如 Claude Code）透過已儲存的主機執行指令、上傳下載檔案，認證資訊始終留在 Termlet 中。主機需要在編輯時勾選「允許 AI 工具與指令碼使用這台主機」，第一次使用前先在 Termlet 中連線一次，確認主機指紋。
-  ja: termlet コマンドと MCP サーバーを使うと、ユーザーや AI ツール（Claude Code など）が保存済みのホストを通じてコマンドを実行したり、ファイルをアップロード・ダウンロードしたりできます。認証情報は常に Termlet の中にとどまります。ホストの編集画面で「AI ツールとスクリプトにこのホストの使用を許可」をオンにし、初めて使う前に Termlet で一度接続してホストキーを確認してください。
-  ko: termlet 명령과 MCP 서버를 사용하면 사용자와 AI 도구(Claude Code 등)가 저장된 호스트를 통해 명령을 실행하고 파일을 업로드·다운로드할 수 있으며, 자격 증명은 항상 Termlet 안에 남아 있습니다. 호스트를 편집할 때 'AI 도구와 스크립트가 이 호스트를 사용하도록 허용'을 켜고, 처음 사용하기 전에 Termlet에서 한 번 연결해 호스트 키를 확인하세요.
+  zh-CN: 需要时在后台启动 Termlet，不显示窗口。
+  en: Termlet starts in the background when needed, without a window.
+  zh-TW: 需要時在背景啟動 Termlet，不顯示視窗。
+  ja: 必要なときにバックグラウンドで Termlet を起動します（ウィンドウは表示しません）。
+  ko: 필요할 때 백그라운드에서 Termlet을 시작합니다(창은 표시하지 않음).
 cli_ui.section.tool:
-  zh-CN: 接入方式
-  en: Ways to connect
-  zh-TW: 串接方式
-  ja: 接続方法
-  ko: 연결 방법
+  zh-CN: 接入 AI 工具
+  en: Connect AI tools
+  zh-TW: 串接 AI 工具
+  ja: AI ツールの接続
+  ko: AI 도구 연결
 cli_ui.section.rules:
   zh-CN: 危险命令规则
   en: Dangerous command rules
   zh-TW: 危險指令規則
   ja: 危険なコマンドのルール
   ko: 위험한 명령 규칙
+cli_ui.access_hint:
+  zh-CN: 三种方式都受上面的开关、危险命令规则与审计约束。
+  en: All three go through the switch above, the dangerous command rules and the audit log.
+  zh-TW: 三種方式都受上面的開關、危險指令規則與稽核約束。
+  ja: どの方法も、上のスイッチ、危険なコマンドのルール、監査ログの対象になります。
+  ko: 세 가지 방법 모두 위의 스위치, 위험한 명령 규칙, 감사 로그의 적용을 받습니다.
+cli_ui.summary.no_access:
+  zh-CN: 未允许访问
+  en: Access not allowed
+  zh-TW: 未允許存取
+  ja: アクセス未許可
+  ko: 액세스 허용 안 함
+cli_ui.summary.skill:
+  zh-CN: Skill 已装 %{count} 处
+  en: Skill installed in %{count}
+  zh-TW: Skill 已裝 %{count} 處
+  ja: Skill：%{count} か所にインストール済み
+  ko: "Skill: %{count}곳에 설치됨"
+cli_ui.summary.no_skill:
+  zh-CN: Skill 未装
+  en: Skill not installed
+  zh-TW: Skill 未安裝
+  ja: Skill 未インストール
+  ko: Skill 설치 안 됨
+cli_ui.summary.http_on:
+  zh-CN: HTTP 运行中
+  en: HTTP running
+  zh-TW: HTTP 執行中
+  ja: HTTP 実行中
+  ko: HTTP 실행 중
+cli_ui.summary.http_failed:
+  zh-CN: HTTP 没能监听
+  en: HTTP couldn't listen
+  zh-TW: HTTP 無法監聽
+  ja: HTTP を待ち受けられません
+  ko: HTTP 수신 대기 실패
 cli_ui.audit.label:
   zh-CN: 审计日志
   en: Audit log
@@ -54,11 +96,11 @@ cli_ui.audit.label:
   ja: 監査ログ
   ko: 감사 로그
 cli_ui.audit.hint:
-  zh-CN: 命令行工具的每次执行与传输（含被拦截、失败的），以及主机工具面板的写操作，都记在这台电脑上，不同步。
-  en: Every command and transfer from the command-line tool (including blocked and failed ones), and every change made from the host tools panel, is recorded on this computer. The log isn't synced.
-  zh-TW: 命令列工具的每次執行與傳輸（含被阻擋、失敗的），以及主機工具面板的寫入操作，都記錄在這台電腦上，不同步。
-  ja: コマンドラインツールによる実行と転送（ブロックされたもの、失敗したものを含む）、およびホストツールパネルからの変更操作は、すべてこのコンピューターに記録されます。同期はされません。
-  ko: 명령줄 도구의 모든 실행과 전송(차단되거나 실패한 것 포함), 그리고 호스트 도구 패널에서 한 변경 작업은 모두 이 컴퓨터에 기록되며 동기화되지 않습니다.
+  zh-CN: 每次执行与传输都记在这台电脑上，不同步。
+  en: Every command and transfer is recorded on this computer and isn't synced.
+  zh-TW: 每次執行與傳輸都記錄在這台電腦上，不同步。
+  ja: すべての実行と転送がこのコンピューターに記録されます。同期はされません。
+  ko: 모든 실행과 전송은 이 컴퓨터에 기록되며 동기화되지 않습니다.
 cli_ui.audit.open:
   zh-CN: 查看审计日志…
   en: View audit log…
@@ -77,6 +119,24 @@ cli_ui.tool.label:
   zh-TW: termlet 指令
   ja: termlet コマンド
   ko: termlet 명령
+cli_ui.tool.hint:
+  zh-CN: 给脚本，或你自己在终端里用。
+  en: For scripts, or for using it yourself in a terminal.
+  zh-TW: 給指令碼，或你自己在終端機裡用。
+  ja: スクリプトや、ターミナルで自分で使う場合向けです。
+  ko: 스크립트나 터미널에서 직접 사용할 때 씁니다.
+cli_ui.tool.location:
+  zh-CN: 路径
+  en: Location
+  zh-TW: 路徑
+  ja: 場所
+  ko: 위치
+cli_ui.tool.path_row:
+  zh-CN: PATH
+  en: PATH
+  zh-TW: PATH
+  ja: PATH
+  ko: PATH
 cli_ui.tool.copy_path:
   zh-CN: 复制路径
   en: Copy path
@@ -96,17 +156,17 @@ cli_ui.tool.checking:
   ja: PATH を確認しています…
   ko: PATH 확인 중…
 cli_ui.tool.in_path:
-  zh-CN: 已加入 PATH：新打开的终端中可以直接运行 termlet。
-  en: "In PATH: you can run termlet directly in newly opened terminals."
-  zh-TW: 已加入 PATH：新開啟的終端機中可以直接執行 termlet。
-  ja: PATH に追加済み：新しく開いたターミナルで termlet を直接実行できます。
-  ko: "PATH에 추가됨: 새로 연 터미널에서 termlet을 바로 실행할 수 있습니다."
+  zh-CN: 已加入：新打开的终端中可以直接运行 termlet
+  en: "Added: you can run termlet directly in new terminals"
+  zh-TW: 已加入：新開啟的終端機中可以直接執行 termlet
+  ja: 追加済み：新しく開いたターミナルで termlet を直接実行できます
+  ko: "추가됨: 새로 연 터미널에서 termlet을 바로 실행할 수 있습니다"
 cli_ui.tool.not_in_path:
-  zh-CN: 尚未加入 PATH：请使用上面的完整路径，或加入 PATH 后重新打开终端。
-  en: "Not in PATH: use the full path above, or add it to PATH and reopen your terminal."
-  zh-TW: 尚未加入 PATH：請使用上面的完整路徑，或加入 PATH 後重新開啟終端機。
-  ja: PATH に未追加：上のフルパスを使うか、PATH に追加してからターミナルを開き直してください。
-  ko: "PATH에 추가되지 않음: 위의 전체 경로를 사용하거나, PATH에 추가한 후 터미널을 다시 여세요."
+  zh-CN: 未加入：用上面的完整路径运行，或加入后重新打开终端
+  en: "Not added: run it by the full path above, or add it and reopen your terminal"
+  zh-TW: 尚未加入：用上面的完整路徑執行，或加入後重新開啟終端機
+  ja: 未追加：上のフルパスで実行するか、追加してからターミナルを開き直してください
+  ko: "추가되지 않음: 위의 전체 경로로 실행하거나, 추가한 후 터미널을 다시 여세요"
 cli_ui.tool.check_failed:
   zh-CN: 读取 PATH 失败：%{error}
   en: "Couldn't read PATH: %{error}"
@@ -143,24 +203,24 @@ cli_ui.tool.change_failed:
   zh-TW: 修改 PATH 失敗：%{error}
   ja: PATH を変更できませんでした：%{error}
   ko: "PATH를 변경하지 못했습니다: %{error}"
-cli_ui.tool.system_command:
-  zh-CN: 命令行工具已在 /usr/bin/termlet（随 deb、rpm 包安装），在终端中直接运行 termlet 即可。
-  en: The command-line tool is already at /usr/bin/termlet (installed with the deb or rpm package); just run termlet in a terminal.
-  zh-TW: 命令列工具已在 /usr/bin/termlet（隨 deb、rpm 套件安裝），在終端機中直接執行 termlet 即可。
-  ja: コマンドラインツールは /usr/bin/termlet にあります（deb、rpm パッケージと一緒にインストール済み）。ターミナルで termlet を直接実行してください。
-  ko: 명령줄 도구는 이미 /usr/bin/termlet에 있습니다(deb, rpm 패키지와 함께 설치됨). 터미널에서 termlet을 바로 실행하면 됩니다.
-cli_ui.tool.appimage:
-  zh-CN: 把这个 AppImage 链接为 termlet 即可作为命令行工具（~/.local/bin 要在 PATH 中；AppImage 移动后重新链接），例如：
-  en: "Link this AppImage as termlet to use it as the command-line tool (~/.local/bin must be on PATH; link it again if you move the AppImage), for example:"
-  zh-TW: 把這個 AppImage 連結為 termlet 即可當作命令列工具（~/.local/bin 要在 PATH 中；AppImage 移動後重新連結），例如：
-  ja: この AppImage を termlet としてリンクすると、コマンドラインツールとして使用できます（~/.local/bin が PATH に含まれている必要があります。AppImage を移動したらリンクし直してください）。例：
-  ko: "이 AppImage를 termlet으로 링크하면 명령줄 도구로 사용할 수 있습니다(~/.local/bin이 PATH에 있어야 하며, AppImage를 옮기면 다시 링크해야 함). 예:"
-cli_ui.tool.portable:
-  zh-CN: 便携版不修改 PATH：在命令行中用上面的完整路径运行，它会连到这个便携的 Termlet（与同时装着的安装版互不干扰）。需要时可以自己把这个 bin 文件夹加入 PATH；文件夹移动后要重新改。
-  en: "The portable version doesn't change PATH: run the tool by its full path above, and it connects to this portable Termlet (separate from any installed copy). You can add this bin folder to PATH yourself if you like; update it if you move the folder."
-  zh-TW: 可攜版不修改 PATH：在命令列中用上面的完整路徑執行，它會連到這個可攜的 Termlet（與同時安裝的版本互不干擾）。需要時可以自己把這個 bin 資料夾加入 PATH；資料夾移動後要重新修改。
-  ja: ポータブル版は PATH を変更しません。コマンドラインでは上のフルパスで実行してください。このポータブル版の Termlet に接続します（同時にインストールされているインストール版とは干渉しません）。必要であれば、この bin フォルダーを自分で PATH に追加できます。フォルダーを移動したら設定し直してください。
-  ko: 포터블 버전은 PATH를 변경하지 않습니다. 명령줄에서 위의 전체 경로로 실행하면 이 포터블 Termlet에 연결됩니다(함께 설치된 설치 버전과 서로 간섭하지 않음). 필요하면 이 bin 폴더를 직접 PATH에 추가할 수 있으며, 폴더를 옮기면 다시 설정해야 합니다.
+cli_ui.tool.system_command_note:
+  zh-CN: 已在 /usr/bin/termlet（随 deb、rpm 安装），可以直接运行。
+  en: Already at /usr/bin/termlet (installed with the deb or rpm package); run it directly.
+  zh-TW: 已在 /usr/bin/termlet（隨 deb、rpm 套件安裝），可以直接執行。
+  ja: /usr/bin/termlet にあります（deb、rpm パッケージと一緒にインストール済み）。そのまま実行できます。
+  ko: 이미 /usr/bin/termlet에 있습니다(deb, rpm 패키지와 함께 설치됨). 바로 실행할 수 있습니다.
+cli_ui.tool.appimage_note:
+  zh-CN: 把这个 AppImage 链接为 termlet，例如：
+  en: "Link this AppImage as termlet, for example:"
+  zh-TW: 把這個 AppImage 連結為 termlet，例如：
+  ja: この AppImage を termlet としてリンクします。例：
+  ko: "이 AppImage를 termlet으로 링크하세요. 예:"
+cli_ui.tool.portable_note:
+  zh-CN: 便携版不修改 PATH，用上面的完整路径运行。
+  en: "The portable version doesn't change PATH: run the tool by its full path above."
+  zh-TW: 可攜版不修改 PATH，用上面的完整路徑執行。
+  ja: ポータブル版は PATH を変更しません。上のフルパスで実行してください。
+  ko: 포터블 버전은 PATH를 변경하지 않습니다. 위의 전체 경로로 실행하세요.
 cli_ui.tool.manual:
   zh-CN: 这个平台需要手动把 termlet 加入 PATH，例如：
   en: "On this platform, add termlet to PATH yourself, for example:"
@@ -174,11 +234,11 @@ cli_ui.tool.dev_build:
   ja: 開発ビルドにはコマンドラインツールが含まれていません。インストール版では、インストール先の bin フォルダーにあります。
   ko: 개발 빌드에는 명령줄 도구가 없습니다. 설치 버전에서는 설치 위치의 bin 폴더에 있습니다.
 cli_ui.tool.dev_build_found:
-  zh-CN: 开发构建：命令行工具在程序旁边，不加入 PATH，在命令行中用上面的完整路径运行。
-  en: "Development build: the command-line tool sits next to the program and isn't added to PATH. Run it by its full path above."
-  zh-TW: 開發版建置：命令列工具在程式旁邊，不加入 PATH，在命令列中用上面的完整路徑執行。
-  ja: 開発ビルドです。コマンドラインツールはプログラムと同じ場所にあり、PATH には追加しません。コマンドラインでは上のフルパスで実行してください。
-  ko: 개발 빌드입니다. 명령줄 도구는 프로그램 옆에 있으며 PATH에 추가하지 않습니다. 명령줄에서 위의 전체 경로로 실행하세요.
+  zh-CN: 开发构建：命令行工具在程序旁边，用上面的完整路径运行。
+  en: "Development build: the tool sits next to the program; run it by its full path above."
+  zh-TW: 開發版建置：命令列工具在程式旁邊，用上面的完整路徑執行。
+  ja: 開発ビルドです。コマンドラインツールはプログラムと同じ場所にあります。上のフルパスで実行してください。
+  ko: 개발 빌드입니다. 명령줄 도구는 프로그램 옆에 있습니다. 위의 전체 경로로 실행하세요.
 cli_ui.tool.examples:
   zh-CN: 示例
   en: Examples
@@ -192,11 +252,11 @@ cli_ui.skill.label:
   ja: Agent Skill
   ko: Agent Skill
 cli_ui.skill.hint:
-  zh-CN: 安装后，AI 工具在需要操作服务器时会使用 termlet，而不是直接 ssh。通用目录由 Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode、Qwen Code、Kimi、Pi 等读取；Claude Code 不读通用目录，需要单独安装。其他 AI 工具可以复制 Skill，粘贴到它的规则或提示中。
-  en: With the skill installed, AI tools use termlet instead of plain ssh when they need to work on your servers. The shared folder is read by Codex, Gemini CLI, Cursor, GitHub Copilot, OpenCode, Qwen Code, Kimi, Pi and others; Claude Code doesn't read it and needs its own copy. For other AI tools, copy the skill and paste it into their rules or prompt.
-  zh-TW: 安裝後，AI 工具在需要操作伺服器時會使用 termlet，而不是直接 ssh。通用目錄由 Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode、Qwen Code、Kimi、Pi 等讀取；Claude Code 不讀通用目錄，需要另外安裝。其他 AI 工具可以複製 Skill，貼到它的規則或提示詞中。
-  ja: インストールすると、AI ツールはサーバーを操作する必要があるときに、ssh を直接使う代わりに termlet を使うようになります。共通フォルダーは Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode、Qwen Code、Kimi、Pi などが読み込みます。Claude Code は共通フォルダーを読み込まないため、別途インストールが必要です。ほかの AI ツールでは、Skill をコピーしてそのツールのルールやプロンプトに貼り付けてください。
-  ko: 설치하면 AI 도구가 서버 작업이 필요할 때 ssh를 직접 쓰는 대신 termlet을 사용합니다. 공용 폴더는 Codex, Gemini CLI, Cursor, GitHub Copilot, OpenCode, Qwen Code, Kimi, Pi 등이 읽습니다. Claude Code는 공용 폴더를 읽지 않으므로 따로 설치해야 합니다. 다른 AI 도구에서는 Skill을 복사해 해당 도구의 규칙이나 프롬프트에 붙여넣으세요.
+  zh-CN: 给能运行终端命令的 AI，如 Claude Code、Codex。
+  en: For AI tools that can run terminal commands, such as Claude Code and Codex.
+  zh-TW: 給能執行終端機指令的 AI，如 Claude Code、Codex。
+  ja: Claude Code や Codex など、ターミナルでコマンドを実行できる AI 向けです。
+  ko: Claude Code, Codex처럼 터미널 명령을 실행할 수 있는 AI용입니다.
 cli_ui.skill.copy:
   zh-CN: 复制 Skill
   en: Copy skill
@@ -240,11 +300,11 @@ cli_ui.skill.readers:
   ja: ここを読み込むツールを検出しました：%{names}
   ko: "여기를 읽는 도구를 찾았습니다: %{names}"
 cli_ui.skill.readers_none:
-  zh-CN: Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode、Pi 等读取这里
-  en: Read by Codex, Gemini CLI, Cursor, GitHub Copilot, OpenCode, Pi and others
-  zh-TW: Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode、Pi 等讀取這裡
-  ja: Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode、Pi などがここを読み込みます
-  ko: Codex, Gemini CLI, Cursor, GitHub Copilot, OpenCode, Pi 등이 여기를 읽습니다
+  zh-CN: Codex、Gemini CLI、Cursor 等读取这里
+  en: Read by Codex, Gemini CLI, Cursor and others
+  zh-TW: Codex、Gemini CLI、Cursor 等讀取這裡
+  ja: Codex、Gemini CLI、Cursor などがここを読み込みます
+  ko: Codex, Gemini CLI, Cursor 등이 여기를 읽습니다
 cli_ui.skill.not_detected:
   zh-CN: 这台电脑上还没有 %{tool}，也可以先安装
   en: "%{tool} isn't on this computer yet; you can still install"
@@ -360,11 +420,11 @@ cli_ui.mcp.label:
   ja: MCP サーバー
   ko: MCP 서버
 cli_ui.mcp.hint:
-  zh-CN: 让 Claude Desktop、Cursor 等 AI 工具把 Termlet 当作 MCP 服务直接调用：列出主机、执行命令、上传下载文件。接入类型有两种：标准输入输出由 AI 工具按下面的配置自己启动 termlet mcp，不开网络端口，推荐使用；HTTP 由 Termlet 在本机监听，AI 工具按地址与令牌连接，只在 Termlet 运行时可用。两种都经过最上面的开关、危险命令的批准与审计日志，与 termlet 命令相同。MCP 与 Agent Skill 装一种即可：Skill 让 AI 在终端中运行 termlet 命令；MCP 不需要终端，Claude Desktop 这类不能运行命令的工具也能用。
-  en: "Lets AI tools such as Claude Desktop and Cursor call Termlet directly as an MCP server to list hosts, run commands and transfer files. There are two transports: with standard input and output (recommended), the AI tool starts termlet mcp itself from the configuration below and no network port is opened; with HTTP, Termlet listens on this computer and the AI tool connects with the address and a token, which only works while Termlet is running. Both go through the switch at the top of this page, approval of dangerous commands and the audit log, like the termlet command. You only need one of MCP and the Agent Skill: the skill has the AI run termlet commands in a terminal, while MCP needs no terminal, so tools like Claude Desktop that can't run commands can use it too."
-  zh-TW: 讓 Claude Desktop、Cursor 等 AI 工具把 Termlet 當作 MCP 服務直接呼叫：列出主機、執行指令、上傳下載檔案。串接類型有兩種：標準輸入輸出由 AI 工具依下面的設定自行啟動 termlet mcp，不開網路連接埠，建議使用；HTTP 由 Termlet 在本機監聽，AI 工具依位址與權杖連線，只在 Termlet 執行時可用。兩種都經過最上面的開關、危險指令的核准與稽核記錄，與 termlet 指令相同。MCP 與 Agent Skill 裝一種即可：Skill 讓 AI 在終端機中執行 termlet 指令；MCP 不需要終端機，Claude Desktop 這類不能執行指令的工具也能用。
-  ja: Claude Desktop、Cursor などの AI ツールが、Termlet を MCP サーバーとして直接呼び出せるようにします（ホストの一覧表示、コマンドの実行、ファイルのアップロード・ダウンロード）。接続方式は 2 つあります。標準入出力では AI ツールが下の設定に従って termlet mcp を自分で起動し、ネットワークポートは開きません（推奨）。HTTP では Termlet がこのコンピューターで待ち受け、AI ツールがアドレスとトークンで接続します。Termlet の実行中のみ使用できます。どちらもこのページ上部のオン・オフ、危険なコマンドの承認、監査ログを経由し、termlet コマンドと同じです。MCP と Agent Skill はどちらか一方をインストールすれば十分です。Skill は AI にターミナルで termlet コマンドを実行させます。MCP はターミナルが不要なので、Claude Desktop のようにコマンドを実行できないツールでも使えます。
-  ko: Claude Desktop, Cursor 등 AI 도구가 Termlet을 MCP 서버로 직접 호출해 호스트 목록 보기, 명령 실행, 파일 업로드·다운로드를 할 수 있게 합니다. 연결 방식은 두 가지입니다. 표준 입출력은 AI 도구가 아래 구성에 따라 termlet mcp를 직접 시작하며 네트워크 포트를 열지 않습니다(권장). HTTP는 Termlet이 이 컴퓨터에서 수신 대기하고 AI 도구가 주소와 토큰으로 연결하며, Termlet이 실행 중일 때만 사용할 수 있습니다. 두 방식 모두 이 페이지 맨 위의 켜기/끄기, 위험한 명령 승인, 감사 로그를 거치며 termlet 명령과 같습니다. MCP와 Agent Skill 중 하나만 설치하면 됩니다. Skill은 AI가 터미널에서 termlet 명령을 실행하게 하고, MCP는 터미널이 필요 없어 Claude Desktop처럼 명령을 실행할 수 없는 도구에서도 사용할 수 있습니다.
+  zh-CN: 给 Claude Desktop 这类不能运行命令的 AI，或只支持 MCP 的工具。
+  en: For AI tools that can't run commands, such as Claude Desktop, or tools that only support MCP.
+  zh-TW: 給 Claude Desktop 這類不能執行指令的 AI，或只支援 MCP 的工具。
+  ja: Claude Desktop のようにコマンドを実行できない AI や、MCP にだけ対応したツール向けです。
+  ko: Claude Desktop처럼 명령을 실행할 수 없는 AI나 MCP만 지원하는 도구용입니다.
 cli_ui.mcp.access:
   zh-CN: 接入类型
   en: Transport
@@ -395,120 +455,108 @@ cli_ui.mcp.other:
   zh-TW: 其他（通用 JSON）
   ja: その他（汎用 JSON）
   ko: 기타(범용 JSON)
-cli_ui.mcp.where_claude_code:
+cli_ui.mcp.servers_note:
+  zh-CN: 已有 mcpServers 时只加入其中的 termlet 一项。
+  en: If there's already an mcpServers section, add just the termlet entry to it.
+  zh-TW: 已有 mcpServers 時只加入其中的 termlet 一項。
+  ja: mcpServers がすでにあれば、termlet の項目だけを追加します。
+  ko: mcpServers가 이미 있으면 termlet 항목만 추가하세요.
+cli_ui.mcp.token_note:
+  zh-CN: 含令牌：只加到用户级配置，不要加到项目里。
+  en: "It contains the token: add it to your user-level configuration only, not to a project."
+  zh-TW: 含權杖：只加到使用者層級的設定，不要加到專案裡。
+  ja: トークンを含みます。プロジェクトではなく、ユーザー単位の設定にだけ追加してください。
+  ko: 토큰이 포함되어 있습니다. 프로젝트가 아닌 사용자 수준의 구성에만 추가하세요.
+cli_ui.mcp.where_claude_code_note:
   zh-CN: 在终端中运行（--scope user 让所有项目都能用）：
-  en: "Run this in a terminal (--scope user makes it available in every project):"
+  en: "Run this in a terminal (--scope user makes it available to every project):"
   zh-TW: 在終端機中執行（--scope user 讓所有專案都能用）：
-  ja: ターミナルで次のコマンドを実行します（--scope user を付けるとすべてのプロジェクトで使用できます）：
-  ko: "터미널에서 다음 명령을 실행하세요(--scope user를 지정하면 모든 프로젝트에서 사용할 수 있음):"
-cli_ui.mcp.where_claude_code_file:
-  zh-CN: 或者加到项目根目录的 .mcp.json 中，只对这个项目有效（已有 mcpServers 时只加其中的 termlet 一项）：
-  en: "Or add this to .mcp.json at the root of a project, which only applies to that project (if it already has mcpServers, add just the termlet entry):"
-  zh-TW: 或者加到專案根目錄的 .mcp.json 中，只對這個專案有效（已有 mcpServers 時只加其中的 termlet 一項）：
-  ja: または、プロジェクトのルートにある .mcp.json に追加します。そのプロジェクトでのみ有効です（mcpServers がすでにあれば termlet の項目だけを追加します）：
-  ko: "또는 프로젝트 루트의 .mcp.json에 추가하세요. 그 프로젝트에서만 사용할 수 있습니다(mcpServers가 이미 있으면 termlet 항목만 추가):"
-cli_ui.mcp.where_claude_desktop:
-  zh-CN: 在 Claude Desktop 的 Settings → Developer 中点 Edit Config 找到 claude_desktop_config.json，加到其中（已有 mcpServers 时只加其中的 termlet 一项），然后重启 Claude Desktop：
-  en: "In Claude Desktop, click Edit Config under Settings → Developer to find claude_desktop_config.json and add this to it (if it already has mcpServers, add just the termlet entry), then restart Claude Desktop:"
-  zh-TW: 在 Claude Desktop 的 Settings → Developer 中按一下 Edit Config 找到 claude_desktop_config.json，加到其中（已有 mcpServers 時只加其中的 termlet 一項），然後重新啟動 Claude Desktop：
-  ja: Claude Desktop の Settings → Developer で Edit Config をクリックして claude_desktop_config.json を開き、次の内容を追加して（mcpServers がすでにあれば termlet の項目だけを追加します）、Claude Desktop を再起動します：
-  ko: "Claude Desktop의 Settings → Developer에서 Edit Config를 클릭해 claude_desktop_config.json을 찾고 여기에 추가한 후(mcpServers가 이미 있으면 termlet 항목만 추가) Claude Desktop을 다시 시작하세요:"
-cli_ui.mcp.where_cursor:
-  zh-CN: 加到 ~/.cursor/mcp.json（所有项目）或项目中的 .cursor/mcp.json（已有 mcpServers 时只加其中的 termlet 一项）：
-  en: "Add this to ~/.cursor/mcp.json (all projects) or .cursor/mcp.json in a project (if it already has mcpServers, add just the termlet entry):"
-  zh-TW: 加到 ~/.cursor/mcp.json（所有專案）或專案中的 .cursor/mcp.json（已有 mcpServers 時只加其中的 termlet 一項）：
-  ja: ~/.cursor/mcp.json（すべてのプロジェクト）またはプロジェクト内の .cursor/mcp.json に追加します（mcpServers がすでにあれば termlet の項目だけを追加します）：
-  ko: "~/.cursor/mcp.json(모든 프로젝트) 또는 프로젝트의 .cursor/mcp.json에 추가하세요(mcpServers가 이미 있으면 termlet 항목만 추가):"
-cli_ui.mcp.where_codex:
-  zh-CN: 加到 ~/.codex/config.toml（设置了 CODEX_HOME 时是其中的 config.toml）。tool_timeout_sec 是一条命令最长能运行多久（含等你批准危险命令的时间），这里放宽到 %{seconds} 秒（Codex 默认 60 秒）：
-  en: "Add this to ~/.codex/config.toml (or config.toml in CODEX_HOME if it's set). tool_timeout_sec is the longest a single command may run, including the time you take to approve a dangerous command; it's raised to %{seconds} seconds here (Codex defaults to 60):"
-  zh-TW: 加到 ~/.codex/config.toml（設定了 CODEX_HOME 時是其中的 config.toml）。tool_timeout_sec 是一條指令最長能執行多久（含等你核准危險指令的時間），這裡放寬到 %{seconds} 秒（Codex 預設 60 秒）：
-  ja: ~/.codex/config.toml（CODEX_HOME を設定している場合はその中の config.toml）に追加します。tool_timeout_sec は 1 つのコマンドを実行できる最長時間で、危険なコマンドの承認を待つ時間も含みます。ここでは %{seconds} 秒に延ばしています（Codex の既定は 60 秒）：
-  ko: "~/.codex/config.toml(CODEX_HOME을 설정한 경우 그 안의 config.toml)에 추가하세요. tool_timeout_sec는 명령 하나를 실행할 수 있는 최대 시간이며 위험한 명령의 승인을 기다리는 시간도 포함합니다. 여기서는 %{seconds}초로 늘렸습니다(Codex 기본값은 60초):"
-cli_ui.mcp.where_codex_command:
-  zh-CN: 或者在终端中运行。这样添加的没有放宽超时（Codex 默认一条命令最长 60 秒），还要在 config.toml 的 [mcp_servers.termlet] 中加上 tool_timeout_sec = %{seconds}：
-  en: "Or run this in a terminal. It doesn't raise the timeout (by default Codex lets a command run for at most 60 seconds), so also add tool_timeout_sec = %{seconds} under [mcp_servers.termlet] in config.toml:"
-  zh-TW: 或者在終端機中執行。這樣新增的沒有放寬逾時（Codex 預設一條指令最長 60 秒），還要在 config.toml 的 [mcp_servers.termlet] 中加上 tool_timeout_sec = %{seconds}：
-  ja: または、ターミナルで次のコマンドを実行します。この方法ではタイムアウトが延びない（Codex の既定では 1 つのコマンドは最長 60 秒）ため、config.toml の [mcp_servers.termlet] に tool_timeout_sec = %{seconds} も追加してください：
-  ko: "또는 터미널에서 다음 명령을 실행하세요. 이 방법으로는 제한 시간이 늘어나지 않으므로(Codex 기본값은 명령 하나에 최대 60초) config.toml의 [mcp_servers.termlet]에 tool_timeout_sec = %{seconds}도 추가하세요:"
-cli_ui.mcp.codex_approval:
-  zh-CN: Codex 默认在每次执行命令、上传、下载前先问你一次（列出主机不问）。想省掉这一问，在 [mcp_servers.termlet] 中加一行 default_tools_approval_mode = "approve"：Termlet 照样只让 AI 使用你允许的主机，危险命令照样弹出批准框，只是 Codex 不再逐次确认。codex exec 这类没人回答的场合要加，否则这些工具会直接失败。
-  en: 'By default, Codex asks you before every command, upload and download (listing hosts isn''t asked). To skip that, add default_tools_approval_mode = "approve" under [mcp_servers.termlet]. Termlet still only lets AI use the hosts you allow and still asks you to approve dangerous commands; Codex just stops asking each time. You need it where nobody can answer, such as codex exec, or those tools fail.'
-  zh-TW: Codex 預設在每次執行指令、上傳、下載前先問你一次（列出主機不問）。想省掉這一問，在 [mcp_servers.termlet] 中加一行 default_tools_approval_mode = "approve"：Termlet 照樣只讓 AI 使用你允許的主機，危險指令照樣跳出核准框，只是 Codex 不再逐次確認。codex exec 這類沒人回答的場合要加，否則這些工具會直接失敗。
-  ja: Codex は既定で、コマンドの実行、アップロード、ダウンロードのたびに確認します（ホストの一覧表示は確認しません）。確認を省くには、[mcp_servers.termlet] に default_tools_approval_mode = "approve" を 1 行追加します。Termlet は引き続き許可したホストだけを AI に使わせ、危険なコマンドでは承認ダイアログを表示します。Codex が毎回確認しなくなるだけです。codex exec のように誰も応答できない場面では追加が必要で、追加しないとこれらのツールは失敗します。
-  ko: Codex는 기본적으로 명령 실행, 업로드, 다운로드 때마다 확인합니다(호스트 목록은 확인하지 않음). 확인을 생략하려면 [mcp_servers.termlet]에 default_tools_approval_mode = "approve" 한 줄을 추가하세요. Termlet은 계속 허용한 호스트만 AI가 사용하게 하고 위험한 명령에는 승인 창을 띄우며, Codex만 매번 확인하지 않게 됩니다. codex exec처럼 응답할 사람이 없는 경우에는 추가해야 하며, 그렇지 않으면 이 도구들은 실패합니다.
-cli_ui.mcp.http_codex_proxy:
-  zh-CN: 开着系统代理（如 Clash）时，Codex 访问 127.0.0.1 也会经过代理（它不认系统代理的例外列表）：先设环境变量 NO_PROXY=127.0.0.1,localhost，再启动 Codex。
-  en: "With a system proxy on (such as Clash), Codex also sends requests for 127.0.0.1 through it, ignoring the proxy's bypass list. Set the environment variable NO_PROXY=127.0.0.1,localhost before starting Codex."
-  zh-TW: 開著系統代理伺服器（如 Clash）時，Codex 存取 127.0.0.1 也會經過代理伺服器（它不認系統代理伺服器的例外清單）：先設定環境變數 NO_PROXY=127.0.0.1,localhost，再啟動 Codex。
-  ja: システムのプロキシ（Clash など）が有効なときは、Codex は 127.0.0.1 へのアクセスもプロキシ経由で送ります（システムのプロキシの例外リストを無視します）。環境変数 NO_PROXY=127.0.0.1,localhost を設定してから Codex を起動してください。
-  ko: 시스템 프록시(Clash 등)가 켜져 있으면 Codex는 127.0.0.1에 대한 요청도 프록시를 거칩니다(시스템 프록시의 예외 목록을 무시함). 환경 변수 NO_PROXY=127.0.0.1,localhost를 설정한 뒤 Codex를 시작하세요.
-cli_ui.mcp.where_vscode:
-  zh-CN: 加到 ~/.copilot/mcp-config.json（设置了 COPILOT_HOME 时是其中的 mcp-config.json；已有 mcpServers 时只加其中的 termlet 一项）。还在用旧的 .vscode/mcp.json 时，把最外层的 mcpServers 改为 servers：
-  en: "Add this to ~/.copilot/mcp-config.json (or mcp-config.json in COPILOT_HOME if it's set; if it already has mcpServers, add just the termlet entry). If you still use the old .vscode/mcp.json, rename the top-level mcpServers to servers:"
-  zh-TW: 加到 ~/.copilot/mcp-config.json（設定了 COPILOT_HOME 時是其中的 mcp-config.json；已有 mcpServers 時只加其中的 termlet 一項）。還在用舊的 .vscode/mcp.json 時，把最外層的 mcpServers 改為 servers：
-  ja: ~/.copilot/mcp-config.json（COPILOT_HOME を設定している場合はその中の mcp-config.json）に追加します（mcpServers がすでにあれば termlet の項目だけを追加します）。古い .vscode/mcp.json をまだ使っている場合は、最上位の mcpServers を servers に変えてください：
-  ko: "~/.copilot/mcp-config.json(COPILOT_HOME을 설정한 경우 그 안의 mcp-config.json)에 추가하세요(mcpServers가 이미 있으면 termlet 항목만 추가). 아직 이전 .vscode/mcp.json을 사용한다면 최상위의 mcpServers를 servers로 바꾸세요:"
-cli_ui.mcp.where_gemini:
-  zh-CN: 在终端中运行（-s user 让所有项目都能用，不加时只加到当前项目）：
-  en: "Run this in a terminal (-s user makes it available in every project; without it, it's only added to the current project):"
-  zh-TW: 在終端機中執行（-s user 讓所有專案都能用，不加時只加到目前的專案）：
-  ja: ターミナルで次のコマンドを実行します（-s user を付けるとすべてのプロジェクトで使用できます。付けないと現在のプロジェクトにだけ追加されます）：
-  ko: "터미널에서 다음 명령을 실행하세요(-s user를 지정하면 모든 프로젝트에서 사용할 수 있으며, 지정하지 않으면 현재 프로젝트에만 추가됨):"
-cli_ui.mcp.where_gemini_file:
-  zh-CN: 或者加到 ~/.gemini/settings.json（已有 mcpServers 时只加其中的 termlet 一项）：
-  en: "Or add this to ~/.gemini/settings.json (if it already has mcpServers, add just the termlet entry):"
-  zh-TW: 或者加到 ~/.gemini/settings.json（已有 mcpServers 時只加其中的 termlet 一項）：
-  ja: または、~/.gemini/settings.json に追加します（mcpServers がすでにあれば termlet の項目だけを追加します）：
-  ko: "또는 ~/.gemini/settings.json에 추가하세요(mcpServers가 이미 있으면 termlet 항목만 추가):"
-cli_ui.mcp.where_other:
-  zh-CN: 多数 AI 工具的 MCP 配置用这种写法（已有 mcpServers 时只加其中的 termlet 一项）；要逐项填写的，命令填 command 的值，参数填 mcp：
-  en: "Most AI tools use this format for MCP servers (if the configuration already has mcpServers, add just the termlet entry). If a tool asks for each field, enter the command value as the command and mcp as the argument:"
-  zh-TW: 多數 AI 工具的 MCP 設定用這種寫法（已有 mcpServers 時只加其中的 termlet 一項）；要逐項填寫的，指令填 command 的值，參數填 mcp：
-  ja: 多くの AI ツールは MCP サーバーの設定にこの形式を使います（mcpServers がすでにあれば termlet の項目だけを追加します）。項目ごとに入力するツールでは、コマンドに command の値を、引数に mcp を入力します：
-  ko: "대부분의 AI 도구는 MCP 서버 구성에 이 형식을 사용합니다(mcpServers가 이미 있으면 termlet 항목만 추가). 항목별로 입력하는 도구에서는 명령에 command 값을, 인수에 mcp를 입력하세요:"
-cli_ui.mcp.http_where_claude_code:
-  zh-CN: 在终端中运行。--scope user 写进你自己的配置 ~/.claude.json，所有项目都能用；其中有令牌，不要改为项目级（.mcp.json），以免随代码提交：
-  en: "Run this in a terminal. --scope user puts it in your own configuration (~/.claude.json) for every project; it contains the token, so don't make it project-scoped (.mcp.json), where it could be committed with your code:"
-  zh-TW: 在終端機中執行。--scope user 寫進你自己的設定 ~/.claude.json，所有專案都能用；其中有權杖，不要改為專案層級（.mcp.json），以免隨程式碼提交：
-  ja: ターミナルで次のコマンドを実行します。--scope user を付けると自分の設定（~/.claude.json）に追加され、すべてのプロジェクトで使用できます。トークンが含まれるため、コードと一緒にコミットされないよう、プロジェクト単位（.mcp.json）にはしないでください：
-  ko: "터미널에서 다음 명령을 실행하세요. --scope user를 지정하면 자신의 구성(~/.claude.json)에 추가되어 모든 프로젝트에서 사용할 수 있습니다. 토큰이 들어 있으므로 코드와 함께 커밋되지 않도록 프로젝트 범위(.mcp.json)로 바꾸지 마세요:"
-cli_ui.mcp.http_where_cursor:
-  zh-CN: 加到 ~/.cursor/mcp.json（已有 mcpServers 时只加其中的 termlet 一项）。其中有令牌，不要加到项目中的 .cursor/mcp.json：
-  en: "Add this to ~/.cursor/mcp.json (if it already has mcpServers, add just the termlet entry). It contains the token, so don't add it to .cursor/mcp.json in a project:"
-  zh-TW: 加到 ~/.cursor/mcp.json（已有 mcpServers 時只加其中的 termlet 一項）。其中有權杖，不要加到專案中的 .cursor/mcp.json：
-  ja: ~/.cursor/mcp.json に追加します（mcpServers がすでにあれば termlet の項目だけを追加します）。トークンが含まれるため、プロジェクト内の .cursor/mcp.json には追加しないでください：
-  ko: "~/.cursor/mcp.json에 추가하세요(mcpServers가 이미 있으면 termlet 항목만 추가). 토큰이 들어 있으므로 프로젝트의 .cursor/mcp.json에는 추가하지 마세요:"
-cli_ui.mcp.http_where_vscode:
-  zh-CN: "加到 ~/.copilot/mcp-config.json（设置了 COPILOT_HOME 时是其中的 mcp-config.json；已有 mcpServers 时只加其中的 termlet 一项）。其中有令牌，不要加到工作区的 .mcp.json。还在用旧的配置（命令面板中的 MCP: Open User Configuration）时，把最外层的 mcpServers 改为 servers："
-  en: "Add this to ~/.copilot/mcp-config.json (or mcp-config.json in COPILOT_HOME if it's set; if it already has mcpServers, add just the termlet entry). It contains the token, so don't add it to .mcp.json in a workspace. If you still use the old configuration (MCP: Open User Configuration in the Command Palette), rename the top-level mcpServers to servers:"
-  zh-TW: "加到 ~/.copilot/mcp-config.json（設定了 COPILOT_HOME 時是其中的 mcp-config.json；已有 mcpServers 時只加其中的 termlet 一項）。其中有權杖，不要加到工作區的 .mcp.json。還在用舊的設定（命令選擇區中的 MCP: Open User Configuration）時，把最外層的 mcpServers 改為 servers："
-  ja: "~/.copilot/mcp-config.json（COPILOT_HOME を設定している場合はその中の mcp-config.json）に追加します（mcpServers がすでにあれば termlet の項目だけを追加します）。トークンが含まれるため、ワークスペースの .mcp.json には追加しないでください。古い設定（コマンドパレットの MCP: Open User Configuration）をまだ使っている場合は、最上位の mcpServers を servers に変えてください："
-  ko: "~/.copilot/mcp-config.json(COPILOT_HOME을 설정한 경우 그 안의 mcp-config.json)에 추가하세요(mcpServers가 이미 있으면 termlet 항목만 추가). 토큰이 들어 있으므로 작업 영역의 .mcp.json에는 추가하지 마세요. 아직 이전 구성(명령 팔레트의 MCP: Open User Configuration)을 사용한다면 최상위의 mcpServers를 servers로 바꾸세요:"
-cli_ui.mcp.http_where_gemini:
-  zh-CN: 在终端中运行。-s user 写进你自己的配置 ~/.gemini/settings.json，所有项目都能用；不要去掉它，否则令牌会写进当前项目：
-  en: "Run this in a terminal. -s user puts it in your own settings (~/.gemini/settings.json) for every project; keep it, or the token goes into the current project:"
-  zh-TW: 在終端機中執行。-s user 寫進你自己的設定 ~/.gemini/settings.json，所有專案都能用；不要拿掉它，否則權杖會寫進目前的專案：
-  ja: ターミナルで次のコマンドを実行します。-s user を付けると自分の設定（~/.gemini/settings.json）に追加され、すべてのプロジェクトで使用できます。付けないとトークンが現在のプロジェクトに書き込まれるため、外さないでください：
-  ko: "터미널에서 다음 명령을 실행하세요. -s user를 지정하면 자신의 설정(~/.gemini/settings.json)에 추가되어 모든 프로젝트에서 사용할 수 있습니다. 빼면 토큰이 현재 프로젝트에 기록되므로 빼지 마세요:"
-cli_ui.mcp.http_where_other:
-  zh-CN: 多数 AI 工具认这种写法，只加到用户级的配置中，不要加到项目里。各家的字段名不同（地址可能叫 serverUrl、httpUrl，类型可能写 streamableHttp），照它们的文档填，保留地址与 Authorization 的值：
-  en: "Most AI tools accept this format. Add it to your user-level configuration only, not to a project. Field names differ between tools (the address may be called serverUrl or httpUrl, and the type streamableHttp), so follow their documentation and keep the address and the Authorization value:"
-  zh-TW: 多數 AI 工具接受這種寫法，只加到使用者層級的設定中，不要加到專案裡。各家的欄位名稱不同（位址可能叫 serverUrl、httpUrl，類型可能寫 streamableHttp），依它們的文件填寫，保留位址與 Authorization 的值：
-  ja: 多くの AI ツールはこの形式を受け付けます。プロジェクトではなく、ユーザー単位の設定にだけ追加してください。フィールド名はツールによって異なる（アドレスが serverUrl や httpUrl、種類が streamableHttp など）ため、各ツールのドキュメントに従い、アドレスと Authorization の値はそのまま使ってください：
-  ko: "대부분의 AI 도구는 이 형식을 사용합니다. 프로젝트가 아닌 사용자 수준의 구성에만 추가하세요. 필드 이름은 도구마다 다르므로(주소가 serverUrl이나 httpUrl, 유형이 streamableHttp 등) 각 도구의 문서를 따르고 주소와 Authorization 값은 그대로 두세요:"
-cli_ui.mcp.http_claude_desktop:
-  zh-CN: Claude Desktop 不能连接这台电脑上的 HTTP 服务：它的自定义连接器从 Anthropic 的服务器发起连接，只能连公网上的 HTTPS 地址。请在上面改用标准输入输出。
-  en: "Claude Desktop can't connect to an HTTP server on this computer: its custom connectors connect from Anthropic's servers and can only reach public HTTPS addresses. Switch to standard input and output above instead."
-  zh-TW: Claude Desktop 無法連線到這台電腦上的 HTTP 服務：它的自訂連接器從 Anthropic 的伺服器發起連線，只能連到公開網路上的 HTTPS 位址。請在上方改用標準輸入輸出。
-  ja: Claude Desktop はこのコンピューター上の HTTP サーバーには接続できません。カスタムコネクタは Anthropic のサーバーから接続するため、インターネット上の HTTPS アドレスにしか接続できません。上で標準入出力に切り替えてください。
-  ko: Claude Desktop은 이 컴퓨터의 HTTP 서버에 연결할 수 없습니다. 사용자 지정 커넥터는 Anthropic 서버에서 연결하므로 인터넷의 HTTPS 주소에만 연결할 수 있습니다. 위에서 표준 입출력으로 바꾸세요.
+  ja: ターミナルで実行します（--scope user ですべてのプロジェクトで使用可能）：
+  ko: "터미널에서 실행하세요(--scope user로 모든 프로젝트에서 사용 가능):"
+cli_ui.mcp.where_claude_code_file_note:
+  zh-CN: 或加到项目根目录的 .mcp.json，只对这个项目有效：
+  en: "Or add it to .mcp.json at the root of a project, for that project only:"
+  zh-TW: 或加到專案根目錄的 .mcp.json，只對這個專案有效：
+  ja: または、プロジェクトのルートの .mcp.json に追加します（そのプロジェクトだけで有効）：
+  ko: "또는 프로젝트 루트의 .mcp.json에 추가하세요(그 프로젝트에서만 유효):"
+cli_ui.mcp.where_claude_desktop_note:
+  zh-CN: 在 Claude Desktop 的 Edit Config 中加入，再重启它：
+  en: "Add it under Edit Config in Claude Desktop, then restart it:"
+  zh-TW: 在 Claude Desktop 的 Edit Config 中加入，再重新啟動它：
+  ja: Claude Desktop の Edit Config で追加し、再起動します：
+  ko: "Claude Desktop의 Edit Config에서 추가한 후 다시 시작하세요:"
+cli_ui.mcp.where_cursor_note:
+  zh-CN: 加到 ~/.cursor/mcp.json：
+  en: "Add it to ~/.cursor/mcp.json:"
+  zh-TW: 加到 ~/.cursor/mcp.json：
+  ja: ~/.cursor/mcp.json に追加します：
+  ko: "~/.cursor/mcp.json에 추가하세요:"
+cli_ui.mcp.where_codex_note:
+  zh-CN: 加到 ~/.codex/config.toml，单条命令的超时放宽到 %{seconds} 秒：
+  en: "Add it to ~/.codex/config.toml, with the per-command timeout raised to %{seconds} seconds:"
+  zh-TW: 加到 ~/.codex/config.toml，單條指令的逾時放寬到 %{seconds} 秒：
+  ja: ~/.codex/config.toml に追加します（1 つのコマンドのタイムアウトを %{seconds} 秒に延長）：
+  ko: "~/.codex/config.toml에 추가하세요(명령 하나의 제한 시간을 %{seconds}초로 늘림):"
+cli_ui.mcp.where_codex_command_note:
+  zh-CN: 或在终端中运行（这样添加的超时只有 60 秒）：
+  en: "Or run this in a terminal (added this way, the timeout stays at 60 seconds):"
+  zh-TW: 或在終端機中執行（這樣新增的逾時只有 60 秒）：
+  ja: または、ターミナルで実行します（この方法ではタイムアウトは 60 秒のままです）：
+  ko: "또는 터미널에서 실행하세요(이 방법으로는 제한 시간이 60초로 유지됨):"
+cli_ui.mcp.where_vscode_note:
+  zh-CN: 加到 ~/.copilot/mcp-config.json：
+  en: "Add it to ~/.copilot/mcp-config.json:"
+  zh-TW: 加到 ~/.copilot/mcp-config.json：
+  ja: ~/.copilot/mcp-config.json に追加します：
+  ko: "~/.copilot/mcp-config.json에 추가하세요:"
+cli_ui.mcp.where_gemini_note:
+  zh-CN: 在终端中运行（-s user 让所有项目都能用）：
+  en: "Run this in a terminal (-s user makes it available to every project):"
+  zh-TW: 在終端機中執行（-s user 讓所有專案都能用）：
+  ja: ターミナルで実行します（-s user ですべてのプロジェクトで使用可能）：
+  ko: "터미널에서 실행하세요(-s user로 모든 프로젝트에서 사용 가능):"
+cli_ui.mcp.where_gemini_file_note:
+  zh-CN: 或加到 ~/.gemini/settings.json：
+  en: "Or add it to ~/.gemini/settings.json:"
+  zh-TW: 或加到 ~/.gemini/settings.json：
+  ja: または、~/.gemini/settings.json に追加します：
+  ko: "또는 ~/.gemini/settings.json에 추가하세요:"
+cli_ui.mcp.where_other_note:
+  zh-CN: 多数 AI 工具认这种写法；逐项填写时命令填 command，参数填 mcp：
+  en: "Most AI tools accept this format. If a tool asks for each field, the command is command and the argument is mcp:"
+  zh-TW: 多數 AI 工具接受這種寫法；逐項填寫時指令填 command，參數填 mcp：
+  ja: 多くの AI ツールはこの形式を受け付けます。項目ごとに入力する場合は、コマンドに command、引数に mcp を入力します：
+  ko: "대부분의 AI 도구는 이 형식을 사용합니다. 항목별로 입력할 때는 명령에 command, 인수에 mcp를 입력하세요:"
+cli_ui.mcp.http_where_other_note:
+  zh-CN: 多数 AI 工具认这种写法；字段名各家不同，照它们的文档填：
+  en: "Most AI tools accept this format; field names differ, so follow the tool's documentation:"
+  zh-TW: 多數 AI 工具接受這種寫法；欄位名稱各家不同，依它們的文件填寫：
+  ja: 多くの AI ツールはこの形式を受け付けます。フィールド名はツールによって異なるため、各ツールのドキュメントに従ってください：
+  ko: "대부분의 AI 도구는 이 형식을 사용합니다. 필드 이름은 도구마다 다르므로 각 도구의 문서를 따르세요:"
+cli_ui.mcp.codex_approval_note:
+  zh-CN: Codex 默认逐次确认执行与传输；怎样关掉见用户指南。
+  en: By default Codex asks before every command and transfer; see the user guide to turn that off.
+  zh-TW: Codex 預設逐次確認執行與傳輸；怎樣關掉見使用者指南。
+  ja: Codex は既定で実行と転送のたびに確認します。オフにする方法はユーザーガイドを参照してください。
+  ko: Codex는 기본적으로 실행과 전송 때마다 확인합니다. 끄는 방법은 사용자 가이드를 참고하세요.
+cli_ui.mcp.codex_proxy_note:
+  zh-CN: 开着系统代理时，先设 NO_PROXY=127.0.0.1 再启动 Codex。
+  en: With a system proxy on, set NO_PROXY=127.0.0.1 before starting Codex.
+  zh-TW: 開著系統代理伺服器時，先設定 NO_PROXY=127.0.0.1 再啟動 Codex。
+  ja: システムのプロキシが有効なときは、NO_PROXY=127.0.0.1 を設定してから Codex を起動してください。
+  ko: 시스템 프록시가 켜져 있으면 NO_PROXY=127.0.0.1을 설정한 뒤 Codex를 시작하세요.
+cli_ui.mcp.claude_desktop_note:
+  zh-CN: Claude Desktop 连不了这台电脑上的 HTTP，请改用标准输入输出。
+  en: Claude Desktop can't connect to HTTP on this computer; use standard I/O instead.
+  zh-TW: Claude Desktop 連不上這台電腦上的 HTTP，請改用標準輸入輸出。
+  ja: Claude Desktop はこのコンピューターの HTTP に接続できません。標準入出力を使ってください。
+  ko: Claude Desktop은 이 컴퓨터의 HTTP에 연결할 수 없습니다. 표준 입출력을 사용하세요.
 cli_ui.mcp.in_path:
-  zh-CN: 配置中写的是 termlet 命令，它需要在 PATH 中（见上方的“termlet 命令”）。
-  en: The configuration uses the termlet command, so it must be on PATH (see “termlet command” above).
-  zh-TW: 設定中寫的是 termlet 指令，它需要在 PATH 中（見上方的「termlet 指令」）。
-  ja: 設定では termlet コマンドを使うため、termlet が PATH に含まれている必要があります（上の「termlet コマンド」を参照）。
-  ko: 구성에서 termlet 명령을 사용하므로 termlet이 PATH에 있어야 합니다(위의 'termlet 명령' 참고).
+  zh-CN: 配置中写的是 termlet 命令，它要在 PATH 中（见“termlet 命令”）。
+  en: The configuration uses the termlet command, so it must be on PATH (see “termlet command”).
+  zh-TW: 設定中寫的是 termlet 指令，它需要在 PATH 中（見「termlet 指令」）。
+  ja: 設定では termlet コマンドを使うため、PATH に含まれている必要があります（「termlet コマンド」を参照）。
+  ko: 구성에서 termlet 명령을 사용하므로 PATH에 있어야 합니다('termlet 명령' 참고).
 cli_ui.mcp.copy:
   zh-CN: 复制
   en: Copy
@@ -563,12 +611,12 @@ cli_ui.mcp.lan_target_note:
   zh-TW: 以下設定用於區域網路中的另一台電腦：位址是這台電腦的區域網路位址，權杖是區域網路權杖。
   ja: 以下の設定は LAN 上の別のコンピューターで使います。アドレスはこのコンピューターの LAN アドレス、トークンは LAN トークンです。
   ko: 아래 구성은 LAN의 다른 컴퓨터에서 사용합니다. 주소는 이 컴퓨터의 LAN 주소이고 토큰은 LAN 토큰입니다.
-cli_ui.mcp.lan_codex_proxy:
-  zh-CN: 那台电脑开着系统代理（如 Clash）时，Codex 访问 %{address} 也可能经过代理：先设环境变量 NO_PROXY=%{address}，再启动 Codex。
-  en: If that computer has a system proxy on (such as Clash), Codex may send requests for %{address} through it too. Set the environment variable NO_PROXY=%{address} before starting Codex.
-  zh-TW: 那台電腦開著系統代理伺服器（如 Clash）時，Codex 存取 %{address} 也可能經過代理伺服器：先設定環境變數 NO_PROXY=%{address}，再啟動 Codex。
-  ja: そのコンピューターでシステムのプロキシ（Clash など）が有効なときは、Codex は %{address} へのアクセスもプロキシ経由で送ることがあります。環境変数 NO_PROXY=%{address} を設定してから Codex を起動してください。
-  ko: 그 컴퓨터에 시스템 프록시(Clash 등)가 켜져 있으면 Codex는 %{address}에 대한 요청도 프록시를 거칠 수 있습니다. 환경 변수 NO_PROXY=%{address}를 설정한 뒤 Codex를 시작하세요.
+cli_ui.mcp.lan_codex_proxy_note:
+  zh-CN: 那台电脑开着系统代理时，先设 NO_PROXY=%{address} 再启动 Codex。
+  en: If that computer has a system proxy on, set NO_PROXY=%{address} before starting Codex.
+  zh-TW: 那台電腦開著系統代理伺服器時，先設定 NO_PROXY=%{address} 再啟動 Codex。
+  ja: そのコンピューターでシステムのプロキシが有効なときは、NO_PROXY=%{address} を設定してから Codex を起動してください。
+  ko: 그 컴퓨터에 시스템 프록시가 켜져 있으면 NO_PROXY=%{address}를 설정한 뒤 Codex를 시작하세요.
 cli_ui.mcp.copied_lan:
   zh-CN: 已复制 %{tool} 的局域网配置（含局域网令牌）
   en: "%{tool} LAN configuration copied (includes the LAN token)"
@@ -582,11 +630,11 @@ cli_ui.mcp.copied_generic_lan:
   ja: 汎用の JSON の LAN 用設定をコピーしました（LAN トークンを含む）
   ko: 범용 JSON LAN 구성을 복사했습니다(LAN 토큰 포함)
 cli_ui.http.enabled:
-  zh-CN: 监听 HTTP（Termlet 运行时可用）
-  en: Listen for HTTP (works while Termlet is running)
-  zh-TW: 監聽 HTTP（Termlet 執行時可用）
-  ja: HTTP を待ち受ける（Termlet の実行中に使用可能）
-  ko: HTTP 수신 대기(Termlet 실행 중에 사용 가능)
+  zh-CN: 监听 HTTP
+  en: Listen for HTTP
+  zh-TW: 監聽 HTTP
+  ja: HTTP を待ち受ける
+  ko: HTTP 수신 대기
 cli_ui.http.scope:
   zh-CN: 监听范围
   en: Listen on
@@ -834,17 +882,17 @@ cli_ui.http.copy_later_lost:
   ja: トークンを読み取れません。再生成すると設定をコピーできます。
   ko: 토큰을 읽을 수 없습니다. 다시 생성해야 구성을 복사할 수 있습니다.
 cli_ui.http.note_windows:
-  zh-CN: HTTP 由 Termlet 自己监听，只在 Termlet 运行时可用，Termlet 退出后连不上。要在关掉窗口后仍能使用，可以在“通用”中打开“关闭窗口时最小化到托盘”，或者改用标准输入输出（Termlet 没有运行时由 AI 工具在后台启动它）。
-  en: HTTP is served by Termlet itself, so it only works while Termlet is running. To keep it available after you close the window, turn on “Minimize to the system tray when closing the window” under General, or use standard input and output instead (the AI tool then starts Termlet in the background when it isn't running).
-  zh-TW: HTTP 由 Termlet 自己監聽，只在 Termlet 執行時可用，Termlet 結束後就連不上。要在關閉視窗後仍能使用，可以在「一般」中開啟「關閉視窗時最小化到系統匣」，或者改用標準輸入輸出（Termlet 沒有執行時由 AI 工具在背景啟動它）。
-  ja: HTTP は Termlet 自身が待ち受けるため、Termlet の実行中にしか使用できません。ウィンドウを閉じた後も使用するには、「一般」で「ウィンドウを閉じたら通知領域に最小化」をオンにするか、標準入出力を使ってください（Termlet が実行されていないときは AI ツールがバックグラウンドで起動します）。
-  ko: HTTP는 Termlet이 직접 수신 대기하므로 Termlet이 실행 중일 때만 사용할 수 있습니다. 창을 닫은 후에도 사용하려면 '일반'에서 '창을 닫으면 알림 영역으로 최소화'를 켜거나, 표준 입출력을 사용하세요(Termlet이 실행 중이 아니면 AI 도구가 백그라운드에서 시작함).
+  zh-CN: 只在 Termlet 运行时可用；关窗后仍要用时，打开“关闭窗口时最小化到托盘”。
+  en: Works only while Termlet is running; to keep it after closing the window, turn on “Minimize to the system tray when closing the window”.
+  zh-TW: 只在 Termlet 執行時可用；關閉視窗後仍要用時，開啟「關閉視窗時最小化到系統匣」。
+  ja: Termlet の実行中にだけ使用できます。ウィンドウを閉じた後も使うには、「ウィンドウを閉じたら通知領域に最小化」をオンにしてください。
+  ko: Termlet이 실행 중일 때만 사용할 수 있습니다. 창을 닫은 후에도 사용하려면 '창을 닫으면 알림 영역으로 최소화'를 켜세요.
 cli_ui.http.note_other:
-  zh-CN: HTTP 由 Termlet 自己监听，只在 Termlet 运行时可用，Termlet 退出后连不上。要在 Termlet 没有运行时也能使用，请改用标准输入输出（由 AI 工具在后台启动 Termlet）。
-  en: HTTP is served by Termlet itself, so it only works while Termlet is running. To use MCP when Termlet isn't running, use standard input and output instead (the AI tool then starts Termlet in the background).
-  zh-TW: HTTP 由 Termlet 自己監聽，只在 Termlet 執行時可用，Termlet 結束後就連不上。要在 Termlet 沒有執行時也能使用，請改用標準輸入輸出（由 AI 工具在背景啟動 Termlet）。
-  ja: HTTP は Termlet 自身が待ち受けるため、Termlet の実行中にしか使用できません。Termlet が実行されていないときも使用するには、標準入出力を使ってください（AI ツールがバックグラウンドで Termlet を起動します）。
-  ko: HTTP는 Termlet이 직접 수신 대기하므로 Termlet이 실행 중일 때만 사용할 수 있습니다. Termlet이 실행 중이 아닐 때도 사용하려면 표준 입출력을 사용하세요(AI 도구가 백그라운드에서 Termlet을 시작함).
+  zh-CN: 只在 Termlet 运行时可用；Termlet 没有打开时请改用标准输入输出。
+  en: Works only while Termlet is running; when it isn't open, use standard I/O instead.
+  zh-TW: 只在 Termlet 執行時可用；Termlet 沒有開啟時請改用標準輸入輸出。
+  ja: Termlet の実行中にだけ使用できます。Termlet を開いていないときは標準入出力を使ってください。
+  ko: Termlet이 실행 중일 때만 사용할 수 있습니다. Termlet이 열려 있지 않을 때는 표준 입출력을 사용하세요.
 cli_ui.http.lan_address:
   zh-CN: 局域网地址
   en: LAN address
@@ -864,11 +912,11 @@ cli_ui.http.lan_loading:
   ja: このコンピューターのネットワークアドレスを読み取っています…
   ko: 이 컴퓨터의 네트워크 주소를 읽는 중…
 cli_ui.http.lan_none:
-  zh-CN: 没有找到这台电脑在局域网中的 IPv4 地址（10.x、172.16–31.x、192.168.x 等私有网段）。连上网络后重新打开设置。
-  en: Couldn't find an IPv4 address of this computer on a local network (a private range such as 10.x, 172.16–31.x or 192.168.x). Connect to a network, then reopen Settings.
-  zh-TW: 找不到這台電腦在區域網路中的 IPv4 位址（10.x、172.16–31.x、192.168.x 等私有網段）。連上網路後重新開啟設定。
-  ja: このコンピューターの LAN 上の IPv4 アドレス（10.x、172.16–31.x、192.168.x などのプライベートアドレス）が見つかりません。ネットワークに接続してから、設定を開き直してください。
-  ko: LAN에서 이 컴퓨터의 IPv4 주소(10.x, 172.16–31.x, 192.168.x 등 사설 주소)를 찾을 수 없습니다. 네트워크에 연결한 뒤 설정을 다시 여세요.
+  zh-CN: 没有找到这台电脑在私有网段中的 IPv4 地址，连上网络后重新打开设置。
+  en: Couldn't find a private IPv4 address of this computer. Connect to a network, then reopen Settings.
+  zh-TW: 找不到這台電腦在私有網段中的 IPv4 位址，連上網路後重新開啟設定。
+  ja: このコンピューターのプライベート IPv4 アドレスが見つかりません。ネットワークに接続してから、設定を開き直してください。
+  ko: 이 컴퓨터의 사설 IPv4 주소를 찾을 수 없습니다. 네트워크에 연결한 뒤 설정을 다시 여세요.
 cli_ui.http.lan_token:
   zh-CN: 局域网令牌
   en: LAN token
@@ -905,42 +953,30 @@ cli_ui.http.lan_copy_later_off:
   zh-TW: 預覽中的權杖是預留位置：選「本機與區域網路」並儲存、產生區域網路權杖後才能複製設定。
   ja: プレビューのトークンは仮のものです。「このコンピューターと LAN」を選んで保存し、LAN トークンが生成されてから設定をコピーしてください。
   ko: 미리 보기의 토큰은 자리 표시자입니다. '이 컴퓨터와 LAN'을 선택하고 저장해 LAN 토큰이 생성된 후에 구성을 복사하세요.
-cli_ui.http.lan_plaintext:
-  zh-CN: 局域网上是明文传输（没有 HTTPS）：同一网络中的人可能截获令牌与命令的内容。只在家里、办公室这类信任的网络中使用；要加密时改用 SSH 端口转发或 Tailscale 等。只接受私有网段（10.x、172.16–31.x、192.168.x、169.254.x、100.64–127.x）的连接。
-  en: "Traffic on the LAN is unencrypted (no HTTPS): others on the same network could capture the token and your commands. Use it only on trusted networks, such as at home or in the office; for encryption, use SSH port forwarding or Tailscale instead. Only connections from private ranges (10.x, 172.16–31.x, 192.168.x, 169.254.x, 100.64–127.x) are accepted."
-  zh-TW: 區域網路上是明文傳輸（沒有 HTTPS）：同一網路中的人可能截取權杖與指令的內容。只在家裡、辦公室這類受信任的網路中使用；要加密時改用 SSH 連接埠轉送或 Tailscale 等。只接受私有網段（10.x、172.16–31.x、192.168.x、169.254.x、100.64–127.x）的連線。
-  ja: LAN 上の通信は暗号化されません（HTTPS なし）。同じネットワーク上の人がトークンやコマンドの内容を傍受できる可能性があります。自宅やオフィスなど信頼できるネットワークでのみ使用し、暗号化が必要な場合は SSH ポート転送や Tailscale などを使ってください。プライベートアドレス（10.x、172.16–31.x、192.168.x、169.254.x、100.64–127.x）からの接続のみ受け付けます。
-  ko: LAN에서는 암호화되지 않은 상태로 전송됩니다(HTTPS 없음). 같은 네트워크의 다른 사람이 토큰과 명령 내용을 가로챌 수 있습니다. 집이나 사무실처럼 신뢰할 수 있는 네트워크에서만 사용하고, 암호화가 필요하면 SSH 포트 포워딩이나 Tailscale 등을 사용하세요. 사설 주소(10.x, 172.16–31.x, 192.168.x, 169.254.x, 100.64–127.x)의 연결만 허용합니다.
-cli_ui.http.lan_firewall_windows:
-  zh-CN: 第一次在局域网上监听时，Windows 防火墙会询问是否允许 Termlet 访问网络：允许“专用网络”。点了取消或没有弹出时，局域网中的电脑连不上，可以在 Windows 安全中心的“防火墙和网络保护”中允许 Termlet。
-  en: "The first time Termlet listens on the LAN, Windows Firewall asks whether to allow it on networks: allow it on private networks. If you canceled or nothing appeared, computers on the LAN can't connect; allow Termlet under Firewall & network protection in Windows Security."
-  zh-TW: 第一次在區域網路上監聽時，Windows 防火牆會詢問是否允許 Termlet 存取網路：允許「私人網路」。按了取消或沒有跳出時，區域網路中的電腦連不上，可以在 Windows 安全性的「防火牆與網路保護」中允許 Termlet。
-  ja: 初めて LAN で待ち受けるとき、Windows ファイアウォールが Termlet のネットワークへのアクセスを許可するか確認します。「プライベート ネットワーク」で許可してください。キャンセルした場合や表示されなかった場合は LAN 上のコンピューターから接続できないため、Windows セキュリティの「ファイアウォールとネットワーク保護」で Termlet を許可してください。
-  ko: 처음 LAN에서 수신 대기할 때 Windows 방화벽이 Termlet의 네트워크 액세스를 허용할지 묻습니다. '개인 네트워크'에서 허용하세요. 취소했거나 아무것도 표시되지 않았다면 LAN의 컴퓨터가 연결할 수 없으므로 Windows 보안의 '방화벽 및 네트워크 보호'에서 Termlet을 허용하세요.
-cli_ui.http.lan_firewall_other:
+cli_ui.http.lan_plaintext_note:
+  zh-CN: 局域网上明文传输，只在信任的网络中使用。
+  en: "Traffic on the LAN is unencrypted: use it only on networks you trust."
+  zh-TW: 區域網路上是明文傳輸，只在受信任的網路中使用。
+  ja: LAN 上の通信は暗号化されません。信頼できるネットワークでのみ使用してください。
+  ko: LAN에서는 암호화되지 않은 상태로 전송됩니다. 신뢰할 수 있는 네트워크에서만 사용하세요.
+cli_ui.http.lan_firewall_windows_note:
+  zh-CN: Windows 防火墙询问时，允许“专用网络”。
+  en: When Windows Firewall asks, allow “Private networks”.
+  zh-TW: Windows 防火牆詢問時，允許「私人網路」。
+  ja: Windows ファイアウォールの確認が表示されたら、「プライベート ネットワーク」を許可してください。
+  ko: Windows 방화벽에서 물으면 '개인 네트워크'를 허용하세요.
+cli_ui.http.lan_firewall_other_note:
   zh-CN: 开着防火墙时，要放行 TCP 端口 %{port}，局域网中的电脑才连得上。
   en: If a firewall is on, allow TCP port %{port} so computers on the LAN can connect.
   zh-TW: 開著防火牆時，要允許 TCP 連接埠 %{port}，區域網路中的電腦才連得上。
   ja: ファイアウォールが有効な場合は、LAN 上のコンピューターから接続できるように TCP ポート %{port} を許可してください。
   ko: 방화벽이 켜져 있으면 LAN의 컴퓨터가 연결할 수 있도록 TCP 포트 %{port}을(를) 허용하세요.
-cli_ui.http.lan_approval:
-  zh-CN: 危险命令的批准框弹在这台电脑上：没人点时 %{seconds} 秒后按拒绝处理。
-  en: Approval dialogs for dangerous commands appear on this computer; if nobody responds, the command is denied after %{seconds} seconds.
-  zh-TW: 危險指令的核准框會跳出在這台電腦上：沒人回應時 %{seconds} 秒後視為拒絕。
-  ja: 危険なコマンドの承認ダイアログはこのコンピューターに表示されます。誰も応答しないと %{seconds} 秒後に拒否されます。
-  ko: 위험한 명령의 승인 창은 이 컴퓨터에 표시됩니다. 아무도 응답하지 않으면 %{seconds}초 후 거부됩니다.
-cli_ui.http.lan_tools:
-  zh-CN: 局域网中的 AI 用一次性链接与 curl 传文件，读写不到这台电脑上的文件。
-  en: AI tools on the LAN transfer files with one-time links and curl; they can't read or write files on this computer.
-  zh-TW: 區域網路中的 AI 用一次性連結與 curl 傳輸檔案，讀寫不到這台電腦上的檔案。
-  ja: LAN 上の AI は 1 回限りのリンクと curl でファイルを転送します。このコンピューター上のファイルは読み書きできません。
-  ko: LAN의 AI는 일회용 링크와 curl로 파일을 전송합니다. 이 컴퓨터의 파일은 읽거나 쓸 수 없습니다.
 cli_ui.rules.hint:
-  zh-CN: 通过 termlet 命令与 MCP 服务执行的命令（包括 Claude Code 等 AI 工具发出的）命中以下规则时，先请你批准或直接拦截，并记入审计日志；粘贴、同步输入与撰写栏发送前也按这些规则检查。规则用于防止误操作，命令可以通过编码、脚本等方式绕过，不是安全边界；请为 AI 工具与脚本使用服务器上的低权限账号（编辑主机 → AI 与自动化 → AI 工具与脚本使用单独的凭据）。
-  en: Commands run through the termlet command or the MCP server (including those from AI tools such as Claude Code) that match these rules need your approval or are blocked, and are recorded in the audit log. Pasting, synchronized input and the compose bar check these rules too. The rules prevent mistakes but can be bypassed with encoding or scripts, so they aren't a security boundary; use a low-privilege server account for AI tools and scripts (Edit host → AI & automation → Use a separate credential for AI tools and scripts).
-  zh-TW: 透過 termlet 指令與 MCP 服務執行的指令（包括 Claude Code 等 AI 工具發出的）符合以下規則時，會先請你核准或直接阻擋，並記入稽核記錄；貼上、同步輸入與撰寫列傳送前也依這些規則檢查。規則用於防止誤操作，指令可以透過編碼、指令碼等方式繞過，不是安全邊界；請為 AI 工具與指令碼使用伺服器上的低權限帳號（編輯主機 → AI 與自動化 → AI 工具與指令碼使用單獨的認證資訊）。
-  ja: termlet コマンドや MCP サーバーで実行するコマンド（Claude Code などの AI ツールからのものを含む）が以下のルールに該当すると、事前に承認を求めるか直接ブロックし、監査ログに記録します。貼り付け、同時入力、コンポーズバーからの送信前にもこれらのルールで確認します。ルールは誤操作を防ぐためのもので、エンコードやスクリプトなどで回避できるため、セキュリティ境界ではありません。AI ツールとスクリプトにはサーバー上の権限の低いアカウントを使用してください（ホストを編集 → AI と自動化 → AI ツールとスクリプトには別の認証情報を使用）。
-  ko: termlet 명령이나 MCP 서버로 실행하는 명령(Claude Code 등 AI 도구가 보낸 것 포함)이 아래 규칙에 해당하면 먼저 승인을 요청하거나 바로 차단하고 감사 로그에 기록합니다. 붙여넣기, 동시 입력, 작성 표시줄에서 보내기 전에도 이 규칙으로 확인합니다. 규칙은 실수를 막기 위한 것이며 인코딩이나 스크립트 등으로 우회할 수 있으므로 보안 경계가 아닙니다. AI 도구와 스크립트에는 서버의 낮은 권한 계정을 사용하세요(호스트 편집 → AI 및 자동화 → AI 도구와 스크립트에 별도 자격 증명 사용).
+  zh-CN: AI 与脚本的命令、粘贴与撰写栏的内容都按规则检查；规则可被绕过，不是安全边界。
+  en: Commands from AI tools and scripts, and what you paste or send from the compose bar, are checked against these rules. Rules can be bypassed and aren't a security boundary.
+  zh-TW: AI 與指令碼的指令、貼上與撰寫列的內容都依規則檢查；規則可被繞過，不是安全邊界。
+  ja: AI ツールやスクリプトのコマンド、貼り付けやコンポーズバーの内容をこのルールで確認します。ルールは回避できるため、セキュリティ境界ではありません。
+  ko: AI 도구와 스크립트의 명령, 붙여넣기와 작성 표시줄의 내용을 이 규칙으로 확인합니다. 규칙은 우회할 수 있으므로 보안 경계가 아닙니다.
 cli_ui.rules.approval:
   zh-CN: 命中规则时
   en: When a rule matches
@@ -948,17 +984,23 @@ cli_ui.rules.approval:
   ja: ルールに該当したとき
   ko: 규칙에 해당하면
 cli_ui.rules.approval_ask:
-  zh-CN: 弹窗请我批准，批准后执行（%{seconds} 秒内未处理视为拒绝；没有打开的 Termlet 窗口时直接拦截）
-  en: Ask me first and run it after approval (refused after %{seconds} seconds; blocked when no Termlet window is open)
-  zh-TW: 彈出視窗請我核准，核准後執行（%{seconds} 秒內未處理視為拒絕；沒有開啟的 Termlet 視窗時直接阻擋）
-  ja: ダイアログで承認を求め、承認後に実行（%{seconds} 秒以内に応答がなければ拒否、Termlet のウィンドウが開いていなければブロック）
-  ko: 대화 상자로 승인을 요청하고 승인 후 실행(%{seconds}초 안에 응답이 없으면 거부, 열린 Termlet 창이 없으면 바로 차단)
+  zh-CN: 询问我
+  en: Ask me
+  zh-TW: 詢問我
+  ja: 承認を求める
+  ko: 승인 요청
 cli_ui.rules.approval_block:
   zh-CN: 直接拦截
   en: Block it
   zh-TW: 直接阻擋
   ja: ブロックする
   ko: 바로 차단
+cli_ui.rules.approval_hint:
+  zh-CN: 询问时 %{seconds} 秒没人处理按拒绝；没有打开的 Termlet 窗口时直接拦截。
+  en: When asking, it's refused after %{seconds} seconds without an answer, and blocked when no Termlet window is open.
+  zh-TW: 詢問時 %{seconds} 秒沒人處理視為拒絕；沒有開啟的 Termlet 視窗時直接阻擋。
+  ja: 承認を求めたとき、%{seconds} 秒以内に応答がなければ拒否し、Termlet のウィンドウが開いていなければブロックします。
+  ko: 승인을 요청한 후 %{seconds}초 안에 응답이 없으면 거부하고, 열린 Termlet 창이 없으면 바로 차단합니다.
 cli_ui.rules.builtin:
   zh-CN: 内置规则
   en: Built-in rules
@@ -971,12 +1013,6 @@ cli_ui.rules.builtin_enabled:
   zh-TW: 啟用 %{enabled} / %{total} 條
   ja: "%{total} 件中 %{enabled} 件が有効"
   ko: "%{total}개 중 %{enabled}개 사용"
-cli_ui.rules.builtin_hint:
-  zh-CN: 取消勾选的规则不再检查。
-  en: Unchecked rules are turned off.
-  zh-TW: 取消勾選的規則不再檢查。
-  ja: チェックを外したルールは確認しません。
-  ko: 선택을 해제한 규칙은 확인하지 않습니다.
 cli_ui.rules.custom:
   zh-CN: 自定义规则
   en: Custom rules
@@ -984,11 +1020,11 @@ cli_ui.rules.custom:
   ja: カスタムルール
   ko: 사용자 지정 규칙
 cli_ui.rules.custom_hint:
-  zh-CN: 每条一个正则表达式，在命令的任意位置匹配，区分大小写（需要时在开头加 (?i)）；多行命令逐行检查。空的规则保存时去掉。
-  en: One regular expression per rule, matched anywhere in the command and case-sensitive (start it with (?i) when needed). Multi-line commands are checked line by line. Empty rules are removed when you save.
-  zh-TW: 每條一個正規表示式，在指令的任意位置比對，區分大小寫（需要時在開頭加 (?i)）；多行指令逐行檢查。空的規則在儲存時去掉。
-  ja: 1 つのルールに 1 つの正規表現を指定し、コマンドのどの位置でも照合します。大文字と小文字を区別します（必要なら先頭に (?i) を付けます）。複数行のコマンドは 1 行ずつ確認します。空のルールは保存時に削除されます。
-  ko: 규칙마다 정규식 하나를 지정하며, 명령의 어느 위치에서든 일치하는지 확인하고 대/소문자를 구분합니다(필요하면 앞에 (?i)를 붙이세요). 여러 줄 명령은 줄마다 확인합니다. 빈 규칙은 저장할 때 제거됩니다.
+  zh-CN: 每条一个正则，区分大小写，多行命令逐行检查。
+  en: One regular expression per rule, case-sensitive; multi-line commands are checked line by line.
+  zh-TW: 每條一個正規表示式，區分大小寫，多行指令逐行檢查。
+  ja: 1 つのルールに 1 つの正規表現を指定します。大文字と小文字を区別し、複数行のコマンドは 1 行ずつ確認します。
+  ko: 규칙마다 정규식 하나를 지정하며 대/소문자를 구분합니다. 여러 줄 명령은 줄마다 확인합니다.
 cli_ui.rules.custom_placeholder:
   zh-CN: '例如 (?i)\bdocker\s+system\s+prune\b'
   en: 'For example (?i)\bdocker\s+system\s+prune\b'

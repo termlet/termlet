@@ -10,8 +10,11 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 - Settings pages show what matters first: page and section titles are a size larger than the items under them, and sections are spaced further apart. A section that expands is the same size as a section title and the whole row is clickable; a part of a section that expands (such as the built-in rules) is the size of an item and shows what's inside while collapsed (such as "15 of 15 on"). States are shown as a dot and a short phrase in a fixed place (such as whether MCP's HTTP access is listening, or "Takes effect after you save"). "Enable app lock…" is no longer a black primary button, which is now kept for Save; "Turned off by the environment variable DO_NOT_TRACK" and "Sending is paused by the publisher" are states and no longer shown in the warning color.
 
+- Settings → AI & automation is rearranged around what you do there. At the top are "Allow access from AI tools and scripts" (showing how many hosts are allowed while it's on, and telling you to allow one when editing a host if there are none), its sub-option "Also works when Termlet isn't open" (unavailable while access isn't allowed) and the audit log. "Connect AI tools" (formerly "Ways to connect") is collapsed by default, shows where the Skill is installed and whether HTTP is listening at the end of its row, and expands the first time you allow access. Inside, Agent Skill, MCP server and the termlet command are shown one at a time, each with a line on who it's for. For MCP you pick the AI tool first and then the transport, and the HTTP settings come before the snippets. Descriptions are cut to one line, with the details moved to the user guide, which "User guide ↗" next to the page title opens at the right chapter; the choices for a rule match are now "Ask me / Block it".
+
 ### Fixed
 
+- The page list on the left of Settings and the host dialog no longer gets a dark frame around it after you click it; the frame only shows when you move through it with the keyboard.
 - In Settings → Terminal, the "Make command history more accurate (optional)" toggle is aligned to the left like the other items instead of centered.
 - In Settings → AI & automation, the rows of MCP's HTTP access line up with "AI tool" and the rows below, without the extra indent and the line on the left.
 

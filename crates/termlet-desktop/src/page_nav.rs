@@ -1,13 +1,12 @@
 //! 对话框左侧的分页导航（设置、主机对话框）的键盘操作：gpui-kit 的侧边菜单项不能获得焦点，只用键盘切换不了分页。
 //! 这里把整列包起来：可以用 Tab 到达（排在右侧内容之前），↑ ↓ 切到上一页 / 下一页，Home / End 到第一页 / 最后一页；
-//! 有焦点时整列画焦点框。整列的宽度随最长的分页名放宽（[`column`]）。
+//! 用键盘把焦点移进来时整列画焦点框（鼠标点了分页不画）。整列的宽度随最长的分页名放宽（[`column`]）。
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::{
     App, Div, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    ScrollHandle, SharedString, Stateful, Styled as _, Window, div, prelude::FluentBuilder as _,
-    rems,
+    ScrollHandle, SharedString, Stateful, Styled as _, Window, div, rems,
 };
 
 use crate::scrolling::TrackedScroll as _;
@@ -39,7 +38,7 @@ pub fn step(event: &KeyDownEvent, current: usize, len: usize) -> Option<usize> {
     }
 }
 
-/// 包住导航的一列：跟踪焦点，有焦点时画焦点框（没有焦点时边框透明，切换时不挪动内容）。按键由调用方用
+/// 包住导航的一列：跟踪焦点，用键盘操作时画焦点框（鼠标点了分页、没有焦点时边框透明，切换时不挪动内容）。按键由调用方用
 /// `on_key_down` 加上，在其中调用 [`step`]；分页经返回的 [`Pages`] 放进来（`frame.child(pages.list(…))`）。
 pub fn frame(
     id: &'static str,
@@ -47,7 +46,6 @@ pub fn frame(
     window: &mut Window,
     cx: &mut App,
 ) -> (Stateful<Div>, Pages) {
-    let focused = focus.is_focused(window);
     let scroll = window
         .use_keyed_state(SharedString::from(format!("{id}-scroll")), cx, |_, _| {
             ScrollHandle::new()
@@ -69,7 +67,8 @@ pub fn frame(
         .rounded(theme.radius)
         .border_1()
         .border_color(gpui_kit::transparent_black())
-        .when(focused, |this| this.border_color(theme.ring));
+        // 只在键盘操作时（Tab 到这里、按方向键切换）画：点了导航就整列一圈深色框会分散注意
+        .focus_visible(|this| this.border_color(theme.ring));
     let pages = Pages {
         id,
         scroll,

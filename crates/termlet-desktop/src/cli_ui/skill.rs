@@ -8,7 +8,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    AppContext as _, ClipboardItem, Context, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
     TestSupportExt as _, Window, div, prelude::FluentBuilder as _, rems,
 };
@@ -17,6 +17,7 @@ use termlet_core::proto::skill::{self, Agent, Status, Target};
 use super::CliEnv;
 use crate::notify::{self, Notice};
 use crate::prose::prose;
+use crate::settings::section::{self, Tone};
 use crate::t;
 
 /// 对一个位置的操作。
@@ -118,6 +119,17 @@ impl SkillSection {
         self.busy.is_some()
     }
 
+    /// 装着 Skill 的位置有几处（含要更新的、以前的位置）；还在检查、找不到用户主目录时为 `None`。
+    pub(super) fn installed(&self) -> Option<usize> {
+        let targets = self.targets.as_ref()?.as_ref()?;
+        Some(
+            targets
+                .iter()
+                .filter(|target| target.status != Status::Missing)
+                .count(),
+        )
+    }
+
     pub(super) fn new(env: CliEnv, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             env,
@@ -182,12 +194,12 @@ impl SkillSection {
         cx.notify();
     }
 
-    fn status_text(status: Status, cx: &Context<Self>) -> (SharedString, Hsla) {
-        let theme = cx.theme();
+    /// 状态列的文字：都是正常的状态，不着色（要更新的在行尾有“更新”按钮）。
+    fn status_text(status: Status) -> SharedString {
         match status {
-            Status::Installed => (t!("cli_ui.skill.status_installed"), theme.success),
-            Status::Outdated => (t!("cli_ui.skill.status_outdated"), theme.warning),
-            Status::Missing => (t!("cli_ui.skill.status_missing"), theme.muted_foreground),
+            Status::Installed => t!("cli_ui.skill.status_installed"),
+            Status::Outdated => t!("cli_ui.skill.status_outdated"),
+            Status::Missing => t!("cli_ui.skill.status_missing"),
         }
     }
 
@@ -202,7 +214,7 @@ impl SkillSection {
         let mono = theme.mono_font_family.clone();
         let agent = target.agent;
         let busy = self.busy.is_some();
-        let (status, status_color) = Self::status_text(target.status, cx);
+        let status = Self::status_text(target.status);
         let path: SharedString = target.path.display().to_string().into();
         let tooltip = path.clone();
         let note = target_note(target);
@@ -283,9 +295,7 @@ impl SkillSection {
                     .id(id("cli-skill-status", agent))
                     .test_support()
                     .flex_none()
-                    .text_xs()
-                    .text_color(status_color)
-                    .child(status),
+                    .child(section::status(Tone::Neutral, status, cx)),
             )
             .children(install)
             .children(migrate)

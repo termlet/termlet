@@ -1583,7 +1583,7 @@
 | 配色与高亮 | 两个页签：终端配色、关键词高亮 |
 | 连接 | 保活间隔、自动重连、连接后识别远程系统、被堡垒机等外部程序调起；默认收起的“ssh-agent、X11 与本机代理”：ssh-agent 地址、本机的 X 显示、借给服务器的本机代理与端口、确认过的代理命令 |
 | 安全 | 应用锁；主密码（用主密码时：修改主密码，忘记这台电脑记住的主密码）；主机指纹（信任的主机 CA、记下的指纹） |
-| AI 与自动化 | 允许 AI 工具与脚本访问、审计日志、危险命令规则（内置规则默认收成一行）；默认收起的“接入方式”：termlet 命令与 PATH、Agent Skill、MCP 服务的配置与 HTTP 接入 |
+| AI 与自动化 | 允许 AI 工具与脚本访问（开着时写明允许了几台主机）与它的子项“Termlet 没有打开时也能使用”、审计日志、危险命令规则（内置规则默认收成一行）；默认收起的“接入 AI 工具”（第一次勾选允许访问时自动展开，收起时行尾写明 Skill 装了几处、HTTP 是否在监听）：Agent Skill、MCP 服务（含 HTTP 接入）、termlet 命令与 PATH 三选一，一次显示一种；页标题旁的“用户指南 ↗”链到本指南的[命令行工具与 AI](#命令行工具与-ai) |
 | 备份 | 完整备份与恢复、本机快照 |
 | 同步 | — |
 | 快捷键 | 可以修改的快捷键与键位方案；不能修改的（SFTP、编辑器、主机工具、竖排 Tab、鼠标）默认收起 |
@@ -1772,12 +1772,13 @@ termlet version
 - 主机还需在编辑时（"AI 与自动化"页）勾选"允许 AI 工具与脚本使用这台主机"。
 - 可再勾选"AI 工具与脚本使用单独的凭据"，为 CLI 指定单独的用户名与密码 / 密钥。推荐服务器上的低权限账号，真正的权限边界在服务器端。
 - Termlet 没有运行时，`termlet` 默认在后台启动它（不打开窗口，10 分钟没有请求后退出）。
-- 在设置的"AI 与自动化"中取消"Termlet 没有打开时也能使用（自动在后台启动）"后，只在 Termlet 打开时可用；没有打开时返回 `app_not_running`（退出码 7）并提示先打开 Termlet。
+- 在设置的"AI 与自动化"中取消"Termlet 没有打开时也能使用"后，只在 Termlet 打开时可用；没有打开时返回 `app_not_running`（退出码 7）并提示先打开 Termlet。
+- 设置页上，开着访问时总开关下写明已经允许了几台主机使用；一台都没有时提示去编辑主机勾选。
 - 关闭全部窗口后 Termlet 退出（还有命令在执行时等它们做完）。
 
 ### Agent Skill
 
-- 在设置的"AI 与自动化"中一键安装到：
+- 在设置的"AI 与自动化"的"接入 AI 工具"中切到"Agent Skill"，一键安装到：
   - 通用目录（`~/.agents/skills`，Codex、Gemini CLI、Cursor、GitHub Copilot、Pi 等读取）；
   - Claude Code（`~/.claude/skills`）；
   - 或 WorkBuddy。
@@ -1792,9 +1793,19 @@ termlet version
   - **HTTP**：Termlet 在本机监听，AI 工具按地址与令牌连接，只在 Termlet 运行时可用，见 [MCP 的 HTTP 接入](#mcp-的-http-接入)。
 - 怎么选：一般用标准输入输出，不用管端口与令牌。AI 工具只支持 HTTP 的 MCP 服务、AI 工具运行在服务器上要经 SSH 端口转发连回这台电脑，或者在局域网中的另一台电脑上时，用 HTTP。Claude Desktop 只能用标准输入输出。
 - 两种接入的工具、检查、批准与审计完全相同，同一个 AI 工具中配一种即可（两种的服务名都是 `termlet`）。
-- 各 AI 工具的配置都从设置页复制：在设置的“AI 与自动化”的“MCP 服务”中选接入类型与 AI 工具（Claude Code、Codex、Cursor、VS Code（GitHub Copilot）、Gemini CLI、Claude Desktop，或其他工具通用的 JSON），给出配置片段与写到哪里，可一键复制。
+- 各 AI 工具的配置都从设置页复制：在设置的“AI 与自动化”的“接入 AI 工具”中切到“MCP 服务”，选 AI 工具（Claude Code、Codex、Cursor、VS Code（GitHub Copilot）、Gemini CLI、Claude Desktop，或其他工具通用的 JSON）与接入类型，给出配置片段与写到哪里，可一键复制。
   - 标准输入输出的片段中，命令写这台电脑上 termlet 的完整路径；HTTP 的片段中写好地址与令牌（预览中令牌打码，复制出来的是原文）。
   - Claude Code、Codex、Gemini CLI 既给 `mcp add` 命令，也给配置文件的写法（Codex 的 HTTP 只给配置文件的写法）。
+- 配置写到哪里（设置页上每份片段只写一句，细节在这里）：
+  - 配置文件中已经有 `mcpServers` 时，只把其中的 `termlet` 一项加进去，不要覆盖整个文件。
+  - Claude Code：`--scope user` 让所有项目都能用；标准输入输出的配置也可以写进项目根目录的 `.mcp.json`，只对那个项目有效。
+  - Claude Desktop：在 Settings → Developer 中点 Edit Config 打开 `claude_desktop_config.json`，加进去后重启 Claude Desktop。
+  - Cursor：`~/.cursor/mcp.json` 对所有项目有效；标准输入输出的配置也可以写进项目中的 `.cursor/mcp.json`，只对那个项目有效。
+  - VS Code（GitHub Copilot）：`~/.copilot/mcp-config.json`（设置了 `COPILOT_HOME` 时是其中的 `mcp-config.json`）。还在用旧的 `.vscode/mcp.json`，或命令面板中“MCP: Open User Configuration”打开的旧配置时，把最外层的 `mcpServers` 改为 `servers`。
+  - Codex：`~/.codex/config.toml`（设置了 `CODEX_HOME` 时是其中的 `config.toml`），超时与逐次确认见下面 Codex 的一条。
+  - Gemini CLI：`-s user` 让所有项目都能用，不加时只加到当前项目；也可以写进 `~/.gemini/settings.json`。
+  - 其他工具：多数认通用 JSON 的写法；要逐项填写的，命令填 `command` 的值，参数填 `mcp`。HTTP 的字段名各家不同（地址可能叫 `serverUrl`、`httpUrl`，类型可能写 `streamableHttp`），照它们的文档填，保留地址与 `Authorization` 的值。
+  - 带令牌的 HTTP 配置只放用户级的配置，见 [MCP 的 HTTP 接入](#mcp-的-http-接入)。
 - 与 Agent Skill 装一种即可（MCP 不需要终端，Claude Desktop 这类不能运行命令的工具也能用）。
 - 工具与命令一一对应：
 
@@ -1822,7 +1833,8 @@ termlet version
 
 ### MCP 的 HTTP 接入
 
-- 开启：在设置的“AI 与自动化”的“MCP 服务”中，接入类型选“HTTP”，勾选“监听 HTTP”后保存。
+- 开启：在设置的“AI 与自动化”的“接入 AI 工具”中切到“MCP 服务”，接入类型选“HTTP”，勾选“监听 HTTP”后保存。
+  - 在监听时（或没能监听时），“接入 AI 工具”收起着也会在行尾写明。
   - 默认关闭。最上面的“允许 AI 工具与脚本访问”也要开着，两个都开着才监听，否则不开端口。
   - “监听范围”默认“仅本机”；改为“本机与局域网”见 [MCP 的局域网访问](#mcp-的局域网访问)。
   - “状态”一栏是实际的情况：运行中、未启用，或者没能监听的原因。

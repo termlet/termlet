@@ -8,7 +8,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, IntoElement, ParentElement as _, RenderOnce,
     SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
@@ -92,6 +92,26 @@ pub(crate) fn status(tone: Tone, text: impl Into<SharedString>, cx: &App) -> Div
                 .h_4()
                 .items_center()
                 .child(div().size_1p5().rounded_full().bg(color)),
+        )
+        .child(div().min_w_0().child(prose(text)))
+}
+
+/// 要用户留意的风险（如局域网上明文传输）：警告色加图标，紧跟带来风险的控件，每屏最多一处。
+pub(crate) fn warning(text: SharedString, cx: &App) -> Div {
+    let color = cx.theme().warning;
+    h_flex()
+        .min_w_0()
+        .gap_1p5()
+        .items_start()
+        .text_xs()
+        .text_color(color)
+        // 与 text_xs 的行高同高，图标在第一行的中间
+        .child(
+            h_flex()
+                .flex_none()
+                .h_4()
+                .items_center()
+                .child(Icon::new(IconName::TriangleAlert).xsmall()),
         )
         .child(div().min_w_0().child(prose(text)))
 }

@@ -1583,7 +1583,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 | Colors & Highlighting | two tabs: color schemes and keyword highlighting |
 | Connection | keepalive interval, automatic reconnection, identifying the remote system after connecting, opening by bastion hosts and other programs; collapsed by default, "ssh-agent, X11 and local proxy": ssh-agent address, local X display, the local proxy lent to servers and its port, confirmed proxy commands |
 | Security | app lock; master password (when you use one: change it, forget the one remembered on this computer); host keys (trusted host CAs and recorded fingerprints) |
-| AI & automation | allowing access from AI tools and scripts, audit log, dangerous command rules (the built-in rules collapsed into one line); collapsed by default, "Ways to connect": the termlet command and PATH, Agent Skill, MCP server configuration and HTTP |
+| AI & automation | allowing access from AI tools and scripts (showing how many hosts are allowed while it's on) with its sub-option "Also works when Termlet isn't open", audit log, dangerous command rules (the built-in rules collapsed into one line); collapsed by default, "Connect AI tools" (expanded the first time you allow access; while collapsed, the end of its row shows where the Skill is installed and whether HTTP is listening): Agent Skill, MCP server (including HTTP), or the termlet command and PATH, one at a time; "User guide ↗" next to the page title links to [Command-line tool and AI](#command-line-tool-and-ai) in this guide |
 | Backup | full backups and restore, local snapshots |
 | Sync | — |
 | Shortcuts | shortcuts you can change and key presets; the fixed ones (SFTP, editor, host tools, vertical tabs, mouse) are collapsed by default |
@@ -1772,12 +1772,13 @@ termlet version
 - Each host also needs "Allow AI tools and scripts to use this host" when editing it (on the AI & automation page).
 - You can additionally tick "Use a separate credential for AI tools and scripts" to give the CLI its own user and password / key. A low-privilege account on the server is recommended; the real permission boundary is on the server.
 - If Termlet is not running, `termlet` starts it in the background by default (no window; it quits after 10 minutes without requests).
-- Untick "Also works when Termlet isn't open (start it in the background)" under Settings → AI & automation to use the CLI only while Termlet is open. It then returns `app_not_running` (exit code 7) and asks you to open Termlet first.
+- Untick "Also works when Termlet isn't open" under Settings → AI & automation to use the CLI only while Termlet is open. It then returns `app_not_running` (exit code 7) and asks you to open Termlet first.
+- On the settings page, while access is on, the switch shows how many hosts are allowed; if there are none, it tells you to turn it on when editing a host.
 - Termlet quits once all its windows are closed (after any commands still running finish).
 
 ### Agent Skill
 
-- Under Settings → AI & automation, install it with one click to:
+- Under Settings → AI & automation → Connect AI tools, switch to "Agent Skill" and install it with one click to:
   - the shared folder (`~/.agents/skills`, read by Codex, Gemini CLI, Cursor, GitHub Copilot, Pi and others);
   - Claude Code (`~/.claude/skills`);
   - or WorkBuddy.
@@ -1792,9 +1793,19 @@ termlet version
   - **HTTP**: Termlet listens on this computer and the AI tool connects with an address and a token. It only works while Termlet is running; see [MCP over HTTP](#mcp-over-http).
 - Which to choose: standard input and output usually, with no port or token to look after. Use HTTP when the AI tool only supports HTTP MCP servers, when it runs on a server and connects back to this computer through SSH port forwarding, or when it's on another computer on your LAN. Claude Desktop can only use standard input and output.
 - Both transports have the same tools, checks, approval and audit. You only need one of them in an AI tool (both are named `termlet`).
-- Copy every AI tool's configuration from the settings page: under Settings → AI & automation → MCP server, pick the transport and the AI tool (Claude Code, Codex, Cursor, VS Code (GitHub Copilot), Gemini CLI, Claude Desktop, or generic JSON for other tools) to get the configuration and where it goes, and copy it with one click.
+- Copy every AI tool's configuration from the settings page: under Settings → AI & automation → Connect AI tools, switch to "MCP server" and pick the AI tool (Claude Code, Codex, Cursor, VS Code (GitHub Copilot), Gemini CLI, Claude Desktop, or generic JSON for other tools) and the transport to get the configuration and where it goes, and copy it with one click.
   - For standard input and output, the command is the full path of termlet on this computer; for HTTP, the address and token are filled in (the preview masks the token; what you copy contains it).
   - For Claude Code, Codex and Gemini CLI there's both an `mcp add` command and the configuration file (for Codex over HTTP, only the configuration file).
+- Where the configuration goes (the settings page gives one line per snippet; the details are here):
+  - If the configuration file already has an `mcpServers` section, add just the `termlet` entry to it instead of overwriting the file.
+  - Claude Code: `--scope user` makes it available to every project; a standard input and output configuration can also go into `.mcp.json` at the root of a project, for that project only.
+  - Claude Desktop: under Settings → Developer, click Edit Config to open `claude_desktop_config.json`, add it there and restart Claude Desktop.
+  - Cursor: `~/.cursor/mcp.json` applies to every project; a standard input and output configuration can also go into `.cursor/mcp.json` in a project, for that project only.
+  - VS Code (GitHub Copilot): `~/.copilot/mcp-config.json` (or `mcp-config.json` in `COPILOT_HOME` if it's set). If you still use the old `.vscode/mcp.json`, or the old configuration opened by "MCP: Open User Configuration" in the command palette, rename the top-level `mcpServers` to `servers`.
+  - Codex: `~/.codex/config.toml` (or `config.toml` in `CODEX_HOME` if it's set); for the timeout and per-call confirmation, see the Codex item below.
+  - Gemini CLI: `-s user` makes it available to every project, and without it the server is added to the current project only; it can also go into `~/.gemini/settings.json`.
+  - Other tools: most accept the generic JSON. If a tool asks for each field, the command is the value of `command` and the argument is `mcp`. Field names for HTTP differ between tools (the address may be called `serverUrl` or `httpUrl`, and the type may be `streamableHttp`): follow their documentation and keep the address and the `Authorization` value.
+  - Configurations with a token (HTTP) go into user-level configuration only; see [MCP over HTTP](#mcp-over-http).
 - You only need one of MCP and the Agent Skill (MCP needs no terminal, so tools like Claude Desktop that can't run commands can use it too).
 - The tools match the commands:
 
@@ -1822,7 +1833,8 @@ termlet version
 
 ### MCP over HTTP
 
-- Turning it on: under Settings → AI & automation → MCP server, set the transport to "HTTP", tick "Listen for HTTP" and save.
+- Turning it on: under Settings → AI & automation → Connect AI tools, switch to "MCP server", set the transport to "HTTP", tick "Listen for HTTP" and save.
+  - While it's listening (or if it couldn't), "Connect AI tools" says so at the end of its row even when collapsed.
   - It's off by default. "Allow access from AI tools and scripts" at the top must be on as well; Termlet only listens when both are on, and opens no port otherwise.
   - "Listen on" defaults to "This computer only"; for "This computer and LAN", see [MCP over the LAN](#mcp-over-the-lan).
   - "Status" shows what's actually happening: running, off, or why it couldn't listen.

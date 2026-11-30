@@ -11,17 +11,19 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Task, TestSupportExt as _, Window, div,
-    prelude::FluentBuilder as _,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Div, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, TestSupportExt as _,
+    Window, div, prelude::FluentBuilder as _, rems,
 };
 use termlet_core::userpath;
 
 use super::CliEnv;
+use super::http::{LABEL_WIDTH, row};
 use crate::app_state::AppState;
 use crate::install_kind::{LinuxInstall, SYSTEM_CLI, linux_install};
 use crate::notify::{self, Notice};
 use crate::prose::prose;
+use crate::settings::section::{self, Tone};
 use crate::t;
 
 /// 示例命令。
@@ -222,118 +224,102 @@ impl ToolSection {
             )
     }
 
-    fn render_state(&self, path: &str, cx: &mut Context<Self>) -> impl IntoElement {
+    /// 一段代码（示例、手动链接的命令）。
+    fn code(text: String, cx: &App) -> Div {
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let mono = theme.mono_font_family.clone();
-        let code_bg = theme.muted;
-        let radius = theme.radius;
-        let danger = theme.danger;
+        div()
+            .px_2()
+            .py_1()
+            .rounded(theme.radius)
+            .bg(theme.muted)
+            .text_xs()
+            .font_family(theme.mono_font_family.clone())
+            .children(text.lines().map(|line| div().child(line.to_string())))
+    }
+
+    /// PATH 的状态：能由 Termlet 修改时是一行（状态与行尾的按钮），其余是一句说明（有时带一条手动链接的命令）。
+    fn render_state(&self, path: &str, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let note = |id: &'static str, text: SharedString, cx: &App| {
+            div()
+                .id(id)
+                .test_support()
+                .child(section::hint(text, cx))
+                .into_any_element()
+        };
         match &self.state {
             PathState::Missing => div().into_any_element(),
-            PathState::Checking => div()
-                .text_xs()
-                .text_color(muted)
-                .child(prose(t!("cli_ui.tool.checking")))
-                .into_any_element(),
+            PathState::Checking => note("cli-tool-checking", t!("cli_ui.tool.checking"), cx),
             PathState::Failed(error) => div()
                 .text_xs()
-                .text_color(danger)
+                .text_color(cx.theme().danger)
                 .child(prose(t!("cli_ui.tool.check_failed", error = error.clone())))
                 .into_any_element(),
-            PathState::DevBuild => div()
-                .id("cli-tool-dev-found")
-                .test_support()
-                .text_xs()
-                .text_color(muted)
-                .child(prose(t!("cli_ui.tool.dev_build_found")))
-                .into_any_element(),
-            PathState::Portable => div()
-                .id("cli-tool-portable")
-                .test_support()
-                .text_xs()
-                .text_color(muted)
-                .child(prose(t!("cli_ui.tool.portable")))
-                .into_any_element(),
-            PathState::SystemCommand => div()
-                .id("cli-tool-system")
-                .test_support()
-                .text_xs()
-                .text_color(muted)
-                .child(prose(t!("cli_ui.tool.system_command")))
-                .into_any_element(),
+            PathState::DevBuild => {
+                note("cli-tool-dev-found", t!("cli_ui.tool.dev_build_found"), cx)
+            }
+            PathState::Portable => note("cli-tool-portable", t!("cli_ui.tool.portable_note"), cx),
+            PathState::SystemCommand => {
+                note("cli-tool-system", t!("cli_ui.tool.system_command_note"), cx)
+            }
             PathState::AppImage => v_flex()
                 .id("cli-tool-appimage")
                 .test_support()
                 .gap_1()
-                .text_xs()
-                .child(
-                    div()
-                        .text_color(muted)
-                        .child(prose(t!("cli_ui.tool.appimage"))),
-                )
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .rounded(radius)
-                        .bg(code_bg)
-                        .font_family(mono)
-                        .child(format!("ln -s \"{path}\" ~/.local/bin/termlet")),
-                )
+                .child(section::hint(t!("cli_ui.tool.appimage_note"), cx))
+                .child(Self::code(
+                    format!("ln -s \"{path}\" ~/.local/bin/termlet"),
+                    cx,
+                ))
                 .into_any_element(),
             PathState::Unsupported => v_flex()
                 .gap_1()
-                .text_xs()
-                .child(
-                    div()
-                        .text_color(muted)
-                        .child(prose(t!("cli_ui.tool.manual"))),
-                )
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .rounded(radius)
-                        .bg(code_bg)
-                        .font_family(mono)
-                        .child(format!("sudo ln -sf \"{path}\" /usr/local/bin/termlet")),
-                )
+                .child(section::hint(t!("cli_ui.tool.manual"), cx))
+                .child(Self::code(
+                    format!("sudo ln -sf \"{path}\" /usr/local/bin/termlet"),
+                    cx,
+                ))
                 .into_any_element(),
             PathState::InPath(contains) => {
                 let contains = *contains;
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("cli-tool-path-state")
-                            .test_support()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(prose(if contains {
-                                t!("cli_ui.tool.in_path")
-                            } else {
-                                t!("cli_ui.tool.not_in_path")
-                            })),
-                    )
-                    .child(
-                        Button::new("cli-tool-path-toggle")
-                            .outline()
-                            .small()
-                            .label(if contains {
-                                t!("cli_ui.tool.remove")
-                            } else {
-                                t!("cli_ui.tool.add")
-                            })
-                            .loading(self.busy)
-                            .disabled(self.busy)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.change(!contains, window, cx)
-                            })),
-                    )
-                    .into_any_element()
+                row(
+                    t!("cli_ui.tool.path_row"),
+                    muted,
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("cli-tool-path-state")
+                                .test_support()
+                                .flex_1()
+                                .min_w_0()
+                                .child(section::status(
+                                    Tone::Neutral,
+                                    if contains {
+                                        t!("cli_ui.tool.in_path")
+                                    } else {
+                                        t!("cli_ui.tool.not_in_path")
+                                    },
+                                    cx,
+                                )),
+                        )
+                        .child(
+                            Button::new("cli-tool-path-toggle")
+                                .outline()
+                                .small()
+                                .label(if contains {
+                                    t!("cli_ui.tool.remove")
+                                } else {
+                                    t!("cli_ui.tool.add")
+                                })
+                                .loading(self.busy)
+                                .disabled(self.busy)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.change(!contains, window, cx)
+                                })),
+                        ),
+                )
+                .into_any_element()
             }
         }
     }
@@ -341,15 +327,12 @@ impl ToolSection {
 
 impl Render for ToolSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let mono = theme.mono_font_family.clone();
-        let code_bg = theme.muted;
-        let radius = theme.radius;
+        let muted = cx.theme().muted_foreground;
         let path: Option<SharedString> = match (&self.state, &self.paths) {
             (PathState::Missing, _) | (_, None) => None,
             (_, Some((path, _))) => Some(path.display().to_string().into()),
         };
+        // 与 MCP 的各行共用一条标签列：路径、PATH、示例
         v_flex()
             .gap_2()
             .map(|this| match &path {
@@ -357,27 +340,34 @@ impl Render for ToolSection {
                     div()
                         .id("cli-tool-dev-build")
                         .test_support()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(prose(t!("cli_ui.tool.dev_build"))),
+                        .child(section::hint(t!("cli_ui.tool.dev_build"), cx)),
                 ),
                 Some(path) => this
-                    .child(self.render_path(path, cx))
+                    .child(row(
+                        t!("cli_ui.tool.location"),
+                        muted,
+                        self.render_path(path, cx),
+                    ))
                     .child(self.render_state(path, cx)),
             })
             .child(
-                v_flex()
-                    .gap_1()
-                    .text_xs()
-                    .child(div().text_color(muted).child(t!("cli_ui.tool.examples")))
+                h_flex()
+                    .gap_2()
+                    .items_start()
                     .child(
                         div()
-                            .px_2()
-                            .py_1()
-                            .rounded(radius)
-                            .bg(code_bg)
-                            .font_family(mono)
-                            .children(EXAMPLES.lines().map(|line| div().child(line))),
+                            .w(rems(LABEL_WIDTH))
+                            .flex_none()
+                            .pt_1()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(t!("cli_ui.tool.examples")),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Self::code(EXAMPLES.into(), cx)),
                     ),
             )
     }

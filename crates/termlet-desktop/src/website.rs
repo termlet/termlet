@@ -20,6 +20,9 @@ const HOME_EN: &str = "https://termlet.dev/en/";
 const CHANGELOG: &str = "https://termlet.dev/changelog/";
 const CHANGELOG_EN: &str = "https://termlet.dev/en/changelog/";
 const LICENSE: &str = "https://termlet.dev/license/";
+/// 用户指南：公开仓库中的两份（只有中文与英文）。设置页按章链接过去，章的标题因此不能随便改（见 [`GuideChapter`]）。
+const GUIDE: &str = "https://github.com/termlet/termlet/blob/main/docs/guide.md";
+const GUIDE_EN: &str = "https://github.com/termlet/termlet/blob/main/docs/guide.en.md";
 const LICENSE_EN: &str = "https://termlet.dev/en/license/";
 
 /// 按界面语言在中文、英文两个地址中选一个。
@@ -80,10 +83,99 @@ pub(crate) fn license() -> &'static str {
     localized(LICENSE, LICENSE_EN)
 }
 
+/// 设置页的“用户指南 ↗”链到的一章。锚点是 GitHub 按标题生成的（小写，空格换成 -，去掉标点）：改了章的标题要
+/// 同时改这里，测试 `guide_chapters_exist` 核对两份指南中都还有这一章。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GuideChapter {
+    /// 命令行工具与 AI
+    CommandLine,
+}
+
+impl GuideChapter {
+    #[cfg(test)]
+    const ALL: [GuideChapter; 1] = [GuideChapter::CommandLine];
+
+    /// 中文、英文指南中的锚点。
+    fn anchors(self) -> (&'static str, &'static str) {
+        match self {
+            GuideChapter::CommandLine => ("命令行工具与-ai", "command-line-tool-and-ai"),
+        }
+    }
+}
+
+/// 用户指南中的一章（按界面语言选中文或英文的一份）。
+pub(crate) fn guide(chapter: GuideChapter) -> String {
+    let (chinese, english) = chapter.anchors();
+    let anchor = localized(chinese, english);
+    format!("{}#{}", localized(GUIDE, GUIDE_EN), percent_encode(anchor))
+}
+
+/// 锚点中的非 ASCII 字符按 UTF-8 写成 %XX（中文的锚点交给浏览器前转义，不依赖系统怎样处理）。
+fn percent_encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::i18n::set_language;
+
+    /// GitHub 给标题生成的锚点：小写，去掉标点，空格换成 -（中文照留）。
+    fn slug(heading: &str) -> String {
+        heading
+            .trim()
+            .chars()
+            .filter_map(|c| match c {
+                ' ' => Some('-'),
+                c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+                _ => None,
+            })
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+
+    /// 设置页链到的每一章在两份指南中都在（改了章的标题时这里会失败，要同时改 `GuideChapter::anchors`）。
+    #[test]
+    fn guide_chapters_exist() {
+        let headings = |text: &str| -> Vec<String> {
+            text.lines()
+                .filter_map(|line| line.trim_start_matches('#').strip_prefix(' '))
+                .map(slug)
+                .collect()
+        };
+        let chinese = headings(include_str!("../../../docs/guide.md"));
+        let english = headings(include_str!("../../../docs/guide.en.md"));
+        for chapter in GuideChapter::ALL {
+            let (zh, en) = chapter.anchors();
+            assert!(chinese.iter().any(|h| h == zh), "guide.md 中没有 #{zh}");
+            assert!(english.iter().any(|h| h == en), "guide.en.md 中没有 #{en}");
+        }
+    }
+
+    /// 中文界面链到中文的指南（锚点转义），其余链到英文的。
+    #[test]
+    fn guide_follows_the_language() {
+        let original = language();
+        set_language(Language::ZhTw);
+        assert_eq!(
+            guide(GuideChapter::CommandLine),
+            "https://github.com/termlet/termlet/blob/main/docs/guide.md#%E5%91%BD%E4%BB%A4%E8%A1%8C%E5%B7%A5%E5%85%B7%E4%B8%8E-ai"
+        );
+        set_language(Language::Ja);
+        assert_eq!(
+            guide(GuideChapter::CommandLine),
+            "https://github.com/termlet/termlet/blob/main/docs/guide.en.md#command-line-tool-and-ai"
+        );
+        set_language(original);
+    }
 
     /// 简体、繁體中文界面用中文的页面，其余用英文的；地址都以斜杠结尾（下载页另按包的种类带锚点）。
     #[test]

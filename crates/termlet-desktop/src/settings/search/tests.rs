@@ -233,7 +233,10 @@ fn hits_switch_tabs_and_open_parts(cx: &mut TestAppContext) {
 
     search(cx, handle, "MCP");
     assert_eq!(page(cx, &form), Page::Cli);
-    assert!(drawn(cx, handle).contains(&"cli-mcp"), "展开了接入方式");
+    assert!(
+        drawn(cx, handle).contains(&"cli-mcp"),
+        "展开了接入 AI 工具、切到 MCP 服务"
+    );
 }
 
 // Ctrl+F 到搜索框

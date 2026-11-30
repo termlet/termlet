@@ -18,7 +18,7 @@ use termlet_core::proto::skill::{self, Agent, Status};
 use super::audit::{self, AuditView, PAGE, SEARCH_DELAY};
 use super::http::TokenState;
 use super::mcp::{Access, McpSection, Target};
-use super::page::CliPage;
+use super::page::{AccessTab, CliPage};
 use super::tool::PathState;
 use super::{CliEnv, refresh_open_audit};
 use crate::app_state::AppState;
@@ -82,7 +82,7 @@ fn open(
             cx,
             |window, cx| {
                 cx.new(|cx| Harness {
-                    // 默认收起的两节（接入方式、内置规则）展开着：这里测的是它们里面的内容
+                    // 默认收起的两节（接入 AI 工具、内置规则）展开着：这里测的是它们里面的内容
                     page: page.map(|(settings, local, env)| {
                         cx.new(|cx| {
                             let mut page = CliPage::with_env(&settings, &local, env, window, cx);
@@ -105,6 +105,22 @@ fn frame(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
+}
+
+/// 在“接入 AI 工具”中切到一种方式（一次只显示一种），再画一帧。
+fn show_tab(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    page: &Entity<CliPage>,
+    tab: AccessTab,
+) {
+    cx.update(|cx| {
+        page.update(cx, |page, cx| {
+            page.access_tab = tab;
+            cx.notify();
+        })
+    });
+    frame(cx, handle);
 }
 
 // Linux 的安装方式：从 AppImage 运行时按 AppImage（显示 AppImage 文件本身）；/usr/bin/termlet 指向这个程序旁边的
@@ -153,7 +169,7 @@ fn deb_and_rpm_say_the_command_is_installed(cx: &mut TestAppContext) {
         Some((Settings::default(), LocalSettings::default(), env)),
     );
     let page = page.unwrap();
-    frame(cx, handle);
+    show_tab(cx, handle, &page, AccessTab::Tool);
     cx.update_window(handle, |_, window, _| {
         assert!(window.try_find("cli-tool-system").is_some());
         assert!(window.try_find("cli-tool-path-toggle").is_none());
@@ -186,7 +202,7 @@ fn appimage_shows_the_image_itself(cx: &mut TestAppContext) {
         Some((Settings::default(), LocalSettings::default(), env)),
     );
     let page = page.unwrap();
-    frame(cx, handle);
+    show_tab(cx, handle, &page, AccessTab::Tool);
     cx.update_window(handle, |_, window, _| {
         assert!(window.try_find("cli-tool-appimage").is_some());
         assert!(window.try_find("cli-tool-path-toggle").is_none());
@@ -213,7 +229,7 @@ fn dev_build_shows_the_tool_next_to_the_program(cx: &mut TestAppContext) {
         Some((Settings::default(), LocalSettings::default(), env)),
     );
     let page = page.unwrap();
-    frame(cx, handle);
+    show_tab(cx, handle, &page, AccessTab::Tool);
     cx.update_window(handle, |_, window, _| {
         assert!(window.try_find("cli-tool-dev-found").is_some());
         assert!(window.try_find("cli-tool-dev-build").is_none());
@@ -241,7 +257,7 @@ fn portable_does_not_offer_to_change_path(cx: &mut TestAppContext) {
         Some((Settings::default(), LocalSettings::default(), env)),
     );
     let page = page.unwrap();
-    frame(cx, handle);
+    show_tab(cx, handle, &page, AccessTab::Tool);
     cx.update_window(handle, |_, window, _| {
         assert!(window.try_find("cli-tool-path").is_some(), "列出完整路径");
         assert!(window.try_find("cli-tool-portable").is_some());
@@ -273,6 +289,7 @@ fn mcp_snippets_use_the_installed_tool(cx: &mut TestAppContext) {
     );
     let page = page.unwrap();
     let mcp = cx.read(|cx| page.read(cx).mcp.clone());
+    show_tab(cx, handle, &page, AccessTab::Mcp);
     let expected = |tool: AiTool, form: SnippetForm| {
         tool.snippets(Transport::Stdio { command: &command }, cfg!(windows))
             .into_iter()
@@ -351,6 +368,7 @@ fn mcp_without_the_tool_uses_path(cx: &mut TestAppContext) {
         Some((Settings::default(), LocalSettings::default(), env)),
     );
     let page = page.unwrap();
+    show_tab(cx, handle, &page, AccessTab::Mcp);
     frame(cx, handle);
     cx.update_window(handle, |_, window, _| {
         assert!(window.try_find("cli-mcp-in-path").is_some());
@@ -415,6 +433,7 @@ fn mcp_http_drafts_and_status(cx: &mut TestAppContext) {
         Some((Settings::default(), http_local(false, false), env)),
     );
     let page = page.unwrap();
+    show_tab(cx, handle, &page, AccessTab::Mcp);
     let mcp = cx.read(|cx| page.read(cx).mcp.clone());
     let http = cx.read(|cx| mcp.read(cx).http.clone());
     let port = CliHttpSettings::DEFAULT_PORT;
@@ -551,11 +570,12 @@ fn mcp_http_token_and_snippets(cx: &mut TestAppContext) {
     let port = CliHttpSettings::DEFAULT_PORT;
     let url = format!("http://127.0.0.1:{port}/mcp");
 
-    // 本机设置中打开过 HTTP：直接显示 HTTP；还没有令牌时预览写占位，不能复制
+    // 本机设置中打开过 HTTP：“接入 AI 工具”默认显示 MCP，直接显示 HTTP；还没有令牌时预览写占位，不能复制
     poll_until(cx, "读令牌", |cx| {
         cx.read(|cx| !matches!(http.read(cx).token, TokenState::Loading))
     });
     frame(cx, handle);
+    assert_eq!(cx.read(|cx| page.read(cx).access_tab), AccessTab::Mcp);
     assert_eq!(cx.read(|cx| mcp.read(cx).access), Access::Http);
     cx.update_window(handle, |_, window, _| {
         assert!(
@@ -751,8 +771,6 @@ fn mcp_http_lan_scope(cx: &mut TestAppContext) {
         "cli-http-lan-url",
         "cli-http-lan-plaintext",
         "cli-http-lan-firewall",
-        "cli-http-lan-approval",
-        "cli-http-lan-tools",
     ];
     let has_target = |window: &mut Window| window.try_find("cli-mcp-target-row").is_some();
     cx.update_window(handle, |_, window, _| {
@@ -950,12 +968,20 @@ fn page_drafts_rules_and_validates(cx: &mut TestAppContext) {
     let (handle, page) = open(cx, Some((settings.clone(), LocalSettings::default(), env)));
     let page = page.unwrap();
 
-    frame(cx, handle);
+    show_tab(cx, handle, &page, AccessTab::Tool);
     cx.update_window(handle, |_, window, cx| {
         // 开发构建（应用程序旁边没有 bin\termlet.exe）：只作说明，没有修改 PATH 的按钮
         assert!(window.try_find("cli-tool-dev-build").is_some());
         assert!(window.try_find("cli-tool-path-toggle").is_none());
+        // 开关关着：没有允许几台主机的状态
+        assert!(window.try_find("cli-allowed-hosts").is_none());
         window.click("cli-enabled", cx);
+    })
+    .unwrap();
+    // 开关打开后它的子项才能改；写明还没有允许 AI 使用的主机
+    frame(cx, handle);
+    cx.update_window(handle, |_, window, cx| {
+        assert!(window.try_find("cli-allowed-hosts").is_some());
         // 默认允许在 Termlet 没有打开时自动启动：点一下关掉
         window.click("cli-auto-start", cx);
         window.click("cli-rule-power", cx);

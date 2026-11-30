@@ -95,6 +95,12 @@ settings.nav.about:
   zh-TW: 關於
   ja: バージョン情報
   ko: 정보
+settings.guide:
+  zh-CN: 用户指南
+  en: User guide
+  zh-TW: 使用者指南
+  ja: ユーザーガイド
+  ko: 사용자 가이드
 settings.nav.colors:
   zh-CN: 配色与高亮
   en: Colors & Highlighting

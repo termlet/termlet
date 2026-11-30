@@ -56,6 +56,7 @@ use termlet_core::store::{Store, StoreEvent};
 
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
+use crate::cli_ui::CliPart;
 use crate::notify::{self, Notice, NoticeLine};
 use crate::prose::prose;
 use crate::scrolling::TrackedScroll as _;
@@ -127,6 +128,14 @@ impl Page {
             Page::Shortcuts => "settings.nav.shortcuts",
             Page::Privacy => "settings.nav.privacy",
             Page::About => "settings.nav.about",
+        }
+    }
+
+    /// 页标题行尾的“用户指南 ↗”链到的一章（放不下的说明都在那里）；没有时不显示。
+    fn guide(self) -> Option<crate::website::GuideChapter> {
+        match self {
+            Page::Cli => Some(crate::website::GuideChapter::CommandLine),
+            _ => None,
         }
     }
 
@@ -1114,10 +1123,16 @@ impl SettingsForm {
         });
         let found = search::find(&terms, shortcuts, cx);
         let mut tabs = Vec::new();
+        let mut cli_tabs = Vec::new();
         let mut wanted = HashSet::new();
         for place in found.items.iter().filter_map(|item| item.place) {
             match place {
                 search::Place::Colors(tab) => tabs.push(tab),
+                // “接入 AI 工具”中的一种方式：展开那一节，与页签一样切过去
+                search::Place::Cli(CliPart::Tab(tab)) => {
+                    cli_tabs.push(tab);
+                    wanted.insert(search::Place::Cli(CliPart::Access));
+                }
                 place => {
                     wanted.insert(place);
                 }
@@ -1143,6 +1158,13 @@ impl SettingsForm {
             && !tabs.contains(&self.colors_tab)
         {
             self.set_colors_tab(*tab, cx);
+        }
+        if let Some(tab) = cli_tabs.first()
+            && !cli_tabs.contains(&self.cli_page.read(cx).access_tab())
+        {
+            let tab = *tab;
+            self.cli_page
+                .update(cx, |p, cx| p.set_part_open(CliPart::Tab(tab), true, cx));
         }
         self.hits = Rc::new(search::Hits::new(&found.items));
         let first = found.pages.first().map(|(page, _)| *page);
@@ -2765,13 +2787,30 @@ impl Render for SettingsForm {
                                             .pt_3()
                                             .pb_6()
                                             .child(
-                                                div()
+                                                h_flex()
                                                     .flex_none()
                                                     .w_full()
                                                     .max_w(rems(CONTENT_MAX_WIDTH))
-                                                    .text_lg()
-                                                    .font_semibold()
-                                                    .child(self.page.title()),
+                                                    .gap_3()
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .text_lg()
+                                                            .font_semibold()
+                                                            .child(self.page.title()),
+                                                    )
+                                                    .children(self.page.guide().map(|chapter| {
+                                                        let url = crate::website::guide(chapter);
+                                                        Button::new("settings-guide")
+                                                            .link()
+                                                            .small()
+                                                            .icon(IconName::ExternalLink)
+                                                            .label(t!("settings.guide"))
+                                                            .on_click(move |_, _, cx| {
+                                                                cx.open_url(&url)
+                                                            })
+                                                    })),
                                             )
                                             .children(blocks.into_iter().map(|block| {
                                                 div()
