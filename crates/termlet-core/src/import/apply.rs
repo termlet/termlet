@@ -612,19 +612,29 @@ fn snippet_keys(store: &Store) -> HashSet<(String, String, bool)> {
         .collect()
 }
 
-/// 添加快捷命令：与已有的（以及本次已添加的）名称、内容都相同时跳过。
+/// 添加快捷命令：与已有的（以及本次已添加的）名称、内容都相同时跳过。新的分组按文件中的先后接在分组顺序的最后
+/// （[`Store::append_snippet_groups`]），已有的分组位置不动。
 fn write_snippets(store: &Store, snippets: &[Snippet], report: &mut ImportReport) {
     if snippets.is_empty() {
         return;
     }
+    let before = crate::snippet_order::group_names(
+        &store.list::<Snippet>(),
+        &store.settings().snippets.group_order,
+    );
     let mut seen = snippet_keys(store);
+    let mut written: Vec<&str> = Vec::new();
     for snippet in snippets {
         if !seen.insert(snippet_key(snippet)) {
             report.snippets_skipped += 1;
             continue;
         }
         match store.create(snippet.clone(), None, Position::Last) {
-            Ok(_) => report.snippets += 1,
+            Ok(_) => {
+                report.snippets += 1;
+                // 存进去的分组名去掉了首尾空白
+                written.push(snippet.group.trim());
+            }
             Err(e) => report.fail(
                 FailureSubject::Snippet {
                     name: snippet.name.clone(),
@@ -632,6 +642,10 @@ fn write_snippets(store: &Store, snippets: &[Snippet], report: &mut ImportReport
                 e,
             ),
         }
+    }
+    // 分组的先后只影响显示：写不进去时照常导入，只记下来
+    if let Err(e) = store.append_snippet_groups(&before, written) {
+        tracing::warn!("保存导入的快捷命令分组的先后失败：{e}");
     }
 }
 

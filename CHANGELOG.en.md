@@ -23,8 +23,11 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 - Keyword highlighting rules in Settings are now a list: each row has a checkbox to turn it on or off, a style sample (as it looks in the terminal), the name and the pattern, and clicking a row opens an editor for the keyword or regular expression, case matching and colors. Drag rows, or use Move up and Move down under "⋯", to change the order (higher rules win where they overlap); "⋯" also has Duplicate. Point at a row and the preview shows only where that rule matches.
 
+- Importing snippets keeps the order of the groups in the file: new groups follow the existing ones in the file's order, and existing groups stay where they are (new groups used to be sorted in by name).
+
 ### Fixed
 
+- The warning that the scheduled backup password can't be opened, the note on the first sync about hosts that match ones at the sync location, and long errors in the port forward dialog now wrap instead of running off the right edge on one line.
 - The page list on the left of Settings and the host dialog no longer gets a dark frame around it after you click it; the frame only shows when you move through it with the keyboard.
 - In Settings → Terminal, the "Make command history more accurate (optional)" toggle is aligned to the left like the other items instead of centered.
 - In Settings → AI & automation, the rows of MCP's HTTP access line up with "AI tool" and the rows below, without the extra indent and the line on the left.

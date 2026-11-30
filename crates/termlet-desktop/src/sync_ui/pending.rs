@@ -240,7 +240,13 @@ impl PendingDialog {
                         .text_sm()
                         .text_color(theme.warning)
                         .child(Icon::new(IconName::TriangleAlert).small().flex_none())
-                        .child(prose(t!("sync_ui.pending.duplicates", count = duplicates))),
+                        // 占住剩下的宽度才能折行，否则整句排成一行、右端被裁掉
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(prose(t!("sync_ui.pending.duplicates", count = duplicates))),
+                        ),
                 )
             })
             .child(

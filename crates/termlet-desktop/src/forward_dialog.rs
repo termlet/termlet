@@ -749,11 +749,13 @@ impl Render for ForwardForm {
                 this.child(
                     field().child(
                         h_flex()
+                            .items_start()
                             .gap_1()
                             .text_sm()
                             .text_color(danger)
-                            .child(Icon::new(IconName::TriangleAlert).xsmall())
-                            .child(prose(error)),
+                            .child(Icon::new(IconName::TriangleAlert).xsmall().flex_none())
+                            // 占住剩下的宽度才能折行，否则长的错误排成一行、右端被裁掉
+                            .child(div().flex_1().min_w_0().child(prose(error))),
                     ),
                 )
             })

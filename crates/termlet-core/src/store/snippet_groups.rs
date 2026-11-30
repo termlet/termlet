@@ -144,6 +144,40 @@ impl Store {
         Ok(count)
     }
 
+    /// 导入快捷命令后接上新分组的先后：`before` 是导入前显示的分组（[`crate::snippet_order::group_names`]），
+    /// `imported` 是导入的快捷命令的分组，按文件中的先后。导入前已有的分组位置不动，新的分组按第一次出现的先后接在
+    /// 最后；保存的分组顺序原来不全（没拖动过的分组按名称排在后面）时先补成导入前显示的顺序。保存的顺序中已经没有
+    /// 快捷命令的名称照旧留着，这次导入又带回来的当作新分组接在最后。没有新的分组时什么也不写。
+    pub fn append_snippet_groups<'a>(
+        &self,
+        before: &[String],
+        imported: impl IntoIterator<Item = &'a str>,
+    ) -> Result<()> {
+        let mut new: Vec<String> = Vec::new();
+        for group in imported {
+            if !group.is_empty()
+                && !before.iter().any(|g| g == group)
+                && !new.iter().any(|g| g == group)
+            {
+                new.push(group.to_string());
+            }
+        }
+        if new.is_empty() {
+            return Ok(());
+        }
+        tracing::info!(groups = new.len(), "导入的快捷命令分组接在最后");
+        self.update_settings(|s| {
+            let order = &mut s.snippets.group_order;
+            order.retain(|g| !new.contains(g));
+            for group in before {
+                if !group.is_empty() && !order.contains(group) {
+                    order.push(group.clone());
+                }
+            }
+            order.extend(new);
+        })
+    }
+
     /// 在一个事务中写入改过的快捷命令、删除 `removed`、保存分组顺序，再改内存、放开写锁、发出事件。
     fn write_group_change(
         &self,
@@ -449,5 +483,73 @@ mod tests {
         let store = open();
         assert_eq!(store.settings().snippets.group_order, ["b", "c"]);
         assert_eq!(layout(&store), ["b: b1", "c: a1"]);
+    }
+
+    /// 导入前显示的分组。
+    fn shown_groups(store: &Store) -> Vec<String> {
+        crate::snippet_order::group_names(
+            &store.list::<Snippet>(),
+            &store.settings().snippets.group_order,
+        )
+    }
+
+    // 导入后接上新分组：没拖动过分组时先补成导入前显示的顺序（按名称），新的按文件中的先后接在最后，而不是夹进按名称
+    // 排的位置；未分组、已有的、同一次重复出现的不算新的；没有新分组时不写
+    #[test]
+    fn imported_groups_follow_the_file() {
+        let store = memory_store();
+        add(&store, "运维", "r1");
+        add(&store, "", "n1");
+        add(&store, "部署", "d1");
+        let before = shown_groups(&store);
+        assert_eq!(before, ["", "运维", "部署"]);
+        add(&store, "监控", "m1");
+        add(&store, "部署", "d2");
+        add(&store, "备份", "b1");
+        store
+            .append_snippet_groups(&before, ["监控", "", "部署", "备份", "监控"])
+            .unwrap();
+        assert_eq!(
+            store.settings().snippets.group_order,
+            ["运维", "部署", "监控", "备份"]
+        );
+        assert_eq!(
+            layout(&store),
+            ["-: n1", "运维: r1", "部署: d1 d2", "监控: m1", "备份: b1"]
+        );
+        // 都是已有的分组：什么也不写
+        let before = shown_groups(&store);
+        store
+            .update_settings(|s| s.snippets.group_order.clear())
+            .unwrap();
+        store.append_snippet_groups(&before, ["部署", ""]).unwrap();
+        assert!(store.settings().snippets.group_order.is_empty());
+    }
+
+    // 拖动过分组：保存的顺序不动，其中已经没有快捷命令的名称照旧留着；这次导入又带回来的当作新分组接在最后
+    #[test]
+    fn imported_groups_keep_the_dragged_order() {
+        let store = memory_store();
+        add(&store, "a", "a1");
+        add(&store, "b", "b1");
+        add(&store, "c", "c1");
+        store
+            .update_settings(|s| {
+                s.snippets.group_order = vec!["c".into(), "旧".into(), "a".into(), "删了".into()]
+            })
+            .unwrap();
+        let before = shown_groups(&store);
+        assert_eq!(before, ["c", "a", "b"]);
+        add(&store, "旧", "o1");
+        add(&store, "新", "x1");
+        store.append_snippet_groups(&before, ["旧", "新"]).unwrap();
+        assert_eq!(
+            store.settings().snippets.group_order,
+            ["c", "a", "删了", "b", "旧", "新"]
+        );
+        assert_eq!(
+            layout(&store),
+            ["c: c1", "a: a1", "b: b1", "旧: o1", "新: x1"]
+        );
     }
 }

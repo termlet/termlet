@@ -1234,3 +1234,56 @@ fn snippet_duplicates_in_preview_and_apply() {
     .unwrap();
     assert_eq!((report.snippets, report.snippets_skipped), (3, 2));
 }
+
+// 导入快捷命令文件时保留文件中的分组先后：已有的分组位置不动，新分组按文件中的先后接在后面，而不是按名称夹进去
+#[test]
+fn imported_snippet_groups_keep_the_file_order() {
+    let snippet = |group: &str, name: &str| Snippet {
+        name: name.into(),
+        group: group.into(),
+        content: format!("echo {name}\n"),
+        ..Default::default()
+    };
+    let a = Machine::new();
+    for (group, name) in [("部署", "发布"), ("监控", "负载"), ("备份", "快照")] {
+        a.store
+            .create(snippet(group, name), None, Position::Last)
+            .unwrap();
+    }
+    let order: Vec<String> = ["监控", "部署", "备份"].map(String::from).to_vec();
+    a.store
+        .update_settings(|s| s.snippets.group_order = order.clone())
+        .unwrap();
+    let file = a.dir.path().join(crate::snippetfile::default_file_name());
+    let groups = crate::snippetfile::groups(&a.store.list::<Snippet>(), &order)
+        .into_iter()
+        .map(|(group, _)| group)
+        .collect();
+    block_on(crate::snippetfile::export(
+        a.store.clone(),
+        file.clone(),
+        groups,
+    ))
+    .unwrap();
+
+    // 已有运维、部署（没拖动过，按名称显示）
+    let b = Machine::new();
+    for (group, name) in [("运维", "磁盘"), ("部署", "回滚")] {
+        b.store
+            .create(snippet(group, name), None, Position::Last)
+            .unwrap();
+    }
+    let plan = crate::import::parse(Source::TermletSnippets, &file).unwrap();
+    block_on(apply(
+        b.backups.clone(),
+        plan,
+        Vec::new(),
+        OnDuplicate::Skip,
+    ))
+    .unwrap();
+    let shown = crate::snippet_order::group_names(
+        &b.store.list::<Snippet>(),
+        &b.store.settings().snippets.group_order,
+    );
+    assert_eq!(shown, ["运维", "部署", "监控", "备份"]);
+}
