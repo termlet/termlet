@@ -508,7 +508,10 @@ fn root_and_encoding_texts_exist() {
             t!("sftp.error.unencodable_name"),
         ),
         ("host.sftp.encoding", t!("host.sftp.encoding")),
-        ("host.sftp.encoding_hint", t!("host.sftp.encoding_hint")),
+        (
+            "host.terminal.encodings_hint",
+            t!("host.terminal.encodings_hint"),
+        ),
     ] {
         assert_ne!(text.as_ref(), key, "缺少文案 {key}");
     }
@@ -885,7 +888,7 @@ fn host_dialog_saves_sftp_encoding(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.click("host-pages-3", cx);
+        window.click("host-pages-2", cx);
         window.render_frame(cx);
         assert_eq!(window.find("host-sftp-encoding").value(), Some("UTF-8"));
         // 选项：UTF-8、GBK / GB18030、Big5

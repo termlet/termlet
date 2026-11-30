@@ -213,12 +213,11 @@ Notes:
 ### Host dialog
 
 - The host dialog has pages by purpose:
-  - General: protocol, name, address, port, user, authentication, group (most hosts only need this page)
+  - General: protocol, name and group, address, port, user, authentication, filling in verification codes automatically (most hosts only need this page)
   - Connection: jump host, proxy, agent forwarding, X11 forwarding, legacy devices, single channel
-  - Verification code
-  - Terminal: color scheme, encoding, commands after login, tmux
-  - AI & automation
-  - Tags and notes
+  - Terminal: color scheme, encoding and SFTP file name encoding, commands after login, tmux, recording automatically
+  - Other: tags, notes, favorite, with an AI & automation section at the end
+- When the authentication is Private key there's a single Private key dropdown: keys from the key library are listed at the top, with "Key file" and "Paste key" below. Only those two show fields for the path or the key, the certificate and the passphrase.
 - Pages with settings show a small dot in the navigation.
 - The page navigation on the left of Settings and the host dialog can be reached with Tab; ↑ ↓ switch pages and Home / End go to the first or last page.
 
@@ -249,7 +248,7 @@ Notes:
 
 - Choose the protocol at the top of the General page: SSH (default), Telnet or serial port.
 - Telnet and serial hosts are for consoles of network devices, older systems and development boards.
-- They have no SFTP, port forwarding, command-line tool or other SSH-only features. Telnet has no Verification code or AI & automation page, and serial ports have no Connection page either.
+- They have no SFTP, port forwarding, command-line tool or other SSH-only features. Telnet has no automatic verification codes or AI & automation section, and serial ports have no Connection page either.
 - **Telnet**:
   - Port 23 by default.
   - With a user and password filled in, Termlet answers the login and password prompts (devices that only ask for a password get the password; after a wrong password it does not retry).
@@ -376,7 +375,7 @@ Notes:
 
 ### Verification codes (TOTP)
 
-- On the host's Verification code page, enter the secret from your authenticator app (a Base32 string or the `otpauth://` link in the QR code).
+- On the host's General page, tick "Fill in verification codes automatically (TOTP)" and enter the secret from your authenticator app (a Base32 string or the `otpauth://` link in the QR code).
 - The dialog shows the current code so you can compare it with your phone.
 - Termlet then fills in the code, also when reconnecting, forwarding ports and deploying keys; the command-line tool never uses it.
 - Note that the secret is stored on this computer together with the password, which reduces two-factor authentication to one factor.
@@ -1124,7 +1123,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 
 ### Using keys in hosts
 
-- Choose "Key library" as the key source when editing a host to use a key.
+- When editing a host, pick the key in the Private key dropdown to use it.
 - Several hosts can share one key.
 - Keys used by hosts or profiles cannot be deleted.
 
@@ -1774,7 +1773,7 @@ termlet version
 ### Turning it on
 
 - Access from AI tools and scripts is off by default; tick "Allow access from AI tools and scripts" under Settings → AI & automation (it covers both the termlet command and the MCP server). While it is off, every request returns `cli_disabled` (exit code 7).
-- Each host also needs "Allow AI tools and scripts to use this host" when editing it (on the AI & automation page).
+- Each host also needs "Allow AI tools and scripts to use this host" when editing it (in the AI & automation section of the Other page).
 - You can additionally tick "Use a separate credential for AI tools and scripts" to give the CLI its own user and password / key. A low-privilege account on the server is recommended; the real permission boundary is on the server.
 - If Termlet is not running, `termlet` starts it in the background by default (no window; it quits after 10 minutes without requests).
 - Untick "Also works when Termlet isn't open" under Settings → AI & automation to use the CLI only while Termlet is open. It then returns `app_not_running` (exit code 7) and asks you to open Termlet first.

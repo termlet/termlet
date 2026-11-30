@@ -1,9 +1,10 @@
 //! 主机对话框：新建、编辑 SSH、Telnet、串口主机；删除主机的确认。
 //!
-//! 分页（SSH）：常规（协议、名称、地址、端口、用户名、认证、分组，多数主机只需填这一页）、连接（跳板机、代理或代理命令
-//! （可沿用分组的）、兼容旧设备、agent 转发、X11 转发、只用一个通道）、验证码（TOTP）、终端（配色、编码、登录后执行的命令、tmux）、
-//! 命令行工具、标签与备注。Telnet 没有验证码与命令行工具，串口另外没有连接页；它们的终端页是行规程
-//! （回车键、本地回显、退格键，Telnet 还有终端类型）。
+//! 分页（SSH）：常规（协议、名称与分组、地址、端口、用户名、认证、自动填写验证码，多数主机只需填这一页）、连接（跳板机、
+//! 代理或代理命令（可沿用分组的）、agent 转发、X11 转发、兼容旧设备、只用一个通道）、终端（配色、编码与 SFTP 文件名编码、
+//! 登录后执行的命令、tmux、自动录制）、其他（标签、备注、收藏，最后一节是“AI 与自动化”）。Telnet 没有验证码与
+//! “AI 与自动化”，串口另外没有连接页；它们的终端页是行规程（回车键、本地回显、退格键，Telnet 还有终端类型）。
+//! Telnet 的连接页只有跳板机与代理两项，少于每页 3 个控件：与 SSH 的连接页同名同位置，换协议时内容不跳来跳去，作为例外保留。
 //! 有设置的分页在导航上带一个小圆点。保存过的密码、私钥等不回显，留空表示保持不变。
 //! "测试连接"用填写的内容（含未保存的密码）试一次：SSH 连接并认证，显示耗时与服务器版本；Telnet 只建立
 //! TCP 连接（不登录）；串口按参数打开后随即关闭。
@@ -51,6 +52,7 @@ use termlet_core::totp::Totp;
 
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
+use crate::dialog_footer::DialogButtons;
 use crate::dialog_token::{DialogToken, close_own};
 use crate::group_dialog::{jump_hosts, profile_choices, scheme_choices};
 use crate::key_fields::{self, KeyFields};
@@ -157,39 +159,27 @@ pub fn confirm_delete(id: HostId, window: &mut Window, cx: &mut App) {
 enum Page {
     General,
     Connection,
-    Totp,
     Terminal,
-    Cli,
-    Tags,
+    Other,
 }
 
 impl Page {
-    const ALL: [Page; 6] = [
-        Page::General,
-        Page::Connection,
-        Page::Totp,
-        Page::Terminal,
-        Page::Cli,
-        Page::Tags,
-    ];
+    const ALL: [Page; 4] = [Page::General, Page::Connection, Page::Terminal, Page::Other];
 
     fn title(self) -> SharedString {
         match self {
             Page::General => t!("host.page.general"),
             Page::Connection => t!("host.page.connection"),
-            Page::Totp => t!("host.page.totp"),
             Page::Terminal => t!("host.page.terminal"),
-            Page::Cli => t!("host.page.cli"),
-            Page::Tags => t!("host.page.tags"),
+            Page::Other => t!("host.page.other"),
         }
     }
 
-    /// 这个协议有的分页。
+    /// 这个协议有的分页：SSH 与 Telnet 四页，串口没有连接页。
     fn for_protocol(protocol: Protocol) -> &'static [Page] {
         match protocol {
-            Protocol::Ssh => &Page::ALL,
-            Protocol::Telnet => &[Page::General, Page::Connection, Page::Terminal, Page::Tags],
-            Protocol::Serial => &[Page::General, Page::Terminal, Page::Tags],
+            Protocol::Ssh | Protocol::Telnet => &Page::ALL,
+            Protocol::Serial => &[Page::General, Page::Terminal, Page::Other],
         }
     }
 
@@ -197,10 +187,8 @@ impl Page {
         match self {
             Page::General => IconName::Server,
             Page::Connection => IconName::Network,
-            Page::Totp => IconName::KeyRound,
             Page::Terminal => IconName::SquareTerminal,
-            Page::Cli => IconName::Bot,
-            Page::Tags => IconName::FileText,
+            Page::Other => IconName::Ellipsis,
         }
     }
 }
@@ -477,6 +465,7 @@ impl HostForm {
             saved.private_key,
             saved.passphrase,
             &store,
+            |this: &mut Self, cx| this.clear_test(cx),
             window,
             cx,
         );
@@ -592,6 +581,7 @@ impl HostForm {
             saved.cli_private_key,
             saved.cli_passphrase,
             &store,
+            |_, _| {},
             window,
             cx,
         );
@@ -1134,11 +1124,11 @@ impl HostForm {
             clear_if(self.saved.totp)
         } else if totp.is_empty() {
             if !self.saved.totp {
-                return Err((Page::Totp, t!("host.error.totp_required")));
+                return Err((Page::General, t!("host.error.totp_required")));
             }
             SecretEdit::Keep
         } else {
-            Totp::parse(&totp).map_err(|e| (Page::Totp, totp_error(e.reason)))?;
+            Totp::parse(&totp).map_err(|e| (Page::General, totp_error(e.reason)))?;
             SecretEdit::Set(SecretString::new(totp))
         };
 
@@ -1161,7 +1151,7 @@ impl HostForm {
                     let source = self
                         .cli_key
                         .collect(&mut secrets.cli_private_key, cx)
-                        .map_err(|e| (Page::Cli, e))?;
+                        .map_err(|e| (Page::Other, e))?;
                     if !matches!(source, KeySource::Pasted { .. }) {
                         secrets.cli_private_key = clear_if(self.saved.cli_private_key);
                     }
@@ -1177,7 +1167,7 @@ impl HostForm {
                     && matches!(secrets.cli_password, SecretEdit::Keep)
                     && !self.saved.cli_password;
                 if missing {
-                    return Err((Page::Cli, t!("host.error.cli_credential_required")));
+                    return Err((Page::Other, t!("host.error.cli_credential_required")));
                 }
                 host.cli.credential = Some(CliCredential {
                     username: value(&self.cli_username),
@@ -1579,7 +1569,6 @@ impl HostForm {
                             || self.single_channel
                             || self.x11_forward))
             }
-            Page::Totp => self.totp_enabled,
             Page::Terminal => {
                 let common = chosen(&self.encoding, cx).is_some_and(|e| e != Encoding::Utf8)
                     || chosen(&self.scheme, cx).is_some_and(|s| !s.is_empty())
@@ -1600,9 +1589,9 @@ impl HostForm {
                         }
                     }
             }
-            Page::Cli => self.cli_allowed,
-            Page::Tags => {
+            Page::Other => {
                 self.favorite
+                    || (self.protocol == Protocol::Ssh && self.cli_allowed)
                     || !self.tags.read(cx).value().trim().is_empty()
                     || !self.note.read(cx).value().trim().is_empty()
             }
@@ -1671,6 +1660,7 @@ impl HostForm {
                     this.set_protocol(*protocol, window, cx);
                 }
             }));
+        // 名称与分组排在一行：新建时常改的几项不用滚动就能填完
         let form = v_form()
             .child(
                 field()
@@ -1678,20 +1668,31 @@ impl HostForm {
                     .child(protocol_radio),
             )
             .child(
-                field()
-                    .label(t!("host.field.name"))
-                    .child(Input::new(&self.name).id("host-name")),
+                field().child(
+                    h_flex()
+                        .gap_3()
+                        .items_start()
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                field()
+                                    .label(t!("host.field.name"))
+                                    .child(Input::new(&self.name).id("host-name")),
+                            ),
+                        )
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                field()
+                                    .label(t!("host.field.group"))
+                                    .child(crate::choice::select(&self.group).id("host-group")),
+                            ),
+                        ),
+                ),
             );
-        let form = match self.protocol {
+        match self.protocol {
             Protocol::Ssh => self.render_ssh_general(form, cx),
             Protocol::Telnet => self.render_telnet_general(form),
             Protocol::Serial => self.render_serial_general(form, cx),
-        };
-        form.child(
-            field()
-                .label(t!("host.field.group"))
-                .child(crate::choice::select(&self.group)),
-        )
+        }
         .into_any_element()
     }
 
@@ -1890,14 +1891,16 @@ impl HostForm {
                     cx.notify();
                 }
             }));
-        form.child(self.address_field())
+        let form = form
+            .child(self.address_field())
             .child(
                 field()
                     .label(t!("host.field.username"))
                     .child(Input::new(&self.username).id("host-username")),
             )
             .child(field().label(t!("host.field.auth")).child(auth_radio))
-            .child(field().child(self.render_auth_fields(cx)))
+            .child(field().child(self.render_auth_fields(cx)));
+        self.totp_fields(form, cx)
     }
 
     fn render_auth_fields(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -1954,26 +1957,19 @@ impl HostForm {
         }
     }
 
-    /// 私钥的来源与字段；`cli` 为真时是命令行工具专用凭据的那一组。
+    /// “私钥”下拉与它的字段；`cli` 为真时是命令行工具专用凭据的那一组。
     fn render_key_fields(&mut self, cli: bool, cx: &mut Context<Self>) -> AnyElement {
         let store = self.store.clone();
-        let changed: fn(&mut Self, &mut Context<Self>) = |this, cx| this.clear_test(cx);
         if cli {
             self.cli_key.render(
                 "cli-key-from",
                 &store,
                 |this: &mut Self| &mut this.cli_key,
-                changed,
                 cx,
             )
         } else {
-            self.key.render(
-                "host-key-from",
-                &store,
-                |this: &mut Self| &mut this.key,
-                changed,
-                cx,
-            )
+            self.key
+                .render("host-key-from", &store, |this: &mut Self| &mut this.key, cx)
         }
     }
 
@@ -1997,7 +1993,7 @@ impl HostForm {
             ProxyChoice::Inherit => inherited_command.clone().map(|command| {
                 let theme = cx.theme();
                 field()
-                    .description(prose(proxy_command_hint()))
+                    .description(prose(t!("host.proxy.command_hint")))
                     .child(
                         div()
                             .id("host-proxy-inherited")
@@ -2015,7 +2011,7 @@ impl HostForm {
             ProxyChoice::Kind(ProxyKind::Command) => Some(
                 field()
                     .label(t!("host.proxy.command"))
-                    .description(prose(proxy_command_hint()))
+                    .description(prose(t!("host.proxy.command_hint")))
                     .child(Input::new(&self.proxy_command).id("host-proxy-command"))
                     .into_any_element(),
             ),
@@ -2175,7 +2171,9 @@ impl HostForm {
         )
     }
 
-    fn render_totp(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// 常规页的“自动填写验证码”（SSH）：勾选后填 TOTP 密钥，下面显示当前验证码，并说明密钥与密码存在同一台电脑上。
+    fn totp_fields(&mut self, form: Form, cx: &mut Context<Self>) -> Form {
+        let muted = cx.theme().muted_foreground;
         let preview = match &self.totp_preview {
             Some(Ok((code, seconds))) => Some(
                 h_flex()
@@ -2190,7 +2188,7 @@ impl HostForm {
                     )
                     .child(
                         div()
-                            .text_color(cx.theme().muted_foreground)
+                            .text_color(muted)
                             .child(prose(t!("host.totp.remaining", seconds = seconds))),
                     )
                     .into_any_element(),
@@ -2204,66 +2202,81 @@ impl HostForm {
             ),
             None => None,
         };
-        v_form()
-            .child(self.checkbox(
-                "host-totp",
-                t!("host.totp.enable"),
-                t!("host.totp.hint"),
-                self.totp_enabled,
-                |this| &mut this.totp_enabled,
-                cx,
-            ))
-            .when(self.totp_enabled, |this| {
-                this.child(
-                    field().label(t!("host.totp.secret")).child(
-                        Input::new(&self.totp_secret)
-                            .id("host-totp-secret")
-                            .mask_toggle(),
-                    ),
-                )
-                .when_some(preview, |this, preview| this.child(field().child(preview)))
-                .child(
-                    field().child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().warning)
-                            .child(prose(t!("host.totp.risk"))),
-                    ),
-                )
-            })
-            .into_any_element()
+        form.child(
+            field().child(
+                Checkbox::new("host-totp")
+                    .label(t!("host.totp.enable"))
+                    .checked(self.totp_enabled)
+                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                        this.totp_enabled = *checked;
+                        this.clear_test(cx);
+                        cx.notify();
+                    })),
+            ),
+        )
+        .when(self.totp_enabled, |this| {
+            this.child(
+                field().label(t!("host.totp.secret")).child(
+                    Input::new(&self.totp_secret)
+                        .id("host-totp-secret")
+                        .mask_toggle(),
+                ),
+            )
+            .when_some(preview, |this, preview| this.child(field().child(preview)))
+            // 用户接受了才开启的代价，不是要处理的风险：灰字
+            .child(field().child(crate::settings::section::hint(t!("host.totp.risk"), cx)))
+        })
     }
 
     fn render_terminal(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let form = v_form()
-            .child(
-                field()
-                    .label(t!("host.terminal.scheme"))
-                    .description(prose(t!("host.terminal.scheme_hint")))
-                    .child(crate::choice::select(&self.scheme)),
-            )
-            .child(
+        let form = v_form().child(
+            field()
+                .label(t!("host.terminal.scheme"))
+                .description(prose(t!("host.terminal.scheme_hint")))
+                .child(crate::choice::select(&self.scheme)),
+        );
+        let record = self.checkbox(
+            "host-record",
+            t!("host.terminal.record"),
+            t!("host.terminal.record_hint"),
+            self.record,
+            |this| &mut this.record,
+            cx,
+        );
+        if self.protocol != Protocol::Ssh {
+            let form = form.child(
                 field()
                     .label(t!("host.terminal.encoding"))
                     .description(prose(t!("host.terminal.encoding_hint")))
                     .child(crate::choice::select(&self.encoding)),
-            )
-            .child(self.checkbox(
-                "host-record",
-                t!("host.terminal.record"),
-                t!("host.terminal.record_hint"),
-                self.record,
-                |this| &mut this.record,
-                cx,
-            ));
-        if self.protocol != Protocol::Ssh {
-            return self.render_line(form, cx).into_any_element();
+            );
+            return self.render_line(form, cx).child(record).into_any_element();
         }
+        // 两个编码都是“老服务器用 GBK 时才改”：并排一行，共用一行说明
+        let column = |label: SharedString, child: AnyElement| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(field().label(label).child(child))
+        };
         form.child(
             field()
-                .label(t!("host.sftp.encoding"))
-                .description(prose(t!("host.sftp.encoding_hint")))
-                .child(crate::choice::select(&self.sftp_encoding).id("host-sftp-encoding")),
+                .description(prose(t!("host.terminal.encodings_hint")))
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .items_start()
+                        .child(column(
+                            t!("host.terminal.encoding"),
+                            crate::choice::select(&self.encoding).into_any_element(),
+                        ))
+                        .child(column(
+                            t!("host.sftp.encoding"),
+                            crate::choice::select(&self.sftp_encoding)
+                                .id("host-sftp-encoding")
+                                .into_any_element(),
+                        )),
+                ),
         )
         .child(
             field()
@@ -2279,6 +2292,7 @@ impl HostForm {
             |this| &mut this.tmux,
             cx,
         ))
+        .child(record)
         .into_any_element()
     }
 
@@ -2354,8 +2368,9 @@ impl HostForm {
         })
     }
 
-    fn render_cli(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let mut form = v_form().child(self.checkbox(
+    /// “其他”页最后的“AI 与自动化”一节（SSH）：允许 AI 工具与脚本使用这台主机，以及它们单独的凭据。
+    fn cli_fields(&mut self, form: Form, cx: &mut Context<Self>) -> Form {
+        let mut form = form.child(self.checkbox(
             "host-cli",
             t!("host.cli.allow"),
             t!("host.cli.allow_hint"),
@@ -2398,10 +2413,10 @@ impl HostForm {
                 .child(field().label(t!("host.field.auth")).child(radio))
                 .child(field().child(auth_fields));
         }
-        form.into_any_element()
+        form
     }
 
-    fn render_tags(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_other(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // 已有的标签中还没填的，点一下追加
         let current: Vec<String> = self
             .tags
@@ -2424,54 +2439,64 @@ impl HostForm {
             .filter(|t| !current.contains(&t.to_lowercase()))
             .take(12)
             .collect();
-        v_form()
-            .child(
-                field()
-                    .label(t!("host.tags.label"))
-                    .child(Input::new(&self.tags).id("host-tags"))
-                    .when(!suggestions.is_empty(), |field| {
-                        field.description_fn({
-                            let this = cx.entity().downgrade();
-                            move |_, _| {
-                                h_flex()
-                                    .flex_wrap()
-                                    .gap_1()
-                                    .children(suggestions.iter().map(|tag| {
-                                        let (this, tag) = (this.clone(), tag.clone());
-                                        Button::new(SharedString::from(format!(
-                                            "tag-suggest-{tag}"
-                                        )))
-                                        .ghost()
-                                        .xsmall()
-                                        .label(format!("+ {tag}"))
-                                        .on_click(
-                                            move |_, window, cx| {
+        let form =
+            v_form()
+                .child(
+                    field()
+                        .label(t!("host.tags.label"))
+                        .child(Input::new(&self.tags).id("host-tags"))
+                        .when(!suggestions.is_empty(), |field| {
+                            field.description_fn({
+                                let this = cx.entity().downgrade();
+                                move |_, _| {
+                                    h_flex()
+                                        .flex_wrap()
+                                        .gap_1()
+                                        .children(suggestions.iter().map(|tag| {
+                                            let (this, tag) = (this.clone(), tag.clone());
+                                            Button::new(SharedString::from(format!(
+                                                "tag-suggest-{tag}"
+                                            )))
+                                            .ghost()
+                                            .xsmall()
+                                            .label(format!("+ {tag}"))
+                                            .on_click(move |_, window, cx| {
                                                 let _ = this.update(cx, |this, cx| {
                                                     this.add_tag(&tag, window, cx)
                                                 });
-                                            },
-                                        )
-                                    }))
-                            }
-                        })
-                    }),
-            )
-            .child(
-                field()
-                    .label(t!("host.tags.note"))
-                    .child(Textarea::new(&self.note)),
-            )
-            .child(
-                field().child(
-                    Checkbox::new("host-favorite")
-                        .label(t!("host.tags.favorite"))
-                        .checked(self.favorite)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.favorite = *checked;
-                            cx.notify();
-                        })),
-                ),
-            )
+                                            })
+                                        }))
+                                }
+                            })
+                        }),
+                )
+                .child(
+                    field()
+                        .label(t!("host.tags.note"))
+                        .child(Textarea::new(&self.note)),
+                )
+                .child(
+                    field().child(
+                        Checkbox::new("host-favorite")
+                            .label(t!("host.tags.favorite"))
+                            .checked(self.favorite)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.favorite = *checked;
+                                cx.notify();
+                            })),
+                    ),
+                );
+        if self.protocol != Protocol::Ssh {
+            return form.into_any_element();
+        }
+        // 一节的小标题比页标题小一号，上面一条分隔线
+        let heading = div()
+            .mt_1()
+            .pt_3()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(crate::settings::section::subheading(t!("host.page.cli")));
+        self.cli_fields(form.child(field().child(heading)), cx)
             .into_any_element()
     }
 
@@ -2515,84 +2540,72 @@ impl HostForm {
             _ => None,
         };
         let running = matches!(self.test, TestState::Running);
-        v_flex()
-            .gap_2()
-            .pt_3()
-            .border_t_1()
-            .border_color(theme.border)
-            .when_some(self.error.clone(), |this, error| {
-                this.child(div().text_sm().text_color(theme.danger).child(prose(error)))
-            })
-            // 结果长时（代理命令的错误输出、指纹不符时的两行指纹）在框内滚动，不裁掉；失败时可以复制
-            .when_some(test, |this, test| {
-                this.child(
-                    h_flex()
-                        .items_start()
-                        .gap_1()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .max_h(rems(TEST_RESULT_MAX_HEIGHT))
-                                .text_sm()
-                                .overflow_y_scrollbar()
-                                .id("host-test-result")
-                                .child(div().id("host-test-message").test_support().child(test)),
-                        )
-                        .when_some(failure, |this, message| {
-                            this.child(
-                                Button::new("host-test-copy")
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(IconName::Copy)
-                                    .tooltip(t!("host.test.copy"))
-                                    .on_click(move |_, window, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            message.to_string(),
-                                        ));
-                                        window.push_notification(
-                                            Notification::success(t!("host.test.copied")),
-                                            cx,
-                                        );
-                                    }),
+        // 按钮上方：保存不了的原因，测试连接的结果（长时在框内滚动，不裁掉；失败时可以复制）
+        let result = (self.error.is_some() || test.is_some()).then(|| {
+            v_flex()
+                .gap_2()
+                .when_some(self.error.clone(), |this, error| {
+                    this.child(div().text_sm().text_color(theme.danger).child(prose(error)))
+                })
+                .when_some(test, |this, test| {
+                    this.child(
+                        h_flex()
+                            .items_start()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .max_h(rems(TEST_RESULT_MAX_HEIGHT))
+                                    .text_sm()
+                                    .overflow_y_scrollbar()
+                                    .id("host-test-result")
+                                    .child(
+                                        div().id("host-test-message").test_support().child(test),
+                                    ),
                             )
-                        }),
-                )
-            })
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("host-test")
-                            .outline()
-                            .label(t!("host.test.button"))
-                            .loading(running)
-                            .disabled(running)
-                            .on_click(cx.listener(|this, _, _, cx| this.test_connection(cx))),
+                            .when_some(failure, |this, message| {
+                                this.child(
+                                    Button::new("host-test-copy")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::Copy)
+                                        .tooltip(t!("host.test.copy"))
+                                        .on_click(move |_, window, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                message.to_string(),
+                                            ));
+                                            window.push_notification(
+                                                Notification::success(t!("host.test.copied")),
+                                                cx,
+                                            );
+                                        }),
+                                )
+                            }),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .child(self.notice.clone()),
-                    )
-                    .child(
-                        Button::new("host-cancel")
-                            .label(t!("common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("host-save")
-                            .primary()
-                            .label(t!("common.save"))
-                            .loading(self.saving)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.save(window, cx) {
-                                    window.close_dialog(cx);
-                                }
-                            })),
-                    ),
+                })
+        });
+        DialogButtons::new()
+            .separator()
+            .when_some(result, |buttons, result| buttons.result(result))
+            .aux(
+                Button::new("host-test")
+                    .label(t!("host.test.button"))
+                    .loading(running)
+                    .disabled(running)
+                    .on_click(cx.listener(|this, _, _, cx| this.test_connection(cx))),
+            )
+            .status(div().text_sm().child(self.notice.clone()))
+            .cancel("host-cancel")
+            // 新建时写“创建”，编辑时写“保存”
+            .confirm(
+                Button::new("host-save")
+                    .label(if self.id.is_none() {
+                        t!("common.create")
+                    } else {
+                        t!("common.save")
+                    })
+                    .loading(self.saving),
             )
     }
 }
@@ -2602,10 +2615,8 @@ impl Render for HostForm {
         let body = match self.page {
             Page::General => self.render_general(cx),
             Page::Connection => self.render_connection(cx),
-            Page::Totp => self.render_totp(cx),
             Page::Terminal => self.render_terminal(cx),
-            Page::Cli => self.render_cli(cx),
-            Page::Tags => self.render_tags(cx),
+            Page::Other => self.render_other(cx),
         };
         // 高 32rem，窗口矮时缩到窗口内：对话框放不下时 gpui-kit 0.8 起滚轮只滚对话框本身，
         // 右侧分页里的内容就滚不到了
@@ -2674,7 +2685,7 @@ fn key_checks(host: &Host, secrets: &SecretEdits) -> Vec<KeyCheck> {
         }) = &host.cli.credential
         && let SecretEdit::Set(text) = &secrets.cli_private_key
     {
-        checks.push((Page::Cli, text.clone(), secrets.cli_passphrase.clone()));
+        checks.push((Page::Other, text.clone(), secrets.cli_passphrase.clone()));
     }
     checks
 }
@@ -2860,15 +2871,6 @@ fn proxy_choices(inherited: &Inherited) -> Vec<Choice<ProxyChoice>> {
     choices
 }
 
-/// 代理命令的说明：占位符、这台电脑上怎么启动（Windows 不经过 cmd，其他系统交给 shell）、第一次执行前的确认。
-pub(crate) fn proxy_command_hint() -> SharedString {
-    if cfg!(windows) {
-        t!("host.proxy.command_hint_windows")
-    } else {
-        t!("host.proxy.command_hint_unix")
-    }
-}
-
 fn encoding_choices() -> Vec<Choice<Encoding>> {
     vec![
         Choice::new("UTF-8", Encoding::Utf8),
@@ -2901,7 +2903,7 @@ fn inherit_scheme(store: &Store, group: Option<&GroupId>) -> Option<(String, Str
 #[cfg(test)]
 mod tests {
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, SharedString, TestAppContext};
+    use gpui_kit::{AppContext as _, ScrollDelta, SharedString, TestAppContext, point};
 
     use super::Page;
     use crate::i18n::{Language, set_language};
@@ -3050,6 +3052,178 @@ mod tests {
         assert!(
             saved.proxy.is_none() && saved.no_proxy,
             "不沿用分组的代理命令"
+        );
+    }
+    // 分页：SSH 与 Telnet 四页，串口三页，都不超过对话框的上限（5 页）
+    #[test]
+    fn pages_per_protocol() {
+        use termlet_core::model::Protocol;
+        assert_eq!(Page::for_protocol(Protocol::Ssh), &Page::ALL);
+        assert_eq!(Page::for_protocol(Protocol::Telnet), &Page::ALL);
+        assert_eq!(
+            Page::for_protocol(Protocol::Serial),
+            &[Page::General, Page::Terminal, Page::Other]
+        );
+        assert!(Page::ALL.len() <= 5);
+    }
+
+    /// 在 `handle` 中新建一台 SSH 主机，填好地址与用户名。
+    fn new_ssh_host(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
+        set_language(Language::ZhCn);
+        cx.update_window(handle, |_, window, cx| super::open_new(None, window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("host-address", cx);
+            window.input("10.0.0.5", cx);
+            window.click("host-username", cx);
+            window.input("ops", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+    }
+
+    // 验证码在常规页：勾选后填密钥，保存进这台主机；“AI 与自动化”在“其他”页的最后一节
+    #[gpui_kit::test]
+    fn totp_on_general_and_ai_on_other_are_saved(cx: &mut TestAppContext) {
+        use termlet_core::model::{Host, SecretField};
+        use termlet_core::store::Owner;
+
+        use crate::app_state::AppState;
+
+        let handle = open_workspace(cx);
+        new_ssh_host(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            assert!(window.try_find("host-totp-secret").is_none());
+            window.click("host-totp", cx);
+            window.render_frame(cx);
+            // 勾选后多出的字段在可见区下面：滚下去
+            window.scroll("host-page", ScrollDelta::Lines(point(0., -20.)), cx);
+            window.render_frame(cx);
+            window.click("host-totp-secret", cx);
+            window.input("JBSWY3DPEHPK3PXP", cx);
+            window.click("host-pages-3", cx);
+            window.render_frame(cx);
+            window.click("host-cli", cx);
+            window.render_frame(cx);
+            window.click("host-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let (host, totp) = cx.update(|cx| {
+            let store = AppState::store(cx);
+            let host = store.list::<Host>().remove(0);
+            let totp = store.has_secret(&Owner::host(&host.id), SecretField::Totp);
+            (host.doc, totp)
+        });
+        assert!(totp, "存了 TOTP 密钥");
+        assert!(host.cli.allowed, "允许 AI 工具与脚本使用");
+    }
+
+    // 私钥是一个下拉：密钥库中有密钥时默认选第一把；选“粘贴私钥内容”后出现内容与证书，选“私钥文件”后出现路径
+    #[gpui_kit::test]
+    fn private_key_is_one_dropdown(cx: &mut TestAppContext) {
+        use termlet_core::model::{Auth, Host, KeyEntry, KeySource};
+        use termlet_core::store::Position;
+
+        use crate::app_state::AppState;
+
+        let handle = open_workspace(cx);
+        let key = cx.update(|cx| {
+            AppState::store(cx)
+                .create(
+                    KeyEntry {
+                        name: "deploy".into(),
+                        algorithm: "ssh-ed25519".into(),
+                        public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICbe1igcT4sGwlBXnjShpoUBNNsmCXkTQ3M0Wigq9xzy".into(),
+                        ..Default::default()
+                    },
+                    None,
+                    Position::Last,
+                )
+                .unwrap()
+        });
+        new_ssh_host(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            // 认证方式：私钥
+            window.within("host-auth").click(1usize, cx);
+            window.render_frame(cx);
+            assert!(window.try_find("host-key-from").is_some(), "一个“私钥”下拉");
+            assert!(
+                window.try_find("host-key-from-file").is_none(),
+                "选的是密钥库中的密钥"
+            );
+            // 下拉：密钥库一组（deploy），其他一组（私钥文件、粘贴私钥内容）
+            window.within("host-key-from").click("input", cx);
+            window.press("down", cx);
+            window.press("down", cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window.try_find("host-key-from-certificate").is_some(),
+                "粘贴私钥内容：有附带的证书"
+            );
+            window.within("host-key-from").click("input", cx);
+            window.press("up", cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("host-key-from-file", cx);
+            window.input("C:/keys/id_ed25519", cx);
+            window.click("host-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let host = cx.update(|cx| AppState::store(cx).list::<Host>().remove(0).doc);
+        assert_eq!(
+            host.auth,
+            Auth::Key {
+                source: KeySource::File {
+                    path: "C:/keys/id_ed25519".into(),
+                    certificate: String::new(),
+                }
+            }
+        );
+
+        // 再新建一台：默认就是密钥库中的那把
+        cx.update_window(handle, |_, window, cx| {
+            super::open_new(None, window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("host-address", cx);
+            window.input("10.0.0.6", cx);
+            window.click("host-username", cx);
+            window.input("ops", cx);
+            window.within("host-auth").click(1usize, cx);
+            window.render_frame(cx);
+            window.click("host-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let second = cx.update(|cx| {
+            AppState::store(cx)
+                .list::<Host>()
+                .into_iter()
+                .find(|h| h.doc.address == "10.0.0.6")
+                .unwrap()
+                .doc
+        });
+        assert_eq!(
+            second.auth,
+            Auth::Key {
+                source: KeySource::Library { key }
+            }
         );
     }
 }

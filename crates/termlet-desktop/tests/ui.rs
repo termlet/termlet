@@ -1793,7 +1793,7 @@ fn telnet_and_serial_hosts_are_saved_from_the_dialog(cx: &mut TestAppContext) {
         window.press("secondary-a", cx);
         window.input("9600", cx);
         window.render_frame(cx);
-        // 串口的分页：常规、终端、标签与备注
+        // 串口的分页：常规、终端、其他
         window.click("host-pages-1", cx);
         window.render_frame(cx);
         window.within("host-local-echo").click(1usize, cx);

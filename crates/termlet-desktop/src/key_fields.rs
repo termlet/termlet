@@ -1,16 +1,18 @@
-//! 一组私钥字段：来源（密钥库、私钥文件、粘贴的内容）与私钥密码；私钥文件可另指定 OpenSSH 证书文件
-//! （留空时连接时自动找同名的 `-cert.pub`），粘贴的私钥可附带证书（粘贴证书的一行或从文件读入，保存时检查是
-//! 用户证书、与私钥配对），密钥库的密钥附带证书时说明会先出示证书。
+//! 一组私钥字段：一个“私钥”下拉（上面一组直接列出密钥库中的密钥，下面一组是私钥文件、粘贴的内容）与私钥密码；
+//! 私钥文件可另指定 OpenSSH 证书文件（留空时连接时自动找同名的 `-cert.pub`），粘贴的私钥可附带证书（粘贴证书的一行或
+//! 从文件读入，保存时检查是用户证书、与私钥配对），密钥库的密钥附带证书时说明会先出示证书。
 //! 主机认证、命令行工具专用凭据、凭据档案都用它。
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::form::field;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::searchable_list::{SearchableGroup, SearchableVec};
+use gpui_kit::component::select::{SelectEvent, SelectState};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
-    PathPromptOptions, SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
+    PathPromptOptions, SharedString, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _,
 };
 use termlet_core::id::KeyId;
 use termlet_core::model::{KeyEntry, KeySource};
@@ -20,23 +22,24 @@ use termlet_core::sshcert::{self, CertError, CertKind};
 use termlet_core::sshkey::{self, KeyError};
 use termlet_core::store::Store;
 
-use crate::choice::{Choice, ChoiceState, choice_state, chosen};
+use crate::choice::Choice;
 use crate::key_dialogs::errors::describe_cert;
 use crate::prose::prose;
 use crate::t;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyFrom {
-    Library,
+/// “私钥”下拉的一项：密钥库中的一把，或私钥文件、粘贴的内容。
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum KeyPick {
+    Library(KeyId),
     File,
     Pasted,
 }
 
-const FROMS: [KeyFrom; 3] = [KeyFrom::Library, KeyFrom::File, KeyFrom::Pasted];
+/// 分了组的“私钥”下拉。
+type PickState = SelectState<SearchableVec<SearchableGroup<Choice<KeyPick>>>>;
 
 pub struct KeyFields {
-    pub from: KeyFrom,
-    library: Entity<ChoiceState<Option<KeyId>>>,
+    pick: Entity<PickState>,
     file: Entity<InputState>,
     /// 私钥文件的证书文件（可选）
     certificate: Entity<InputState>,
@@ -46,29 +49,54 @@ pub struct KeyFields {
     pub passphrase: Entity<InputState>,
     /// 已保存过粘贴的私钥（留空保持不变）
     saved_pasted: bool,
+    _pick_changed: Subscription,
 }
 
 impl KeyFields {
     /// `source` 是原来的私钥来源；`saved_pasted` / `saved_passphrase` 表示已保存过粘贴的私钥 / 私钥密码。
+    /// 换了下拉中的选择时调用 `changed`（之后所有者重画）。没有原来的来源时选密钥库中的第一把，密钥库空着时选私钥文件；
+    /// 原来的密钥已从密钥库中删掉时也选第一把（与之前的单选加下拉相同）。
     pub fn new<T: 'static>(
         source: Option<&KeySource>,
         saved_pasted: bool,
         saved_passphrase: bool,
         store: &Store,
+        changed: fn(&mut T, &mut Context<T>),
         window: &mut Window,
         cx: &mut Context<T>,
     ) -> Self {
-        let from = match source {
-            Some(KeySource::Library { .. }) => KeyFrom::Library,
-            Some(KeySource::File { .. }) => KeyFrom::File,
-            Some(KeySource::Pasted { .. }) => KeyFrom::Pasted,
-            None if store.list::<KeyEntry>().is_empty() => KeyFrom::File,
-            None => KeyFrom::Library,
+        let keys = key_choices(store);
+        let wanted = match source {
+            Some(KeySource::Library { key }) => Some(KeyPick::Library(key.clone())),
+            Some(KeySource::File { .. }) => Some(KeyPick::File),
+            Some(KeySource::Pasted { .. }) => Some(KeyPick::Pasted),
+            None => None,
         };
-        let selected = match source {
-            Some(KeySource::Library { key }) => Some(key.clone()),
-            _ => None,
+        // 密钥库那一组在前（有密钥时），私钥文件、粘贴的内容在后一组
+        let others = usize::from(!keys.is_empty());
+        let index = match &wanted {
+            Some(KeyPick::Pasted) => IndexPath::new(1).section(others),
+            Some(KeyPick::File) => IndexPath::new(0).section(others),
+            _ if keys.is_empty() => IndexPath::new(0).section(others),
+            Some(pick) => IndexPath::new(keys.iter().position(|c| &c.value == pick).unwrap_or(0)),
+            None => IndexPath::new(0),
         };
+        let mut groups = Vec::new();
+        if !keys.is_empty() {
+            groups.push(SearchableGroup::new(t!("host.key.library")).items(keys));
+        }
+        groups.push(SearchableGroup::new(t!("host.key.others")).items([
+            Choice::new(t!("host.key.file"), KeyPick::File),
+            Choice::new(t!("host.key.pasted"), KeyPick::Pasted),
+        ]));
+        let pick = cx.new(|cx| {
+            SelectState::new(SearchableVec::new(groups), Some(index), window, cx).searchable(true)
+        });
+        let pick_changed = cx.subscribe(&pick, move |this, _, _: &SelectEvent<_>, cx| {
+            changed(this, cx);
+            cx.notify();
+        });
+
         let (path, certificate) = match source {
             Some(KeySource::File { path, certificate }) => (path.clone(), certificate.clone()),
             _ => (String::new(), String::new()),
@@ -77,10 +105,9 @@ impl KeyFields {
             Some(KeySource::Pasted { certificate }) => certificate.clone(),
             _ => String::new(),
         };
-        let saved_pasted = saved_pasted && from == KeyFrom::Pasted;
+        let saved_pasted = saved_pasted && wanted == Some(KeyPick::Pasted);
         Self {
-            from,
-            library: choice_state(key_choices(store), &selected, true, window, cx),
+            pick,
             // 私钥文件有标签与“浏览…”（见 render），不要占位文字
             file: cx.new(|cx| InputState::new(window, cx).default_value(path)),
             certificate: cx.new(|cx| {
@@ -112,7 +139,17 @@ impl KeyFields {
                     })
             }),
             saved_pasted,
+            _pick_changed: pick_changed,
         }
+    }
+
+    /// 下拉中选的一项；还没有选（不该发生）时按私钥文件。
+    fn picked(&self, cx: &App) -> KeyPick {
+        self.pick
+            .read(cx)
+            .selected_value()
+            .cloned()
+            .unwrap_or(KeyPick::File)
     }
 
     /// 选定的私钥来源；粘贴的私钥写进 `pasted_edit`（留空时保持已保存的）。
@@ -121,12 +158,9 @@ impl KeyFields {
         pasted_edit: &mut SecretEdit,
         cx: &App,
     ) -> Result<KeySource, SharedString> {
-        match self.from {
-            KeyFrom::Library => chosen(&self.library, cx)
-                .flatten()
-                .map(|key| KeySource::Library { key })
-                .ok_or_else(|| t!("host.error.key_library_required")),
-            KeyFrom::File => {
+        match self.picked(cx) {
+            KeyPick::Library(key) => Ok(KeySource::Library { key }),
+            KeyPick::File => {
                 let path = self.file.read(cx).value().trim().to_string();
                 if path.is_empty() {
                     return Err(t!("host.error.key_file_required"));
@@ -134,7 +168,7 @@ impl KeyFields {
                 let certificate = self.certificate.read(cx).value().trim().to_string();
                 Ok(KeySource::File { path, certificate })
             }
-            KeyFrom::Pasted => {
+            KeyPick::Pasted => {
                 let text = self.pasted.read(cx).value().trim().to_string();
                 if text.is_empty() && !self.saved_pasted {
                     return Err(t!("host.error.key_pasted_required"));
@@ -253,121 +287,117 @@ impl KeyFields {
         .detach();
     }
 
-    /// 来源的单选与对应的字段。`fields` 从所有者中取出这一组字段（改来源时用），`changed` 在改了之后调用。
+    /// “私钥”下拉与选中的一项要填的字段（私钥文件、粘贴的内容与证书，私钥密码）。`fields` 从所有者中取出这一组字段
+    /// （选私钥文件时“浏览…”填路径用）。
     pub fn render<T: 'static>(
         &self,
         id: &'static str,
         store: &Store,
         fields: fn(&mut T) -> &mut KeyFields,
-        changed: fn(&mut T, &mut Context<T>),
         cx: &mut Context<T>,
     ) -> AnyElement {
-        let from = self.from;
-        let radio = RadioGroup::horizontal(id)
-            .children([
-                t!("host.key.library"),
-                t!("host.key.file"),
-                t!("host.key.pasted"),
-            ])
-            .selected_index(FROMS.iter().position(|f| *f == from))
-            .on_change(cx.listener(move |this, ix: &usize, _, cx| {
-                fields(this).from = FROMS[*ix];
-                changed(this, cx);
-                cx.notify();
-            }));
+        let picked = self.picked(cx);
         let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
-        let source = match from {
-            KeyFrom::Library if store.list::<KeyEntry>().is_empty() => div()
-                .text_sm()
-                .text_color(muted)
-                .child(prose(t!("host.key.library_empty")))
-                .into_any_element(),
-            KeyFrom::Library => field()
-                .label(t!("host.key.library_key"))
-                .child(
-                    v_flex()
-                        .gap_1()
-                        .child(crate::choice::select(&self.library))
-                        .when_some(self.library_certificate_note(store, cx), |this, note| {
-                            this.child(div().text_xs().text_color(muted).child(prose(note)))
-                        }),
-                )
-                .into_any_element(),
-            KeyFrom::File => v_flex()
-                .gap_3()
-                .child(
-                    field().label(t!("host.key.file")).child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().flex_1().min_w_0().child(
-                                Input::new(&self.file).id(SharedString::from(format!("{id}-file"))),
-                            ))
-                            .child(
-                                Button::new(SharedString::from(format!("{id}-file-browse")))
-                                    .outline()
-                                    .label(t!("keys.browse"))
-                                    .on_click(cx.listener(move |_, _, window, cx| {
-                                        Self::browse_file(fields, window, cx)
-                                    })),
-                            ),
-                    ),
-                )
-                .child(
-                    field()
-                        .label(t!("host.key.certificate"))
-                        .child(Input::new(&self.certificate)),
-                )
-                .into_any_element(),
-            KeyFrom::Pasted => v_flex()
-                .gap_3()
-                .child(
-                    field()
-                        .label(t!("host.key.pasted_content"))
-                        .child(Textarea::new(&self.pasted)),
-                )
-                .child(
-                    field()
-                        .label(t!("host.key.pasted_certificate_label"))
-                        .child(
-                            v_flex()
-                                .gap_1()
+        let library_note = match &picked {
+            KeyPick::Library(key) => library_certificate_note(store, key),
+            _ => None,
+        };
+        let pick = field().label(t!("host.key.label")).child(
+            v_flex()
+                .gap_1()
+                .child(crate::choice::select(&self.pick).id(id))
+                .when_some(library_note, |this, note| {
+                    this.child(div().text_xs().text_color(muted).child(prose(note)))
+                }),
+        );
+        let source = match picked {
+            KeyPick::Library(_) => None,
+            KeyPick::File => Some(
+                v_flex()
+                    .gap_3()
+                    .child(
+                        field().label(t!("host.key.file")).child(
+                            h_flex()
+                                .gap_2()
                                 .child(
-                                    h_flex()
-                                        .gap_2()
-                                        .child(div().flex_1().min_w_0().child(
-                                            Input::new(&self.pasted_certificate).id(
-                                                SharedString::from(format!("{id}-certificate")),
-                                            ),
-                                        ))
-                                        .child(
-                                            Button::new(SharedString::from(format!(
-                                                "{id}-certificate-browse"
-                                            )))
-                                            .outline()
-                                            .label(t!("keys.browse"))
-                                            .on_click(cx.listener(move |_, _, window, cx| {
-                                                Self::browse_certificate(fields, window, cx)
-                                            })),
-                                        ),
+                                    div().flex_1().min_w_0().child(
+                                        Input::new(&self.file)
+                                            .id(SharedString::from(format!("{id}-file"))),
+                                    ),
                                 )
-                                .when_some(
-                                    self.pasted_certificate_note(cx),
-                                    |this, (note, warn)| {
-                                        let color = if warn { danger } else { muted };
-                                        this.child(
-                                            div().text_xs().text_color(color).child(prose(note)),
-                                        )
-                                    },
+                                .child(
+                                    Button::new(SharedString::from(format!("{id}-file-browse")))
+                                        .outline()
+                                        .label(t!("keys.browse"))
+                                        .on_click(cx.listener(move |_, _, window, cx| {
+                                            Self::browse_file(fields, window, cx)
+                                        })),
                                 ),
                         ),
-                )
-                .into_any_element(),
+                    )
+                    .child(
+                        field()
+                            .label(t!("host.key.certificate"))
+                            .child(Input::new(&self.certificate)),
+                    )
+                    .into_any_element(),
+            ),
+            KeyPick::Pasted => Some(
+                v_flex()
+                    .gap_3()
+                    .child(
+                        field()
+                            .label(t!("host.key.pasted_content"))
+                            .child(Textarea::new(&self.pasted)),
+                    )
+                    .child(
+                        field()
+                            .label(t!("host.key.pasted_certificate_label"))
+                            .child(
+                                v_flex()
+                                    .gap_1()
+                                    .child(
+                                        h_flex()
+                                            .gap_2()
+                                            .child(div().flex_1().min_w_0().child(
+                                                Input::new(&self.pasted_certificate).id(
+                                                    SharedString::from(format!("{id}-certificate")),
+                                                ),
+                                            ))
+                                            .child(
+                                                Button::new(SharedString::from(format!(
+                                                    "{id}-certificate-browse"
+                                                )))
+                                                .outline()
+                                                .label(t!("keys.browse"))
+                                                .on_click(cx.listener(move |_, _, window, cx| {
+                                                    Self::browse_certificate(fields, window, cx)
+                                                })),
+                                            ),
+                                    )
+                                    .when_some(
+                                        self.pasted_certificate_note(cx),
+                                        |this, (note, warn)| {
+                                            let color = if warn { danger } else { muted };
+                                            this.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(color)
+                                                    .child(prose(note)),
+                                            )
+                                        },
+                                    ),
+                            ),
+                    )
+                    .into_any_element(),
+            ),
         };
+        let needs_passphrase = source.is_some();
         v_flex()
             .gap_3()
-            .child(field().label(t!("host.key.source")).child(radio))
-            .child(source)
-            .when(from != KeyFrom::Library, |this| {
+            .child(pick)
+            .children(source)
+            .when(needs_passphrase, |this| {
                 this.child(
                     field()
                         .label(t!("host.key.passphrase"))
@@ -404,21 +434,6 @@ impl KeyFields {
             (t!("host.key.pasted_certificate"), false)
         })
     }
-
-    /// 选中的密钥库密钥附带证书时的说明（过期的提醒替换）。
-    fn library_certificate_note(&self, store: &Store, cx: &App) -> Option<SharedString> {
-        let key = chosen(&self.library, cx).flatten()?;
-        let entry = store.get::<KeyEntry>(&key)?;
-        let certificate = sshcert::parse(&entry.doc.certificate).ok()?;
-        let expired = sshcert::CertInfo::of(&certificate)
-            .valid_before
-            .is_some_and(|at| at <= sshcert::now_secs());
-        Some(if expired {
-            t!("host.key.library_certificate_expired")
-        } else {
-            t!("host.key.library_certificate")
-        })
-    }
 }
 
 /// 粘贴的私钥在保存时就检查：认不出、不支持、私钥密码不对时说明原因。
@@ -435,8 +450,22 @@ pub fn check_private_key(text: &SecretString, passphrase: &SecretEdit) -> Result
     }
 }
 
+/// 密钥库中的密钥附带证书时的说明（过期的提醒替换）。
+fn library_certificate_note(store: &Store, key: &KeyId) -> Option<SharedString> {
+    let entry = store.get::<KeyEntry>(key)?;
+    let certificate = sshcert::parse(&entry.doc.certificate).ok()?;
+    let expired = sshcert::CertInfo::of(&certificate)
+        .valid_before
+        .is_some_and(|at| at <= sshcert::now_secs());
+    Some(if expired {
+        t!("host.key.library_certificate_expired")
+    } else {
+        t!("host.key.library_certificate")
+    })
+}
+
 /// 密钥库的选项：写作"名称（类型）"，类型去掉 `ssh-` 前缀。
-fn key_choices(store: &Store) -> Vec<Choice<Option<KeyId>>> {
+fn key_choices(store: &Store) -> Vec<Choice<KeyPick>> {
     let mut keys = store.list::<KeyEntry>();
     keys.sort_by_key(|k| k.doc.name.to_lowercase());
     keys.into_iter()
@@ -449,7 +478,7 @@ fn key_choices(store: &Store) -> Vec<Choice<Option<KeyId>>> {
                 .to_string();
             Choice::new(
                 t!("choice.name_with_detail", name = k.doc.name, detail = kind),
-                Some(k.id),
+                KeyPick::Library(k.id),
             )
         })
         .collect()
@@ -495,6 +524,7 @@ mod tests {
                         saved,
                         false,
                         &store,
+                        |_, _| {},
                         window,
                         cx,
                     ))
@@ -559,6 +589,7 @@ mod tests {
                         true,
                         false,
                         &store,
+                        |_, _| {},
                         window,
                         cx,
                     ))

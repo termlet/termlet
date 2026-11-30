@@ -148,6 +148,7 @@ impl ProfileForm {
             saved_private_key,
             saved_passphrase,
             &store,
+            |_, _| {},
             window,
             cx,
         );
@@ -339,7 +340,6 @@ impl Render for ProfileForm {
                 "profile-key-from",
                 &store,
                 |this: &mut Self| &mut this.key,
-                |_, _| {},
                 cx,
             ),
             AuthKind::Agent => div()
