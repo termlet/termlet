@@ -299,6 +299,14 @@ impl Render for LocalPage {
         let radius = theme.radius;
         let targets = self.targets();
         let default_key = self.default_key(&targets);
+        let add = Button::new("settings-shell-new")
+            .outline()
+            .small()
+            .icon(IconName::Plus)
+            .label(t!("local_shell.new"))
+            .on_click(cx.listener(|this, _, window, cx| this.edit_custom(None, window, cx)));
+        // 列表在时“添加”在列表标题行的行尾（与主机 CA 一致），没有列表时单独一行
+        let mut add = Some(add);
         let mut form = v_form();
         if self.detected.is_none() {
             form = form.child(
@@ -474,49 +482,36 @@ impl Render for LocalPage {
                         )
                     })
             });
+            let header = h_flex()
+                .gap_2()
+                .child(super::section::subheading(t!("local_shell.shown_label")).flex_1())
+                .children(
+                    add.take()
+                        .map(|add| hits.mark(div().child(add), "settings-shell-new", cx)),
+                );
             form = form.child(
                 hits.mark(
-                    field()
-                        .label(t!("local_shell.shown_label"))
-                        .description(prose(t!("local_shell.shown_hint")))
-                        .child(
-                            v_flex()
-                                .border_1()
-                                .border_color(border)
-                                .rounded(radius)
-                                .overflow_hidden()
-                                .children(rows),
-                        ),
+                    field().child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(header)
+                            .child(
+                                v_flex()
+                                    .border_1()
+                                    .border_color(border)
+                                    .rounded(radius)
+                                    .overflow_hidden()
+                                    .children(rows),
+                            )
+                            .child(super::section::hint(t!("local_shell.shown_hint"), cx)),
+                    ),
                     "settings-shells-shown",
                     cx,
                 ),
             );
         }
-        form.child(
-            hits.mark(
-                field().child(
-                    h_flex().child(
-                        Button::new("settings-shell-new")
-                            .outline()
-                            .small()
-                            .icon(IconName::Plus)
-                            .label(t!("local_shell.new"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.edit_custom(None, window, cx)
-                            })),
-                    ),
-                ),
-                "settings-shell-new",
-                cx,
-            ),
-        )
-        .child(
-            field().child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("local_shell.settings_hint"))),
-            ),
+        form.children(
+            add.map(|add| hits.mark(field().child(h_flex().child(add)), "settings-shell-new", cx)),
         )
         .map(|form| match self.folder_menu.clone() {
             Some(section) => {

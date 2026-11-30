@@ -1513,11 +1513,11 @@ backup_ui.page.full_title:
   ja: 完全バックアップ
   ko: 전체 백업
 backup_ui.page.full_description:
-  zh-CN: 完整备份把主机、分组、凭据、密钥、凭据档案、快捷命令、端口转发、工作区、终端配色、设置、主机指纹与命令历史导出为一个用密码加密的文件，可在另一台电脑上恢复（换机或重装后迁移）。
-  en: A full backup exports hosts, groups, credentials, keys, credential profiles, snippets, port forwards, workspaces, color schemes, settings, host keys and command history into one password-encrypted file that can be restored on another computer (when moving or reinstalling).
-  zh-TW: 完整備份把主機、群組、認證資訊、金鑰、認證資訊設定檔、快速指令、連接埠轉送、工作區、終端機配色、設定、主機指紋與指令歷史記錄匯出為一個用密碼加密的檔案，可在另一台電腦上還原（換電腦或重新安裝後移轉）。
-  ja: 完全バックアップでは、ホスト、グループ、認証情報、鍵、認証プロファイル、スニペット、ポート転送、ワークスペース、ターミナルの配色、設定、ホストキー、コマンド履歴を、パスワードで暗号化した 1 つのファイルにエクスポートします。別のコンピューターで復元できます（コンピューターの買い替えや再インストール後の移行に）。
-  ko: 전체 백업은 호스트, 그룹, 자격 증명, 키, 자격 증명 프로필, 스니펫, 포트 포워딩, 작업 영역, 터미널 색 구성표, 설정, 호스트 키, 명령 기록을 비밀번호로 암호화한 하나의 파일로 내보냅니다. 다른 컴퓨터에서 복원할 수 있습니다(컴퓨터를 바꾸거나 다시 설치한 후 옮길 때).
+  zh-CN: 把主机、凭据、密钥、快捷命令与设置导出为一个加密文件，换电脑时恢复。
+  en: Exports hosts, credentials, keys, snippets and settings to one encrypted file to restore on another computer.
+  zh-TW: 把主機、認證資訊、金鑰、快速指令與設定匯出為一個加密檔案，換電腦時還原。
+  ja: ホスト、認証情報、鍵、スニペット、設定を 1 つの暗号化ファイルにエクスポートし、別のコンピューターで復元できます。
+  ko: 호스트, 자격 증명, 키, 스니펫, 설정을 암호화된 파일 하나로 내보내 다른 컴퓨터에서 복원합니다.
 backup_ui.page.create:
   zh-CN: 创建备份…
   en: Create Backup…
@@ -1597,11 +1597,11 @@ backup_ui.page.summary_no_audit:
   ja: 監査ログは含みません（復元後もこのコンピューターの監査ログが残ります）。
   ko: 감사 로그는 포함하지 않습니다(복원 후에도 이 컴퓨터의 감사 로그가 유지됨).
 backup_ui.page.restore_warning:
-  zh-CN: 恢复会替换当前的全部数据（主机、凭据、密钥、快捷命令、设置等），正在运行的端口转发会停止，已打开的终端不受影响。恢复前会自动保存一份当前数据的快照，可在下方的本机快照中回退。
-  en: Restoring replaces all current data (hosts, credentials, keys, snippets, settings and more). Running port forwards are stopped; open terminals aren’t affected. A snapshot of the current data is saved first, so you can roll back from the local snapshots below.
-  zh-TW: 還原會取代目前的全部資料（主機、認證資訊、金鑰、快速指令、設定等），執行中的連接埠轉送會停止，已開啟的終端機不受影響。還原前會自動儲存一份目前資料的快照，可在下方的本機快照中回復。
-  ja: 復元すると現在のすべてのデータ（ホスト、認証情報、鍵、スニペット、設定など）が置き換えられ、実行中のポート転送は停止します。開いているターミナルには影響しません。復元の前に現在のデータのスナップショットが自動で保存されるため、下のローカルスナップショットから元に戻せます。
-  ko: 복원하면 현재의 모든 데이터(호스트, 자격 증명, 키, 스니펫, 설정 등)가 바뀌고, 실행 중인 포트 포워딩은 중지됩니다. 열려 있는 터미널에는 영향이 없습니다. 복원 전에 현재 데이터의 스냅샷이 자동으로 저장되므로 아래의 로컬 스냅샷에서 되돌릴 수 있습니다.
+  zh-CN: 恢复会替换当前的全部数据，运行中的端口转发会停止；恢复前会自动保存快照。
+  en: Restoring replaces all current data and stops running port forwards; a snapshot is saved first.
+  zh-TW: 還原會取代目前的全部資料，執行中的連接埠轉送會停止；還原前會自動儲存快照。
+  ja: 復元すると現在のデータがすべて置き換わり、実行中のポート転送は停止します。復元の前にスナップショットを自動で保存します。
+  ko: 복원하면 현재 데이터가 모두 바뀌고 실행 중인 포트 포워딩이 중지됩니다. 복원 전에 스냅샷을 자동으로 저장합니다.
 backup_ui.page.restore_submit:
   zh-CN: 替换并恢复
   en: Replace and Restore
@@ -1639,11 +1639,11 @@ backup_ui.page.keep:
   ja: 自動スナップショットの保持数
   ko: 보관할 자동 스냅샷 수
 backup_ui.page.keep_hint:
-  zh-CN: "%{min}–%{max} 份。手动保存的，以及导入、恢复、升级、云同步之前保存的快照另外各自保留最近的几份。"
-  en: "%{min}–%{max}. Manual snapshots and those saved before importing, restoring, upgrading and cloud sync are kept separately."
-  zh-TW: "%{min}–%{max} 份。手動儲存的，以及匯入、還原、升級、雲端同步之前儲存的快照另外各自保留最近的幾份。"
-  ja: "%{min}～%{max} 個。手動で保存したスナップショットと、インポート、復元、アップグレード、クラウド同期の前に保存したスナップショットは、それぞれ別に最新のものをいくつか保持します。"
-  ko: "%{min}~%{max}개. 수동으로 저장한 스냅샷과 가져오기, 복원, 업그레이드, 클라우드 동기화 전에 저장한 스냅샷은 각각 따로 최근 몇 개를 보관합니다."
+  zh-CN: "%{min}–%{max} 份；手动、导入、恢复等之前保存的快照另算。"
+  en: "%{min}–%{max}. Snapshots saved by hand or before imports, restores and the like are kept separately."
+  zh-TW: "%{min}–%{max} 份；手動、匯入、還原等之前儲存的快照另外計算。"
+  ja: "%{min}～%{max} 件。手動や、インポート・復元などの前に保存したスナップショットは別に数えます。"
+  ko: "%{min}–%{max}개. 직접 저장하거나 가져오기, 복원 등의 전에 저장한 스냅샷은 따로 셉니다."
 backup_ui.page.keep_invalid:
   zh-CN: 自动快照保留的份数应为 %{min}–%{max}。
   en: Daily snapshots to keep must be %{min}–%{max}.
@@ -1651,11 +1651,11 @@ backup_ui.page.keep_invalid:
   ja: 自動スナップショットの保持数は %{min}～%{max} にしてください。
   ko: 보관할 자동 스냅샷 수는 %{min}~%{max} 사이여야 합니다.
 backup_ui.page.snapshot_hint:
-  zh-CN: 快照保存在数据目录的 backups 文件夹中，内容没有变化时不重复保存；恢复、导入主机、升级到新版本之前也会自动保存一份。快照中的凭据仍由这台电脑的主密钥加密，只能在这台电脑上恢复，迁移到其他电脑请用上面的完整备份。
-  en: Snapshots are stored in the backups folder of the data directory and aren’t saved again when nothing has changed. A snapshot is also saved before restoring, importing hosts and upgrading to a new version. Credentials in snapshots stay encrypted with this computer’s master key, so they can only be restored here. To move to another computer, use the full backup above.
-  zh-TW: 快照儲存在資料目錄的 backups 資料夾中，內容沒有變化時不重複儲存；還原、匯入主機、升級到新版本之前也會自動儲存一份。快照中的認證資訊仍由這台電腦的主金鑰加密，只能在這台電腦上還原，移轉到其他電腦請用上面的完整備份。
-  ja: スナップショットはデータフォルダーの backups フォルダーに保存され、内容が変わっていないときは重複して保存しません。復元、ホストのインポート、新しいバージョンへのアップグレードの前にも自動で保存されます。スナップショット内の認証情報は引き続きこのコンピューターのマスターキーで暗号化されているため、このコンピューターでしか復元できません。別のコンピューターへ移行するには、上の完全バックアップを使ってください。
-  ko: 스냅샷은 데이터 폴더의 backups 폴더에 저장되며, 내용이 바뀌지 않았으면 다시 저장하지 않습니다. 복원, 호스트 가져오기, 새 버전으로 업그레이드하기 전에도 자동으로 저장됩니다. 스냅샷의 자격 증명은 계속 이 컴퓨터의 마스터 키로 암호화되어 있어 이 컴퓨터에서만 복원할 수 있습니다. 다른 컴퓨터로 옮기려면 위의 전체 백업을 사용하세요.
+  zh-CN: 快照只能在这台电脑上恢复；换电脑请用上面的完整备份。
+  en: Snapshots can be restored only on this computer; use a full backup above to move to another one.
+  zh-TW: 快照只能在這台電腦上還原；換電腦請用上面的完整備份。
+  ja: スナップショットはこのコンピューターでのみ復元できます。別のコンピューターに移るには上の完全バックアップを使ってください。
+  ko: 스냅샷은 이 컴퓨터에서만 복원할 수 있습니다. 다른 컴퓨터로 옮기려면 위의 전체 백업을 사용하세요.
 backup_ui.page.snapshot_now:
   zh-CN: 立即保存快照
   en: Save Snapshot Now
@@ -1778,11 +1778,23 @@ backup_ui.schedule.title:
   ja: 定期バックアップ
   ko: 예약 백업
 backup_ui.schedule.description:
-  zh-CN: 按计划自动创建完整备份，存到指定的文件夹（可以是网盘的同步目录），保留最近几份。Termlet 运行时到点备份；到点时没有运行的，下次启动后补做一次。
-  en: Creates full backups automatically on a schedule and keeps the latest few in a folder you choose (which can be a cloud drive's synced folder). Backups run on time while Termlet is running; a missed one is made once after the next start.
-  zh-TW: 依排程自動建立完整備份，存到指定的資料夾（可以是雲端硬碟的同步目錄），保留最近幾份。Termlet 執行時到點備份；到點時沒有執行的，下次啟動後補做一次。
-  ja: スケジュールに従って完全バックアップを自動で作成し、指定したフォルダー（クラウドストレージの同期フォルダーでも可）に保存して、最新のいくつかを保持します。Termlet の実行中は予定の時刻にバックアップし、その時刻に実行していなかった場合は次回の起動後に一度だけ実行します。
-  ko: 일정에 따라 전체 백업을 자동으로 만들어 지정한 폴더(클라우드 드라이브의 동기화 폴더도 가능)에 저장하고 최근 몇 개를 보관합니다. Termlet이 실행 중이면 예정된 시간에 백업하고, 그 시간에 실행 중이 아니었다면 다음에 시작한 후 한 번 백업합니다.
+  zh-CN: 按计划自动创建完整备份，保留最近几份；到点没运行的，下次启动后补做。
+  en: Creates full backups on a schedule and keeps the latest few; a missed backup runs at the next start.
+  zh-TW: 依排程自動建立完整備份，保留最近幾份；到點沒執行的，下次啟動後補做。
+  ja: スケジュールに従って完全バックアップを作成し、最新のいくつかを保持します。予定の時刻に実行していなければ次回の起動後に行います。
+  ko: 일정에 따라 전체 백업을 만들고 최근 몇 개를 보관합니다. 예정된 시간에 실행 중이 아니었다면 다음에 시작한 후 백업합니다.
+backup_ui.schedule.enabled_status:
+  zh-CN: 已启用
+  en: "On"
+  zh-TW: 已啟用
+  ja: オン
+  ko: 켜짐
+backup_ui.schedule.paused_status:
+  zh-CN: 已暂停
+  en: Paused
+  zh-TW: 已暫停
+  ja: 一時停止中
+  ko: 일시 중지됨
 backup_ui.schedule.setup:
   zh-CN: 设置定时备份…
   en: Set Up Scheduled Backups…
@@ -1802,11 +1814,11 @@ backup_ui.schedule.folder_placeholder:
   ja: フォルダーを選択するか、完全なパスを入力
   ko: 폴더를 선택하거나 전체 경로 입력
 backup_ui.schedule.folder_hint:
-  zh-CN: 备份的文件名为 termlet-auto-日期-时间.termlet-backup；清理旧备份时只删这样的文件，手动保存的备份与其他文件都不动。
-  en: Backups are named termlet-auto-date-time.termlet-backup; only such files are removed when old backups are cleaned up, never manual backups or other files.
-  zh-TW: 備份的檔名為 termlet-auto-日期-時間.termlet-backup；清除舊備份時只刪除這樣的檔案，手動儲存的備份與其他檔案都不動。
-  ja: バックアップのファイル名は termlet-auto-日付-時刻.termlet-backup です。古いバックアップを整理するときはこの名前のファイルだけを削除し、手動で保存したバックアップやほかのファイルには触れません。
-  ko: 백업 파일 이름은 termlet-auto-날짜-시간.termlet-backup입니다. 오래된 백업을 정리할 때는 이런 이름의 파일만 삭제하며, 수동으로 저장한 백업이나 다른 파일은 건드리지 않습니다.
+  zh-CN: 可以是网盘的同步目录；清理旧备份时只删定时备份的文件。
+  en: Can be a cloud drive's synced folder; cleanup removes only scheduled backup files.
+  zh-TW: 可以是雲端硬碟的同步目錄；清理舊備份時只刪定時備份的檔案。
+  ja: クラウドストレージの同期フォルダーでもかまいません。古いバックアップの整理では定期バックアップのファイルだけを削除します。
+  ko: 클라우드 드라이브의 동기화 폴더도 됩니다. 오래된 백업을 정리할 때는 예약 백업 파일만 삭제합니다.
 backup_ui.schedule.browse:
   zh-CN: 浏览…
   en: Browse…
@@ -1904,11 +1916,11 @@ backup_ui.schedule.password:
   ja: バックアップのパスワード
   ko: 백업 비밀번호
 backup_ui.schedule.password_hint:
-  zh-CN: 定时备份的文件用这个密码加密，恢复时需要输入，忘记后无法解开。它经保险库加密后保存在这台电脑上。
-  en: Scheduled backups are encrypted with this password, which you’ll need to restore them and can’t be recovered if forgotten. It’s kept on this computer, encrypted by the vault.
-  zh-TW: 定時備份的檔案用這個密碼加密，還原時需要輸入，忘記後無法解開。它經保險庫加密後儲存在這台電腦上。
-  ja: 定期バックアップのファイルはこのパスワードで暗号化され、復元時に入力が必要です。忘れると復号できません。パスワードは保管庫で暗号化してこのコンピューターに保存されます。
-  ko: 예약 백업 파일은 이 비밀번호로 암호화되며, 복원할 때 입력해야 합니다. 잊어버리면 열 수 없습니다. 비밀번호는 보관함으로 암호화되어 이 컴퓨터에 저장됩니다.
+  zh-CN: 用这个密码加密，恢复时要输入，忘记后无法解开。
+  en: Backups are encrypted with this password; you need it to restore, and it can't be recovered.
+  zh-TW: 用這個密碼加密，還原時要輸入，忘記後無法解開。
+  ja: このパスワードで暗号化します。復元時に入力が必要で、忘れると復号できません。
+  ko: 이 비밀번호로 암호화합니다. 복원할 때 입력해야 하며 잊어버리면 풀 수 없습니다.
 backup_ui.schedule.password_keep_hint:
   zh-CN: 留空则沿用原来的密码；填写则之后的备份改用新密码（已有的备份仍用原来的密码）。
   en: Leave empty to keep the current password; a new one applies to later backups (existing backups keep the old password).

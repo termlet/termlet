@@ -29,7 +29,7 @@ use crate::app_state::AppState;
 use crate::backup_ui::{PasswordCheck, PasswordPair, errors};
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::prose::prose;
-use crate::settings::section;
+use crate::settings::section::{self, Tone};
 use crate::t;
 
 /// 新设置时的默认时间：凌晨 3 点。
@@ -710,26 +710,34 @@ impl BackupPage {
         hits: &crate::settings::search::Hits,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let muted = cx.theme().muted_foreground;
         let busy = self.busy.is_some();
-        let body = match (&self.schedule.status.config, self.schedule.editing) {
-            (_, true) => self.render_schedule_form(cx),
+        // 说明的行尾写开没开：没有设置时是“设置定时备份…”，设置了是“已启用”（密码解不开时“已暂停”）
+        let (trailing, body) = match (&self.schedule.status.config, self.schedule.editing) {
+            (_, true) => (None, Some(self.render_schedule_form(cx))),
             (Some(config), false) => {
                 let config = config.clone();
-                self.render_schedule_status(&config, cx)
+                let status = if self.schedule.status.password_lost {
+                    section::status(Tone::Attention, t!("backup_ui.schedule.paused_status"), cx)
+                } else {
+                    section::status(Tone::Neutral, t!("backup_ui.schedule.enabled_status"), cx)
+                };
+                (
+                    Some(status.into_any_element()),
+                    Some(self.render_schedule_status(&config, cx)),
+                )
             }
-            (None, false) => h_flex()
-                .child(
+            (None, false) => (
+                Some(
                     Button::new("schedule-setup")
                         .outline()
                         .small()
                         .label(t!("backup_ui.schedule.setup"))
                         .disabled(busy)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.schedule_edit(window, cx)),
-                        ),
-                )
-                .into_any_element(),
+                        .on_click(cx.listener(|this, _, window, cx| this.schedule_edit(window, cx)))
+                        .into_any_element(),
+                ),
+                None,
+            ),
         };
         let message = self
             .schedule
@@ -750,13 +758,13 @@ impl BackupPage {
                 "backup-schedule",
                 cx,
             ))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("backup_ui.schedule.description"))),
-            )
-            .child(body)
+            .child(section::action_row(
+                None,
+                Some(t!("backup_ui.schedule.description")),
+                trailing,
+                cx,
+            ))
+            .children(body)
             .children(message)
     }
 }

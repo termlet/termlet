@@ -257,6 +257,12 @@ settings.section.connection_advanced:
   zh-TW: ssh-agent、X11 與本機代理
   ja: ssh-agent、X11 とローカルプロキシ
   ko: ssh-agent, X11 및 로컬 프록시
+settings.connection_advanced_hint:
+  zh-CN: 这一节的设置只对这台电脑生效。
+  en: Settings in this section apply to this computer only.
+  zh-TW: 這一節的設定只對這台電腦生效。
+  ja: このセクションの設定はこのコンピューターにのみ適用されます。
+  ko: 이 섹션의 설정은 이 컴퓨터에만 적용됩니다.
 settings.section.app_lock:
   zh-CN: 应用锁
   en: App lock
@@ -858,17 +864,23 @@ settings.snippet_copied:
   ja: "%{shell} の設定スニペットをコピーしました"
   ko: "%{shell} 설정 코드를 복사했습니다"
 settings.keepalive:
-  zh-CN: 保活间隔（秒，0 为关闭）
-  en: Keepalive interval (seconds, 0 turns it off)
-  zh-TW: 保持連線間隔（秒，0 為關閉）
-  ja: キープアライブの間隔（秒、0 で無効）
-  ko: 연결 유지 간격(초, 0이면 사용 안 함)
+  zh-CN: 保活间隔
+  en: Keepalive interval
+  zh-TW: 保持連線間隔
+  ja: キープアライブの間隔
+  ko: 연결 유지 간격
 settings.keepalive_hint:
-  zh-CN: 修改后对新建的连接生效。
-  en: Applies to new connections.
-  zh-TW: 修改後對新建立的連線生效。
-  ja: 変更は新しい接続から適用されます。
-  ko: 변경 사항은 새 연결부터 적용됩니다.
+  zh-CN: 0 为关闭；修改后对新建的连接生效。
+  en: 0 turns it off. Applies to new connections.
+  zh-TW: 0 為關閉；修改後對新建立的連線生效。
+  ja: 0 で無効になります。変更は新しい接続から適用されます。
+  ko: 0이면 사용하지 않습니다. 변경 사항은 새 연결부터 적용됩니다.
+settings.seconds_unit:
+  zh-CN: 秒
+  en: s
+  zh-TW: 秒
+  ja: 秒
+  ko: 초
 settings.auto_reconnect:
   zh-CN: 连接意外断开时自动重连
   en: Reconnect automatically when a connection drops
@@ -882,11 +894,11 @@ settings.detect_os:
   ja: 接続後にリモートの OS を識別
   ko: 연결 후 원격 시스템 식별
 settings.detect_os_hint:
-  zh-CN: SSH 连接成功后在这条连接上另开通道执行一次只读命令（uname 与读取 /etc/os-release），主机列表与 Tab 显示系统的标志。不经过终端，不在服务器上留下任何东西；只用一个通道的主机不识别。
-  en: After an SSH connection is made, runs one read-only command on it in a separate channel (uname and reading /etc/os-release) so the host list and tabs can show the system's logo. Nothing goes through the terminal or is left on the server; hosts that use a single channel are skipped.
-  zh-TW: SSH 連線成功後在這條連線上另開通道執行一次唯讀指令（uname 與讀取 /etc/os-release），主機清單與分頁顯示系統的標誌。不經過終端機，不在伺服器上留下任何東西；只用一個通道的主機不識別。
-  ja: SSH 接続に成功すると、その接続上の別チャネルで読み取り専用のコマンドを 1 回実行し（uname と /etc/os-release の読み取り）、ホスト一覧とタブに OS のロゴを表示します。ターミナルは経由せず、サーバーには何も残しません。チャネルを 1 つしか使えないホストでは識別しません。
-  ko: SSH 연결에 성공하면 그 연결에서 별도의 채널을 열어 읽기 전용 명령을 한 번 실행하고(uname 및 /etc/os-release 읽기), 호스트 목록과 탭에 시스템 로고를 표시합니다. 터미널을 거치지 않으며 서버에 아무것도 남기지 않습니다. 채널을 하나만 쓰는 호스트는 식별하지 않습니다.
+  zh-CN: 连接成功后另开通道读一次系统信息，不经过终端。
+  en: After connecting, reads the system once over a separate channel, not through the terminal.
+  zh-TW: 連線成功後另開通道讀取一次系統資訊，不經過終端機。
+  ja: 接続後に別のチャネルでシステム情報を一度読み取ります。ターミナルは通しません。
+  ko: 연결 후 별도의 채널로 시스템 정보를 한 번 읽으며 터미널을 거치지 않습니다.
 settings.agent_path:
   zh-CN: ssh-agent 地址
   en: ssh-agent address
@@ -894,11 +906,11 @@ settings.agent_path:
   ja: ssh-agent のアドレス
   ko: ssh-agent 주소
 settings.agent_path_hint:
-  zh-CN: 留空时自动查找（SSH_AUTH_SOCK、Windows 的 OpenSSH agent 服务、Pageant）。使用 1Password、Bitwarden 等的 agent 时填写它们的管道或套接字。
-  en: Leave empty to find one automatically (SSH_AUTH_SOCK, the Windows OpenSSH agent service, Pageant). For agents such as 1Password or Bitwarden, enter their pipe or socket.
-  zh-TW: 留空時自動尋找（SSH_AUTH_SOCK、Windows 的 OpenSSH agent 服務、Pageant）。使用 1Password、Bitwarden 等的 agent 時填寫它們的管道或通訊端。
-  ja: 空欄の場合は自動的に探します（SSH_AUTH_SOCK、Windows の OpenSSH agent サービス、Pageant）。1Password や Bitwarden などの agent を使う場合は、そのパイプまたはソケットを入力します。
-  ko: 비워 두면 자동으로 찾습니다(SSH_AUTH_SOCK, Windows의 OpenSSH agent 서비스, Pageant). 1Password, Bitwarden 등의 agent를 사용하려면 해당 파이프나 소켓을 입력하세요.
+  zh-CN: 留空时自动查找；用 1Password 等的 agent 时填它的管道或套接字。
+  en: Leave empty to find one automatically; for agents such as 1Password, enter their pipe or socket.
+  zh-TW: 留空時自動尋找；使用 1Password 等的 agent 時填寫它的管道或通訊端。
+  ja: 空欄なら自動で探します。1Password などの agent では、そのパイプまたはソケットを入力します。
+  ko: 비워 두면 자동으로 찾습니다. 1Password 등의 agent는 해당 파이프나 소켓을 입력하세요.
 settings.agent_path_placeholder:
   zh-CN: 例如 \\.\pipe\openssh-ssh-agent
   en: For example \\.\pipe\openssh-ssh-agent
@@ -984,11 +996,11 @@ settings.data_dir:
   ja: データフォルダー
   ko: 데이터 폴더
 settings.data_dir_portable:
-  zh-CN: 便携版的数据保存在程序旁边的 data 文件夹，整个 Termlet 文件夹可以一起带走。删除程序旁边的 portable.txt 后，数据改为保存在系统的默认位置（不会自动搬过去）。
-  en: The portable version keeps its data in the data folder next to the program, so you can take the whole Termlet folder with you. If you delete portable.txt next to the program, data is kept in the system's default location instead (existing data isn't moved).
-  zh-TW: 可攜版的資料儲存在程式旁的 data 資料夾，整個 Termlet 資料夾可以一起帶走。刪除程式旁的 portable.txt 後，資料改為儲存在系統的預設位置（不會自動搬移過去）。
-  ja: ポータブル版のデータはプログラムと同じ場所の data フォルダーに保存されるため、Termlet フォルダーごと持ち運べます。プログラムと同じ場所にある portable.txt を削除すると、データはシステムのデフォルトの場所に保存されるようになります（既存のデータは自動では移動しません）。
-  ko: 포터블 버전은 데이터를 프로그램 옆의 data 폴더에 저장하므로 Termlet 폴더를 통째로 가지고 다닐 수 있습니다. 프로그램 옆의 portable.txt를 삭제하면 데이터가 시스템의 기본 위치에 저장됩니다(기존 데이터는 자동으로 옮기지 않음).
+  zh-CN: 便携版的数据在程序旁边的 data 文件夹，整个文件夹可以一起带走。
+  en: The portable version keeps its data in the data folder next to the program, so you can take the whole folder with you.
+  zh-TW: 可攜版的資料在程式旁邊的 data 資料夾，整個資料夾可以一起帶走。
+  ja: ポータブル版のデータはプログラムと同じ場所の data フォルダーにあり、フォルダーごと持ち運べます。
+  ko: 포터블 버전의 데이터는 프로그램 옆의 data 폴더에 있으며, 폴더째 가지고 다닐 수 있습니다.
 settings.open_data_dir:
   zh-CN: 打开
   en: Open
@@ -1308,11 +1320,11 @@ settings.nav.shortcuts:
   ja: キーボードショートカット
   ko: 바로 가기 키
 settings.keys.hint:
-  zh-CN: 点“+”后按下新的按键。快捷键由 Termlet 处理，不再发给远端；需要带 Ctrl 或 Alt（F1–F24，以及 Shift 加 Insert、Delete、Home、End、PageUp、PageDown 除外）。
-  en: Click + and press the new keys. Shortcuts are handled by Termlet and no longer sent to the server. They need Ctrl or Alt, except F1–F24 and Shift with Insert, Delete, Home, End, Page Up or Page Down.
-  zh-TW: 按「+」後按下新的按鍵。快速鍵由 Termlet 處理，不再傳送給遠端；需要搭配 Ctrl 或 Alt（F1–F24，以及 Shift 加 Insert、Delete、Home、End、PageUp、PageDown 除外）。
-  ja: 「+」をクリックしてから新しいキーを押します。ショートカットキーは Termlet が処理し、リモートには送られません。Ctrl または Alt との組み合わせが必要です（F1～F24 と、Shift と Insert、Delete、Home、End、PageUp、PageDown の組み合わせを除く）。
-  ko: +를 클릭한 후 새 키를 누르세요. 바로 가기 키는 Termlet이 처리하며 원격으로 보내지 않습니다. Ctrl 또는 Alt와 함께 눌러야 합니다(F1~F24, 그리고 Shift와 Insert, Delete, Home, End, PageUp, PageDown의 조합은 예외).
+  zh-CN: 点“+”后按下新的按键；快捷键不再发给远端，要带 Ctrl 或 Alt。
+  en: Click + and press the new keys. Shortcuts aren't sent to the server and need Ctrl or Alt.
+  zh-TW: 按「+」後按下新的按鍵；快速鍵不再傳送給遠端，要搭配 Ctrl 或 Alt。
+  ja: 「+」をクリックしてから新しいキーを押します。ショートカットキーはリモートに送られず、Ctrl か Alt との組み合わせが必要です。
+  ko: +를 클릭한 후 새 키를 누르세요. 바로 가기 키는 원격으로 보내지 않으며 Ctrl 또는 Alt와 함께 눌러야 합니다.
 settings.keys.fixed:
   zh-CN: 不能修改的快捷键
   en: Fixed shortcuts
@@ -1338,17 +1350,17 @@ settings.keys.needs_modifier:
   ja: "%{key} はショートカットキーにできません：入力の妨げにならないよう Ctrl または Alt と組み合わせてください。"
   ko: "%{key}은(는) 바로 가기 키로 쓸 수 없습니다. 입력에 방해가 되지 않도록 Ctrl 또는 Alt와 함께 지정하세요."
 settings.keys.hint_mac:
-  zh-CN: 点“+”后按下新的按键。快捷键由 Termlet 处理，不再发给远端；需要带 ⌘ 或 Control（F1–F24，以及 Shift 加 Delete、Home、End、PageUp、PageDown 除外）。Option 用来输入字符，不能单独作为修饰键。
-  en: Click + and press the new keys. Shortcuts are handled by Termlet and no longer sent to the server. They need ⌘ or Control, except F1–F24 and Shift with Delete, Home, End, Page Up or Page Down. Option is for typing characters and can't be the only modifier.
-  zh-TW: 按「+」後按下新的按鍵。快速鍵由 Termlet 處理，不再傳送給遠端；需要搭配 ⌘ 或 Control（F1–F24，以及 Shift 加 Delete、Home、End、PageUp、PageDown 除外）。Option 用來輸入字元，不能單獨作為修飾鍵。
-  ja: 「+」をクリックしてから新しいキーを押します。ショートカットキーは Termlet が処理し、リモートには送られません。⌘ または Control との組み合わせが必要です（F1～F24 と、Shift と Delete、Home、End、PageUp、PageDown の組み合わせを除く）。Option は文字の入力に使うため、Option だけを修飾キーにすることはできません。
-  ko: +를 클릭한 후 새 키를 누르세요. 바로 가기 키는 Termlet이 처리하며 원격으로 보내지 않습니다. ⌘ 또는 Control과 함께 눌러야 합니다(F1~F24, 그리고 Shift와 Delete, Home, End, PageUp, PageDown의 조합은 예외). Option은 문자 입력에 쓰이므로 단독 보조 키로 쓸 수 없습니다.
+  zh-CN: 点“+”后按下新的按键；快捷键不再发给远端，要带 ⌘ 或 Control。
+  en: Click + and press the new keys. Shortcuts aren't sent to the server and need ⌘ or Control.
+  zh-TW: 按「+」後按下新的按鍵；快速鍵不再傳送給遠端，要搭配 ⌘ 或 Control。
+  ja: 「+」をクリックしてから新しいキーを押します。ショートカットキーはリモートに送られず、⌘ か Control との組み合わせが必要です。
+  ko: +를 클릭한 후 새 키를 누르세요. 바로 가기 키는 원격으로 보내지 않으며 ⌘ 또는 Control과 함께 눌러야 합니다.
 settings.keys.needs_modifier_mac:
-  zh-CN: "%{key} 不能作为快捷键：需要带 ⌘ 或 Control，否则会影响输入（Option 用来输入字符）。"
-  en: "%{key} can't be a shortcut. Add ⌘ or Control so it doesn't get in the way of typing (Option is for typing characters)."
-  zh-TW: "%{key} 不能作為快速鍵：需要搭配 ⌘ 或 Control，否則會影響輸入（Option 用來輸入字元）。"
-  ja: "%{key} はショートカットキーにできません：入力の妨げにならないよう ⌘ または Control と組み合わせてください（Option は文字の入力に使います）。"
-  ko: "%{key}은(는) 바로 가기 키로 쓸 수 없습니다. 입력에 방해가 되지 않도록 ⌘ 또는 Control과 함께 지정하세요(Option은 문자 입력에 쓰임)."
+  zh-CN: "%{key} 不能作为快捷键：要带 ⌘ 或 Control（Option 用来输入字符）。"
+  en: "%{key} can't be a shortcut: it needs ⌘ or Control (Option types characters)."
+  zh-TW: "%{key} 不能作為快速鍵：要搭配 ⌘ 或 Control（Option 用來輸入字元）。"
+  ja: "%{key} はショートカットキーにできません。⌘ か Control との組み合わせが必要です（Option は文字の入力に使います）。"
+  ko: "%{key}은(는) 바로 가기 키로 쓸 수 없습니다. ⌘ 또는 Control과 함께 눌러야 합니다(Option은 문자 입력에 사용)."
 settings.keys.conflict:
   zh-CN: "%{key} 已用于“%{action}”。"
   en: "%{key} is already used for “%{action}”."
@@ -1968,11 +1980,17 @@ settings.nav.known_hosts:
   ja: ホストキー
   ko: 호스트 키
 known_hosts.description:
-  zh-CN: 首次连接一台服务器时会请你确认它的指纹并记录在这里；之后指纹不一致会阻断连接，防止中间人攻击。只有在确认服务器确实重装或更换了密钥后才删除记录，下次连接时会再次请你确认。
-  en: The first time you connect to a server you're asked to confirm its key fingerprint, which is recorded here. A different fingerprint later blocks the connection to prevent man-in-the-middle attacks. Only delete a record after confirming the server was reinstalled or its key changed; you'll be asked to confirm again next time.
-  zh-TW: 首次連線到一台伺服器時會請你確認它的指紋並記錄在這裡；之後指紋不一致會阻擋連線，防止中間人攻擊。只有在確認伺服器確實重新安裝或更換了金鑰後才刪除記錄，下次連線時會再次請你確認。
-  ja: サーバーに初めて接続するときにフィンガープリントの確認を求め、ここに記録します。以後フィンガープリントが一致しない場合は接続を遮断し、中間者攻撃を防ぎます。記録を削除するのは、サーバーが再インストールされたり鍵が変更されたりしたことを確認した場合だけにしてください。次回の接続時にもう一度確認を求めます。
-  ko: 서버에 처음 연결할 때 지문을 확인하도록 요청하고 여기에 기록합니다. 이후 지문이 일치하지 않으면 연결을 차단하여 중간자 공격을 막습니다. 서버를 다시 설치했거나 키를 바꾼 것이 확실할 때만 기록을 삭제하세요. 다음 연결 시 다시 확인을 요청합니다.
+  zh-CN: 首次连接时确认指纹并记在这里；指纹变了会阻断连接，防止中间人攻击。
+  en: Host keys are confirmed and recorded here on first connection; a changed key blocks the connection to stop man-in-the-middle attacks.
+  zh-TW: 首次連線時確認指紋並記錄在這裡；指紋變了會阻斷連線，防止中間人攻擊。
+  ja: 初回接続時にホストキーを確認してここに記録します。ホストキーが変わると接続をブロックし、中間者攻撃を防ぎます。
+  ko: 처음 연결할 때 호스트 키를 확인하고 여기에 기록합니다. 호스트 키가 바뀌면 연결을 차단해 중간자 공격을 막습니다.
+known_hosts.recorded_title:
+  zh-CN: 已记录的指纹
+  en: Recorded host keys
+  zh-TW: 已記錄的指紋
+  ja: 記録済みのホストキー
+  ko: 기록된 호스트 키
 known_hosts.search:
   zh-CN: 搜索地址、主机名或指纹
   en: Search addresses, host names or fingerprints
@@ -2022,11 +2040,11 @@ known_hosts.ca_title:
   ja: 信頼するホスト CA
   ko: 신뢰하는 호스트 CA
 known_hosts.ca_description:
-  zh-CN: 这些 CA 签发的主机证书在第一次连接时不再询问指纹（与 OpenSSH known_hosts 中的 @cert-authority 相同）；其他 CA 的证书照常按指纹询问。只在这台电脑上，不同步。
-  en: Host certificates issued by these CAs are accepted on first connection without asking about the fingerprint (like @cert-authority in OpenSSH known_hosts); certificates from other CAs are confirmed by fingerprint as usual. Stored on this computer only and not synced.
-  zh-TW: 這些 CA 簽發的主機憑證在第一次連線時不再詢問指紋（與 OpenSSH known_hosts 中的 @cert-authority 相同）；其他 CA 的憑證照常依指紋詢問。只存在這台電腦上，不同步。
-  ja: これらの CA が発行したホスト証明書は、初回接続時にフィンガープリントを確認せずに受け入れます（OpenSSH の known_hosts の @cert-authority と同じ）。ほかの CA の証明書は通常どおりフィンガープリントで確認します。このコンピューターにのみ保存され、同期されません。
-  ko: 이 CA가 발급한 호스트 인증서는 처음 연결할 때 지문을 묻지 않고 받아들입니다(OpenSSH known_hosts의 @cert-authority와 같음). 다른 CA의 인증서는 평소처럼 지문으로 확인합니다. 이 컴퓨터에만 저장되며 동기화되지 않습니다.
+  zh-CN: 这些 CA 签发的主机证书首次连接时不再询问指纹；只在这台电脑上，不同步。
+  en: Host certificates signed by these CAs aren't asked about on first connection. On this computer only, not synced.
+  zh-TW: 這些 CA 簽發的主機憑證首次連線時不再詢問指紋；只在這台電腦上，不同步。
+  ja: これらの CA が署名したホスト証明書は、初回接続時にホストキーを確認しません。このコンピューターのみで、同期されません。
+  ko: 이 CA가 서명한 호스트 인증서는 처음 연결할 때 호스트 키를 묻지 않습니다. 이 컴퓨터에만 있으며 동기화되지 않습니다.
 known_hosts.ca_empty:
   zh-CN: 没有信任的主机 CA。
   en: No trusted host CAs.
@@ -2142,11 +2160,11 @@ settings.external_launch:
   ja: 要塞ホストなどの外部プログラムからの起動
   ko: 배스천 호스트 등 외부 프로그램에서 시작
 settings.external_launch_hint:
-  zh-CN: JumpServer、绿盟 OSMS 等堡垒机用 Xshell、PuTTY、SecureCRT、MobaXterm、WinSCP、Xftp 的启动参数调起本地客户端：在堡垒机的本地客户端设置中把其中一个软件的路径换成 Termlet 即可。打开的是临时连接，不保存到主机列表。
-  en: Bastion hosts such as JumpServer and NSFOCUS OSMS launch local clients with Xshell, PuTTY, SecureCRT, MobaXterm, WinSCP or Xftp arguments. Point one of those client paths in the bastion host's settings to Termlet. The connection opens as a temporary one and isn't saved to the host list.
-  zh-TW: JumpServer、綠盟 OSMS 等堡壘主機用 Xshell、PuTTY、SecureCRT、MobaXterm、WinSCP、Xftp 的啟動參數呼叫本機用戶端：在堡壘主機的本機用戶端設定中把其中一個軟體的路徑換成 Termlet 即可。開啟的是臨時連線，不會儲存到主機清單。
-  ja: JumpServer や NSFOCUS OSMS などの要塞ホストは、Xshell、PuTTY、SecureCRT、MobaXterm、WinSCP、Xftp の起動引数でローカルのクライアントを起動します。要塞ホストのローカルクライアント設定で、いずれかのソフトウェアのパスを Termlet に置き換えてください。開かれるのは一時的な接続で、ホスト一覧には保存されません。
-  ko: JumpServer, NSFOCUS OSMS 등의 배스천 호스트는 Xshell, PuTTY, SecureCRT, MobaXterm, WinSCP, Xftp의 시작 인수로 로컬 클라이언트를 실행합니다. 배스천 호스트의 로컬 클라이언트 설정에서 이 중 하나의 경로를 Termlet으로 바꾸면 됩니다. 열리는 연결은 임시 연결이며 호스트 목록에 저장되지 않습니다.
+  zh-CN: 堡垒机用 Xshell、PuTTY 等的启动参数调起 Termlet 时怎么处理。
+  en: What to do when a bastion host opens Termlet with the launch arguments of Xshell, PuTTY and the like.
+  zh-TW: 堡壘主機用 Xshell、PuTTY 等的啟動參數叫用 Termlet 時怎麼處理。
+  ja: 要塞ホストが Xshell、PuTTY などの起動オプションで Termlet を呼び出したときの動作です。
+  ko: 배스천 호스트가 Xshell, PuTTY 등의 시작 옵션으로 Termlet을 호출할 때의 동작입니다.
 settings.x11_display:
   zh-CN: 本机的 X 显示（X11 转发）
   en: Local X display (X11 forwarding)
@@ -2160,11 +2178,11 @@ settings.x11_display_placeholder:
   ja: 空欄の場合は %{display} を使用
   ko: 비워 두면 %{display} 사용
 settings.x11_display_hint:
-  zh-CN: 开启了 X11 转发的主机把图形程序显示到这里，只对这台电脑生效。localhost:0 是本机的 TCP 6000 端口（VcXsrv、X410 的默认）；Linux、macOS 上也可以写 :0。
-  en: Hosts with X11 forwarding show their graphical programs here. This applies to this computer only. localhost:0 is TCP port 6000 on this computer (the default for VcXsrv and X410); on Linux and macOS you can also use :0.
-  zh-TW: 開啟了 X11 轉送的主機把圖形程式顯示到這裡，只對這台電腦生效。localhost:0 是本機的 TCP 6000 連接埠（VcXsrv、X410 的預設）；Linux、macOS 上也可以寫 :0。
-  ja: X11 転送を有効にしたホストのグラフィカルなプログラムをここに表示します。このコンピューターだけに適用されます。localhost:0 はこのコンピューターの TCP 6000 番ポートです（VcXsrv、X410 のデフォルト）。Linux や macOS では :0 とも書けます。
-  ko: X11 포워딩을 켠 호스트의 그래픽 프로그램을 여기에 표시합니다. 이 컴퓨터에만 적용됩니다. localhost:0은 이 컴퓨터의 TCP 6000번 포트입니다(VcXsrv, X410의 기본값). Linux, macOS에서는 :0이라고 써도 됩니다.
+  zh-CN: 开启了 X11 转发的主机把图形程序显示到这里。
+  en: Hosts with X11 forwarding show graphical programs here.
+  zh-TW: 開啟了 X11 轉送的主機把圖形程式顯示到這裡。
+  ja: X11 転送をオンにしたホストは、ここにグラフィカルなプログラムを表示します。
+  ko: X11 포워딩을 켠 호스트는 여기에 그래픽 프로그램을 표시합니다.
 settings.proxy_commands:
   zh-CN: 代理命令
   en: Proxy commands
@@ -2172,11 +2190,11 @@ settings.proxy_commands:
   ja: プロキシコマンド
   ko: 프록시 명령
 settings.proxy_commands_hint:
-  zh-CN: 主机的代理命令在这台电脑上第一次执行前要你确认；确认过的记在这台电脑上，不随云同步。
-  en: You're asked to confirm a host's proxy command before it first runs on this computer. Confirmations are kept on this computer and aren't synced.
-  zh-TW: 主機的代理指令在這台電腦上第一次執行前要你確認；確認過的記在這台電腦上，不隨雲端同步。
-  ja: ホストのプロキシコマンドは、このコンピューターで初めて実行する前に確認を求めます。確認済みの記録はこのコンピューターに保存され、クラウド同期の対象にはなりません。
-  ko: 호스트의 프록시 명령은 이 컴퓨터에서 처음 실행하기 전에 확인을 요청합니다. 확인한 기록은 이 컴퓨터에 저장되며 클라우드 동기화되지 않습니다.
+  zh-CN: 代理命令第一次执行前要你确认；确认过的只记在这台电脑上。
+  en: You confirm each proxy command before its first run; confirmations stay on this computer.
+  zh-TW: 代理指令第一次執行前要你確認；確認過的只記錄在這台電腦上。
+  ja: プロキシコマンドは初回の実行前に確認します。確認済みの情報はこのコンピューターにだけ記録されます。
+  ko: 프록시 명령은 처음 실행하기 전에 확인합니다. 확인한 내용은 이 컴퓨터에만 기록됩니다.
 settings.proxy_commands_none:
   zh-CN: 还没有确认过代理命令
   en: No proxy commands confirmed yet
@@ -2256,11 +2274,11 @@ settings.local_proxy:
   ja: ローカルプロキシ（サーバーと共有）
   ko: 로컬 프록시(서버와 공유)
 settings.local_proxy_hint:
-  zh-CN: 终端 Tab 菜单中的“把本机代理借给服务器”借出的就是这个 HTTP 代理。只对这台电脑生效；留空时用系统代理（现在是：%{system}）。
-  en: "\"Lend Local Proxy to the Server\" in the terminal tab menu lends this HTTP proxy. Applies to this computer only; leave empty to use the system proxy (currently: %{system})."
-  zh-TW: 終端機分頁選單中的「把本機代理借給伺服器」借出的就是這個 HTTP 代理。只對這台電腦生效；留空時使用系統代理（目前是：%{system}）。
-  ja: ターミナルのタブメニューの「ローカルプロキシをサーバーと共有」で、この HTTP プロキシをサーバーに貸し出します。このコンピューターだけに適用されます。空欄の場合はシステムのプロキシを使います（現在：%{system}）。
-  ko: "터미널 탭 메뉴의 '서버와 로컬 프록시 공유'로 이 HTTP 프록시를 서버에 빌려줍니다. 이 컴퓨터에만 적용됩니다. 비워 두면 시스템 프록시를 사용합니다(현재: %{system})."
+  zh-CN: “把本机代理借给服务器”借出的 HTTP 代理；留空时用系统代理（现在是：%{system}）。
+  en: "The HTTP proxy lent by \"Lend Local Proxy to the Server\"; leave empty for the system proxy (now: %{system})."
+  zh-TW: 「把本機代理借給伺服器」借出的 HTTP 代理；留空時使用系統代理（目前是：%{system}）。
+  ja: 「ローカルプロキシをサーバーと共有」で貸し出す HTTP プロキシです。空欄ならシステムのプロキシを使います（現在：%{system}）。
+  ko: "'서버와 로컬 프록시 공유'로 빌려주는 HTTP 프록시입니다. 비워 두면 시스템 프록시를 사용합니다(현재: %{system})."
 settings.local_proxy_none:
   zh-CN: 没有
   en: none
@@ -2280,17 +2298,17 @@ settings.local_proxy_port:
   ja: 共有時のサーバー側のポート
   ko: 공유할 때 서버의 포트
 settings.local_proxy_port_placeholder:
-  zh-CN: 留空时由服务器选
-  en: Leave empty to let the server pick
-  zh-TW: 留空時由伺服器選擇
-  ja: 空欄の場合はサーバーが選択
-  ko: 비워 두면 서버가 선택
+  zh-CN: 自动选择
+  en: Automatic
+  zh-TW: 自動選擇
+  ja: 自動で選択
+  ko: 자동 선택
 settings.local_proxy_port_hint:
-  zh-CN: 服务器上监听在 127.0.0.1 的这个端口。要把代理写进 apt、Docker 等的配置时，填一个固定的端口更方便。
-  en: The server listens on this port at 127.0.0.1. Use a fixed port if you write the proxy into apt, Docker or other settings.
-  zh-TW: 伺服器在 127.0.0.1 上監聽這個連接埠。要把代理寫進 apt、Docker 等的設定時，填一個固定的連接埠比較方便。
-  ja: サーバーは 127.0.0.1 のこのポートで待ち受けます。apt や Docker などの設定にプロキシを書き込む場合は、固定のポートを指定すると便利です。
-  ko: 서버가 127.0.0.1의 이 포트에서 수신 대기합니다. apt, Docker 등의 설정에 프록시를 적어 두려면 고정 포트를 지정하는 것이 편리합니다.
+  zh-CN: 服务器上监听在 127.0.0.1 的这个端口；写进 apt 等配置时填固定的。
+  en: The port the server listens on at 127.0.0.1; use a fixed one if you put it in apt or other settings.
+  zh-TW: 伺服器在 127.0.0.1 上監聽的這個連接埠；寫進 apt 等設定時填固定的。
+  ja: サーバーが 127.0.0.1 で待ち受けるポートです。apt などの設定に書く場合は固定のポートを指定します。
+  ko: 서버가 127.0.0.1에서 수신 대기하는 포트입니다. apt 등의 설정에 적으려면 고정 포트를 지정하세요.
 settings.error.local_proxy:
   zh-CN: 本机代理的地址不对：%{address}。请写成“主机:端口”（只支持 HTTP 代理），或者留空。
   en: "The local proxy address isn't valid: %{address}. Use \"host:port\" (HTTP proxies only) or leave it empty."

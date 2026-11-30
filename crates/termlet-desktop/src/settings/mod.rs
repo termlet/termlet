@@ -136,6 +136,12 @@ impl Page {
     fn guide(self) -> Option<crate::website::GuideChapter> {
         match self {
             Page::General => Some(crate::website::GuideChapter::Interface),
+            Page::Local => Some(crate::website::GuideChapter::LocalTerminals),
+            Page::Connection => Some(crate::website::GuideChapter::Connection),
+            Page::Security => Some(crate::website::GuideChapter::AppLock),
+            Page::Backup => Some(crate::website::GuideChapter::Backup),
+            Page::Shortcuts => Some(crate::website::GuideChapter::Shortcuts),
+            Page::About => Some(crate::website::GuideChapter::Diagnostics),
             Page::Terminal => Some(crate::website::GuideChapter::Terminal),
             Page::Sync => Some(crate::website::GuideChapter::Sync),
             Page::Privacy => Some(crate::website::GuideChapter::Diagnostics),
@@ -2424,9 +2430,15 @@ impl SettingsForm {
                         .label(t!("settings.keepalive"))
                         .description(prose(t!("settings.keepalive_hint")))
                         .child(
-                            div()
-                                .w(rems(10.))
-                                .child(Input::new(&self.keepalive).id("settings-keepalive")),
+                            // 单位写在框里，标签里不放括号
+                            div().w(rems(8.)).child(
+                                Input::new(&self.keepalive).id("settings-keepalive").suffix(
+                                    div()
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(t!("settings.seconds_unit")),
+                                ),
+                            ),
                         ),
                     "settings-keepalive",
                     cx,
@@ -2459,7 +2471,11 @@ impl SettingsForm {
             // 少用的：ssh-agent 地址、X11 转发的显示、借给服务器的本机代理、确认过的代理命令
             .child(advanced_header)
             .when(advanced_open, |this| {
+                // 这一节都是本机的设置：说一次，各项的说明里不再重复
                 this.child(
+                    field().child(section::hint(t!("settings.connection_advanced_hint"), cx)),
+                )
+                .child(
                     self.hits.mark(
                         field()
                             .label(t!("settings.agent_path"))
@@ -2500,9 +2516,9 @@ impl SettingsForm {
                         field()
                             .label(t!("settings.local_proxy_port"))
                             .description(prose(t!("settings.local_proxy_port_hint")))
-                            .child(
+                            .child(div().w(rems(8.)).child(
                                 Input::new(&self.local_proxy_port).id("settings-local-proxy-port"),
-                            ),
+                            )),
                         "settings-local-proxy-port",
                         cx,
                     ),
@@ -2516,7 +2532,9 @@ impl SettingsForm {
                                 h_flex()
                                     .gap_3()
                                     .items_center()
-                                    .child(div().text_sm().child(
+                                    // 确认过几条是状态，不是第二个标签
+                                    .child(section::status(
+                                        Tone::Neutral,
                                         if self.allowed_proxy_commands == 0 {
                                             t!("settings.proxy_commands_none")
                                         } else {
@@ -2525,6 +2543,7 @@ impl SettingsForm {
                                                 count = self.allowed_proxy_commands
                                             )
                                         },
+                                        cx,
                                     ))
                                     .when(self.allowed_proxy_commands > 0, |this| {
                                         this.child(

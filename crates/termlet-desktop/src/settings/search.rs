@@ -450,7 +450,6 @@ pub(super) static ITEMS: &[Item] = &[
             "local_shell.command_hint",
             "local_shell.dir",
             "local_shell.env",
-            "local_shell.settings_hint",
         ],
     ),
     // ---------------------------------------------------------------- 配色与高亮
@@ -547,7 +546,10 @@ pub(super) static ITEMS: &[Item] = &[
         Page::Connection,
         Fold::ConnectionAdvanced,
         "settings-fold-connection-advanced",
-        &["settings.section.connection_advanced"],
+        &[
+            "settings.section.connection_advanced",
+            "settings.connection_advanced_hint",
+        ],
     ),
     folded(
         Page::Connection,
@@ -639,6 +641,7 @@ pub(super) static ITEMS: &[Item] = &[
         "settings-known-hosts",
         &[
             "settings.nav.known_hosts",
+            "known_hosts.recorded_title",
             "known_hosts.description",
             "known_hosts.search",
         ],

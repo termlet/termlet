@@ -87,8 +87,18 @@ pub(crate) fn license() -> &'static str {
 /// 同时改这里，测试 `guide_chapters_exist` 核对两份指南中都还有这一章。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GuideChapter {
+    /// 连接与认证
+    Connection,
     /// 终端
     Terminal,
+    /// 终端中的快捷键
+    Shortcuts,
+    /// 本机终端与 WSL
+    LocalTerminals,
+    /// 应用锁
+    AppLock,
+    /// 备份与导出
+    Backup,
     /// 同步
     Sync,
     /// 界面与设置
@@ -101,8 +111,13 @@ pub(crate) enum GuideChapter {
 
 impl GuideChapter {
     #[cfg(test)]
-    const ALL: [GuideChapter; 5] = [
+    const ALL: [GuideChapter; 10] = [
+        GuideChapter::Connection,
         GuideChapter::Terminal,
+        GuideChapter::Shortcuts,
+        GuideChapter::LocalTerminals,
+        GuideChapter::AppLock,
+        GuideChapter::Backup,
         GuideChapter::Sync,
         GuideChapter::Interface,
         GuideChapter::Diagnostics,
@@ -112,7 +127,12 @@ impl GuideChapter {
     /// 中文、英文指南中的锚点。
     fn anchors(self) -> (&'static str, &'static str) {
         match self {
+            GuideChapter::Connection => ("连接与认证", "connection-and-authentication"),
             GuideChapter::Terminal => ("终端", "terminal"),
+            GuideChapter::Shortcuts => ("快捷键", "shortcuts"),
+            GuideChapter::LocalTerminals => ("本机终端与-wsl", "local-terminals-and-wsl"),
+            GuideChapter::AppLock => ("应用锁", "app-lock"),
+            GuideChapter::Backup => ("备份与导出", "backup-and-export"),
             GuideChapter::Sync => ("同步", "sync"),
             GuideChapter::Interface => ("界面与设置", "interface-and-settings"),
             GuideChapter::Diagnostics => ("更新诊断与卸载", "updates-diagnostics-and-uninstalling"),

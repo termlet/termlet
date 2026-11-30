@@ -821,6 +821,12 @@ impl BackupPage {
             .full_message
             .as_ref()
             .map(|m| self.render_message(m, "backup-message", cx));
+        // 平时“创建备份…”“从备份恢复…”在说明的行尾；创建、恢复的步骤在说明下面展开
+        let (trailing, body) = if matches!(self.mode, Mode::Idle) {
+            (Some(body), None)
+        } else {
+            (None, Some(body))
+        };
         v_flex()
             .id("backup-full")
             .gap_3()
@@ -835,13 +841,13 @@ impl BackupPage {
                 "backup-full",
                 cx,
             ))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("backup_ui.page.full_description"))),
-            )
-            .child(body)
+            .child(section::action_row(
+                None,
+                Some(t!("backup_ui.page.full_description")),
+                trailing,
+                cx,
+            ))
+            .children(body)
             .children(message)
     }
 
@@ -1000,19 +1006,14 @@ impl BackupPage {
                 v_flex()
                     .gap_1()
                     .pl_6()
+                    .child(div().text_sm().child(t!("backup_ui.page.keep")))
                     .child(
-                        h_flex()
-                            .gap_2()
-                            .text_sm()
-                            .child(t!("backup_ui.page.keep"))
-                            .child(
-                                div().w(rems(5.)).child(
-                                    Input::new(&self.keep)
-                                        .small()
-                                        .id("backup-keep")
-                                        .disabled(!self.auto),
-                                ),
-                            ),
+                        div().w(rems(5.)).child(
+                            Input::new(&self.keep)
+                                .small()
+                                .id("backup-keep")
+                                .disabled(!self.auto),
+                        ),
                     )
                     .child(
                         div()
@@ -1029,34 +1030,36 @@ impl BackupPage {
                             ))),
                     ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("backup_ui.page.snapshot_hint"))),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("snapshot-create")
-                            .outline()
-                            .small()
-                            .label(t!("backup_ui.page.snapshot_now"))
-                            .loading(self.busy == Some(Op::Snapshot))
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.snapshot_now(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("snapshot-open-folder")
-                            .ghost()
-                            .small()
-                            .label(t!("backup_ui.page.open_folder"))
-                            .on_click(cx.listener(|this, _, _, cx| this.open_folder(cx))),
-                    ),
-            )
+            .child(section::action_row(
+                None,
+                Some(t!("backup_ui.page.snapshot_hint")),
+                Some(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("snapshot-create")
+                                .outline()
+                                .small()
+                                .label(t!("backup_ui.page.snapshot_now"))
+                                .loading(self.busy == Some(Op::Snapshot))
+                                .disabled(busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.snapshot_now(window, cx)
+                                    }),
+                                ),
+                        )
+                        .child(
+                            Button::new("snapshot-open-folder")
+                                .ghost()
+                                .small()
+                                .label(t!("backup_ui.page.open_folder"))
+                                .on_click(cx.listener(|this, _, _, cx| this.open_folder(cx))),
+                        )
+                        .into_any_element(),
+                ),
+                cx,
+            ))
             .children(message)
             .child(list)
     }

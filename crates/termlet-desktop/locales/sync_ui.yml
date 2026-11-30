@@ -72,11 +72,11 @@ sync_ui.form.url:
   ja: WebDAV のアドレス
   ko: WebDAV 주소
 sync_ui.form.url_hint:
-  zh-CN: "坚果云填 https://dav.jianguoyun.com/dav/ 加上目录名，Nextcloud、群晖等填对应的 WebDAV 目录。地址中不要带账号密码。"
-  en: "For Nutstore, use https://dav.jianguoyun.com/dav/ followed by a folder name; for Nextcloud, Synology and others, use their WebDAV folder. Do not put the account in the address."
-  zh-TW: "堅果雲請填 https://dav.jianguoyun.com/dav/ 加上目錄名稱，Nextcloud、群暉等請填對應的 WebDAV 目錄。位址中不要帶帳號密碼。"
-  ja: Nutstore の場合は https://dav.jianguoyun.com/dav/ の後にフォルダー名を付けます。Nextcloud、Synology などはそれぞれの WebDAV フォルダーを入力します。アドレスにアカウントやパスワードを含めないでください。
-  ko: Nutstore는 https://dav.jianguoyun.com/dav/ 뒤에 폴더 이름을 붙이고, Nextcloud, Synology 등은 해당 WebDAV 폴더를 입력하세요. 주소에 계정이나 비밀번호를 넣지 마세요.
+  zh-CN: 填一个目录的地址，坚果云是 /dav/ 加目录名；不要带账号密码。
+  en: Enter a folder's address; for Nutstore, /dav/ followed by a folder name. Don't put the account in it.
+  zh-TW: 填一個目錄的位址，堅果雲是 /dav/ 加目錄名稱；位址中不要帶帳號密碼。
+  ja: フォルダーのアドレスを入力します。Nutstore では /dav/ の後にフォルダー名を付けます。アカウントやパスワードは含めないでください。
+  ko: 폴더 주소를 입력하세요. Nutstore는 /dav/ 뒤에 폴더 이름을 붙입니다. 계정이나 비밀번호는 넣지 마세요.
 sync_ui.form.url_placeholder:
   zh-CN: "https://dav.jianguoyun.com/dav/termlet/"
   en: "https://dav.jianguoyun.com/dav/termlet/"
@@ -102,17 +102,17 @@ sync_ui.form.allow_http:
   ja: 安全でない HTTP を許可（信頼できる LAN のみ）
   ko: 안전하지 않은 HTTP 허용(신뢰할 수 있는 LAN에서만)
 sync_ui.form.allow_http_hint_webdav:
-  zh-CN: "使用 HTTP 时，WebDAV 的账号密码会以明文经过网络，同一网络中的人可以看到或篡改请求；同步的数据本身仍是加密的。只在家里、公司的 NAS 等可信的局域网中勾选。"
-  en: "Over HTTP, the WebDAV user name and password cross the network in plain text, and anyone on the same network can read or tamper with the requests; the synced data itself stays encrypted. Only check this for a NAS or similar on a trusted local network."
-  zh-TW: "使用 HTTP 時，WebDAV 的帳號密碼會以明文經過網路，同一網路中的人可以看到或竄改要求；同步的資料本身仍是加密的。只在家裡、公司的 NAS 等可信任的區域網路中勾選。"
-  ja: HTTP を使うと、WebDAV のアカウントとパスワードが平文でネットワークを流れ、同じネットワーク上の人がリクエストを盗み見たり改ざんしたりできます。同期するデータ自体は暗号化されたままです。自宅や会社の NAS など、信頼できる LAN でのみオンにしてください。
-  ko: HTTP를 사용하면 WebDAV 계정과 비밀번호가 평문으로 네트워크를 지나가므로 같은 네트워크에 있는 사람이 요청을 보거나 변조할 수 있습니다. 동기화하는 데이터 자체는 계속 암호화되어 있습니다. 집이나 회사의 NAS 등 신뢰할 수 있는 LAN에서만 선택하세요.
+  zh-CN: 账号密码会以明文经过网络；只在可信的局域网中勾选。
+  en: The user name and password cross the network in plain text; check this only on a trusted local network.
+  zh-TW: 帳號密碼會以明文經過網路；只在可信任的區域網路中勾選。
+  ja: アカウントとパスワードが平文でネットワークを流れます。信頼できる LAN でのみオンにしてください。
+  ko: 계정과 비밀번호가 평문으로 네트워크를 지나갑니다. 신뢰할 수 있는 LAN에서만 선택하세요.
 sync_ui.form.allow_http_hint_s3:
-  zh-CN: "使用 HTTP 时，同一网络中的人可以看到访问的时间与数据量，或在几分钟内重放、篡改请求（秘密访问密钥本身不会发出）；同步的数据本身仍是加密的。只在 MinIO 等部署在可信局域网中的服务上勾选。"
-  en: "Over HTTP, anyone on the same network can see when and how much you sync, or replay and tamper with requests for a few minutes (the secret access key itself is never sent); the synced data itself stays encrypted. Only check this for MinIO or similar running on a trusted local network."
-  zh-TW: "使用 HTTP 時，同一網路中的人可以看到存取的時間與資料量，或在幾分鐘內重送、竄改要求（秘密存取金鑰本身不會送出）；同步的資料本身仍是加密的。只在 MinIO 等部署在可信任區域網路中的服務上勾選。"
-  ja: HTTP を使うと、同じネットワーク上の人がアクセスの日時やデータ量を確認したり、数分以内にリクエストを再送・改ざんしたりできます（シークレットアクセスキー自体は送信されません）。同期するデータ自体は暗号化されたままです。信頼できる LAN 上で動いている MinIO などのサービスでのみオンにしてください。
-  ko: HTTP를 사용하면 같은 네트워크에 있는 사람이 접근 시간과 데이터 양을 보거나 몇 분 안에 요청을 재전송·변조할 수 있습니다(비밀 액세스 키 자체는 보내지 않음). 동기화하는 데이터 자체는 계속 암호화되어 있습니다. 신뢰할 수 있는 LAN에서 실행 중인 MinIO 등의 서비스에서만 선택하세요.
+  zh-CN: 同一网络中的人可能看到或篡改请求；只在可信的局域网中勾选。
+  en: Others on the same network may see or tamper with requests; check this only on a trusted local network.
+  zh-TW: 同一網路中的人可能看到或竄改要求；只在可信任的區域網路中勾選。
+  ja: 同じネットワーク上の人がリクエストを盗み見たり改ざんしたりする可能性があります。信頼できる LAN でのみオンにしてください。
+  ko: 같은 네트워크에 있는 사람이 요청을 보거나 변조할 수 있습니다. 신뢰할 수 있는 LAN에서만 선택하세요.
 sync_ui.form.endpoint:
   zh-CN: "终端节点"
   en: "Endpoint"
@@ -120,11 +120,11 @@ sync_ui.form.endpoint:
   ja: エンドポイント
   ko: 엔드포인트
 sync_ui.form.endpoint_hint:
-  zh-CN: "例如 https://s3.amazonaws.com、https://<账户 ID>.r2.cloudflarestorage.com，或局域网中 MinIO 的 http://192.168.1.10:9000。"
-  en: "For example https://s3.amazonaws.com, https://<account ID>.r2.cloudflarestorage.com, or http://192.168.1.10:9000 for MinIO on your local network."
-  zh-TW: "例如 https://s3.amazonaws.com、https://<帳戶 ID>.r2.cloudflarestorage.com，或區域網路中 MinIO 的 http://192.168.1.10:9000。"
-  ja: 例：https://s3.amazonaws.com、https://<アカウント ID>.r2.cloudflarestorage.com、または LAN 上の MinIO なら http://192.168.1.10:9000。
-  ko: "예: https://s3.amazonaws.com, https://<계정 ID>.r2.cloudflarestorage.com, 또는 LAN의 MinIO라면 http://192.168.1.10:9000."
+  zh-CN: AWS 以外的服务（R2、MinIO 等）填它们的终端节点地址。
+  en: For services other than AWS (R2, MinIO and the like), enter their endpoint address.
+  zh-TW: AWS 以外的服務（R2、MinIO 等）填它們的端點位址。
+  ja: AWS 以外のサービス（R2、MinIO など）では、そのエンドポイントのアドレスを入力します。
+  ko: AWS 이외의 서비스(R2, MinIO 등)는 해당 엔드포인트 주소를 입력하세요.
 sync_ui.form.endpoint_placeholder:
   zh-CN: "https://s3.amazonaws.com"
   en: "https://s3.amazonaws.com"
@@ -186,11 +186,11 @@ sync_ui.form.path_style:
   ja: パス形式のアドレスを使用（MinIO などで必要）
   ko: 경로 스타일 주소 사용(MinIO 등에서 필요)
 sync_ui.form.path_style_hint:
-  zh-CN: "不勾选时桶名放在主机名中（https://桶.终端节点/）；终端节点是 IP 地址时总是用路径风格。"
-  en: "When unchecked, the bucket name goes into the host name (https://bucket.endpoint/); IP address endpoints always use path style."
-  zh-TW: "不勾選時儲存貯體名稱放在主機名稱中（https://儲存貯體.端點/）；端點是 IP 位址時一律使用路徑樣式。"
-  ja: オフのときはバケット名をホスト名に含めます（https://バケット.エンドポイント/）。エンドポイントが IP アドレスの場合は常にパス形式を使います。
-  ko: 선택하지 않으면 버킷 이름을 호스트 이름에 넣습니다(https://버킷.엔드포인트/). 엔드포인트가 IP 주소이면 항상 경로 스타일을 사용합니다.
+  zh-CN: 不勾选时桶名放在主机名中；终端节点是 IP 地址时总用路径风格。
+  en: When unchecked, the bucket name goes into the host name; IP address endpoints always use path style.
+  zh-TW: 不勾選時儲存貯體名稱放在主機名稱中；端點是 IP 位址時一律使用路徑樣式。
+  ja: オフのときはバケット名をホスト名に含めます。エンドポイントが IP アドレスなら常にパス形式です。
+  ko: 선택하지 않으면 버킷 이름을 호스트 이름에 넣습니다. 엔드포인트가 IP 주소이면 항상 경로 스타일입니다.
 sync_ui.form.token:
   zh-CN: "个人访问令牌"
   en: "Personal access token"
@@ -198,11 +198,11 @@ sync_ui.form.token:
   ja: 個人用アクセストークン
   ko: 개인용 액세스 토큰
 sync_ui.form.token_hint:
-  zh-CN: "在 GitHub 的 Settings → Developer settings → Personal access tokens 中创建：经典令牌勾选 gist 权限，细粒度令牌给 Gists 读写权限。令牌保存在本机的保险库中。"
-  en: "Create one on GitHub under Settings → Developer settings → Personal access tokens: give a classic token the gist scope, or a fine-grained token read and write access to Gists. The token is kept in this computer's vault."
-  zh-TW: "在 GitHub 的 Settings → Developer settings → Personal access tokens 中建立：傳統權杖勾選 gist 權限，細粒度權杖給予 Gists 讀寫權限。權杖儲存在本機的保險庫中。"
-  ja: GitHub の Settings → Developer settings → Personal access tokens で作成します。クラシックトークンなら gist スコープを、Fine-grained トークンなら Gists の読み取りと書き込みの権限を付けます。トークンはこのコンピューターの保管庫に保存されます。
-  ko: GitHub의 Settings → Developer settings → Personal access tokens에서 만드세요. 클래식 토큰은 gist 범위를, 세분화된(Fine-grained) 토큰은 Gists 읽기 및 쓰기 권한을 주세요. 토큰은 이 컴퓨터의 보관함에 저장됩니다.
+  zh-CN: 在 GitHub 的 Developer settings 中创建，要有 gist 权限。
+  en: Create one under Developer settings on GitHub with the gist scope.
+  zh-TW: 在 GitHub 的 Developer settings 中建立，要有 gist 權限。
+  ja: GitHub の Developer settings で、gist の権限を付けて作成します。
+  ko: GitHub의 Developer settings에서 gist 권한을 주어 만드세요.
 sync_ui.form.gist_id:
   zh-CN: "Gist（可选）"
   en: "Gist (optional)"
@@ -210,11 +210,11 @@ sync_ui.form.gist_id:
   ja: Gist（省略可）
   ko: Gist(선택 사항)
 sync_ui.form.gist_id_hint:
-  zh-CN: "留空时在这个账号中查找 Termlet 的 Gist，没有就在开始同步时新建一个私密 Gist。也可以填 Gist 的 ID 或网址。"
-  en: "Leave empty to find Termlet's Gist in this account, or create a secret Gist when you start syncing if there is none. You can also enter a Gist ID or address."
-  zh-TW: "留空時在這個帳號中尋找 Termlet 的 Gist，沒有就在開始同步時新增一個私密 Gist。也可以填 Gist 的 ID 或網址。"
-  ja: 空欄にすると、このアカウントで Termlet の Gist を探し、なければ同期の開始時にシークレット Gist を新しく作成します。Gist の ID や URL を入力することもできます。
-  ko: 비워 두면 이 계정에서 Termlet의 Gist를 찾고, 없으면 동기화를 시작할 때 비밀 Gist를 새로 만듭니다. Gist의 ID나 URL을 입력할 수도 있습니다.
+  zh-CN: 留空时自动查找或新建私密 Gist；也可以填 Gist 的 ID 或网址。
+  en: Leave empty to find or create a secret Gist automatically, or enter a Gist ID or URL.
+  zh-TW: 留空時自動尋找或新增私密 Gist；也可以填 Gist 的 ID 或網址。
+  ja: 空欄なら自動で探すかシークレット Gist を作成します。Gist の ID や URL を入力することもできます。
+  ko: 비워 두면 자동으로 찾거나 비밀 Gist를 만듭니다. Gist의 ID나 URL을 입력할 수도 있습니다.
 sync_ui.form.gist_id_placeholder:
   zh-CN: "自动查找或新建"
   en: "Find or create automatically"
@@ -222,11 +222,11 @@ sync_ui.form.gist_id_placeholder:
   ja: 自動的に検索または作成
   ko: 자동으로 찾거나 만들기
 sync_ui.form.gist_limit:
-  zh-CN: "Gist 适合数据不多的情况：加密后的同步文件不能超过 %{limit} MB。私密 Gist 不会公开列出，但知道网址的人能看到其中加密后的内容。"
-  en: "A Gist suits small amounts of data: the encrypted sync file cannot exceed %{limit} MB. A secret Gist is not listed publicly, but anyone with its address can see the encrypted content."
-  zh-TW: "Gist 適合資料不多的情況：加密後的同步檔案不能超過 %{limit} MB。私密 Gist 不會公開列出，但知道網址的人能看到其中加密後的內容。"
-  ja: Gist はデータが少ない場合に向いています。暗号化後の同期ファイルは %{limit} MB を超えられません。シークレット Gist は公開の一覧には載りませんが、URL を知っている人は暗号化された内容を見ることができます。
-  ko: Gist는 데이터가 많지 않을 때 적합합니다. 암호화한 동기화 파일은 %{limit} MB를 넘을 수 없습니다. 비밀 Gist는 공개 목록에 나타나지 않지만, URL을 아는 사람은 암호화된 내용을 볼 수 있습니다.
+  zh-CN: 加密后的同步文件不能超过 %{limit} MB；知道网址的人能看到加密后的内容。
+  en: The encrypted sync file can't exceed %{limit} MB; anyone with the URL can see its encrypted contents.
+  zh-TW: 加密後的同步檔案不能超過 %{limit} MB；知道網址的人能看到加密後的內容。
+  ja: 暗号化後の同期ファイルは %{limit} MB を超えられません。URL を知っている人は暗号化された内容を見られます。
+  ko: 암호화한 동기화 파일은 %{limit} MB를 넘을 수 없으며, URL을 아는 사람은 암호화된 내용을 볼 수 있습니다.
 sync_ui.form.password:
   zh-CN: "同步密码"
   en: "Sync password"

@@ -451,6 +451,7 @@ Notes:
 ### Host keys
 
 - Host keys are confirmed on first connection and recorded in the database; search and delete them under Host keys in Settings → Security.
+  - Delete a record only after confirming that the server was reinstalled or its key changed; you'll be asked to confirm again on the next connection.
 - When a host key changes, the connection is refused, and a dialog explains the risk and lists the presented and recorded fingerprints. After checking with the administrator you can remove the old record and reconnect.
 - Like OpenSSH, Termlet asks for the key type already recorded, so a new key type added on the server is not mistaken for a changed key.
 - If the server no longer offers the recorded type and presents a different one, it is not treated as a first connection: a prominent warning says someone may be impersonating the host, and you have to check before you can "Accept anyway and connect".
@@ -505,7 +506,7 @@ Notes:
   - Every Control combination goes to the terminal (⌃C, ⌃R, ⌃W and so on reach the shell).
   - Option types special characters as the system does, unless "Use Option as Meta key" is turned on under Settings → Terminal (then it sends the ESC prefix; both Option keys work the same way).
   - Closing the last window keeps Termlet in the Dock as macOS apps do: click the Dock icon to open a window again, or press ⌘Q to quit.
-  - Custom shortcuts on macOS need ⌘ or Control, and keys are shown with the ⌘ ⌥ ⇧ ⌃ symbols (symbol keys that need Shift show the character they type, e.g. ⇧⌘] shows as ⌘}).
+  - Custom shortcuts on macOS need ⌘ or Control (except F1–F24 and Shift with Delete, Home, End, Page Up or Page Down; Option types characters and can't be the only modifier), and keys are shown with the ⌘ ⌥ ⇧ ⌃ symbols (symbol keys that need Shift show the character they type, e.g. ⇧⌘] shows as ⌘}).
 - Custom shortcuts are saved per platform (one set shared by Windows and Linux, another for macOS), so when settings sync between computers each platform keeps its own, and changes made on Windows don't affect your Mac.
 - The kitty keyboard protocol is supported, so Shift+Enter makes a new line in Claude Code and Codex.
 
@@ -809,7 +810,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 - When you switch the interface between light and dark (Settings → General or the command palette), the terminal follows.
 - Programs that turn on theme change notifications (DEC 2031), such as Claude Code and Neovim, are told when the terminal background switches between light and dark and change their own colors.
 - 39 schemes are built in (Solarized, Catppuccin, Tokyo Night, Gruvbox, Dracula, Nord, One Dark Pro, Ayu, VS Code, Monokai (VS Code) and more, each with its source and license).
-- Cards preview them in your font and mark colors that are hard to read on that background, and "Keep text readable" can be turned on.
+- Cards preview them in your font and mark colors that are hard to read on that background, and "Keep text readable" can be turned on (adjusting text with less than 4.5:1 contrast against the background).
 - Import schemes from Windows Terminal, iTerm2 (`.itermcolors`), Xshell (`.xcs`), MobaXterm, base16, Alacritty, Kitty, Ghostty, Xresources, Tabby, Gogh and NyaTerm (the `nyaterm-theme.json` exported from its theme designer) (drop, choose files or paste; the format is detected), or read them directly from Windows Terminal, Xshell, MobaXterm and Tabby installed on this computer. When a search in the library finds nothing, both options are offered right there.
 - Export as Windows Terminal JSON or `.itermcolors`.
 - Copy a scheme as a custom one to edit its colors.
@@ -880,7 +881,8 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
   - the menu text uses the interface language at the time you turned it on;
   - after you move the portable version, the menu points to the new location the next time Termlet starts; with several copies of Termlet, it points to the one that turned it on last, and the others' settings say where it points;
   - uninstalling the installed version removes the menu that points to it; before deleting a portable copy you no longer use, turn the switch off in its settings.
-- Split panes, the compose bar and keyword highlighting all work, and each terminal picks up the system's latest environment variables.
+- Split panes, the compose bar and keyword highlighting all work, and each terminal picks up the system's latest environment variables, so there's no need to restart Termlet after changing PATH.
+- Closing a terminal ends the command-line programs running in it; windowed programs started from it (such as VS Code) keep running.
 - On Windows, local terminals and WSL run through the Microsoft ConPTY shipped next to the program (`conpty.dll` and `OpenConsole.exe`, taken from Windows Terminal and newer than the one built into Windows):
   - programs that use the mouse, such as vim, htop, tmux, mc and pi, get clicks, drags and the wheel;
   - to select text with Termlet in those programs (to copy it), hold Shift while dragging.
@@ -1455,6 +1457,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
   - Open sessions, transfers and port forwards keep running, and unlocking returns you to where you were.
   - While locked, the command-line tool returns exit code 6, and requests from bastion hosts are handled after unlocking.
 - The app lock keeps others from using this logged-in computer while you are away; it does not defend against programs running on this computer as you.
+  - The lock password only guards the window; saved passwords and private keys are still encrypted by the system keychain or your master password, independently of it.
 
 ## Backup and export
 
@@ -1575,7 +1578,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 
 ### Settings pages
 
-Each page explains its settings in a line or so, with the details in this guide: General, Terminal, Sync, Privacy & Diagnostics and AI & automation have "User guide ↗" next to the page title, which opens the matching chapter in your browser.
+Each page explains its settings in a line or so, with the details in this guide: every page except Colors & Highlighting has "User guide ↗" next to its title, which opens the matching chapter in your browser.
 
 | Page | Contents |
 |---|---|
@@ -1583,10 +1586,10 @@ Each page explains its settings in a line or so, with the details in this guide:
 | Terminal | Appearance: color scheme, font size (13 by default), scrollback, font, cursor style and blinking; Behavior: copy on select, right-click behavior, check before pasting, sudo password filling; collapsed by default (each shows what's inside at the end of its row, such as "Status bar: compact" or "No automatic logs"): Status bar and notifications (resource usage and network latency, full / compact status bar, new-output markers, notifications when long commands or transfers finish), File transfers (detecting ZModem and trzsz, clearing finished transfers), Session logs and recording (folders, recording input), Command history and suggestions (shell integration snippets, command suggestions, clearing the history) |
 | Local Terminals | the one opened by default, which ones show under This Computer in the sidebar, editing and hiding detected ones, adding your own; "Open Termlet here" in the File Explorer context menu (Windows) |
 | Colors & Highlighting | two tabs: color schemes and keyword highlighting |
-| Connection | keepalive interval, automatic reconnection, identifying the remote system after connecting, opening by bastion hosts and other programs; collapsed by default, "ssh-agent, X11 and local proxy": ssh-agent address, local X display, the local proxy lent to servers and its port, confirmed proxy commands |
-| Security | app lock; master password (when you use one: change it, forget the one remembered on this computer); host keys (trusted host CAs and recorded fingerprints) |
+| Connection | keepalive interval, automatic reconnection, identifying the remote system after connecting, opening by bastion hosts and other programs; collapsed by default, "ssh-agent, X11 and local proxy" (this computer only): ssh-agent address, local X display, the local proxy lent to servers and its port, confirmed proxy commands |
+| Security | app lock (the end of its row shows whether it's on, with "Lock now" once it is); master password (when you use one: change it, forget the one remembered on this computer); host keys (trusted host CAs and recorded fingerprints) |
 | AI & automation | allowing access from AI tools and scripts (showing how many hosts are allowed while it's on) with its sub-option "Also works when Termlet isn't open", audit log, dangerous command rules (the built-in rules collapsed into one line); collapsed by default, "Connect AI tools" (expanded the first time you allow access; while collapsed, the end of its row shows where the Skill is installed and whether HTTP is listening): Agent Skill, MCP server (including HTTP), or the termlet command and PATH, one at a time; "User guide ↗" next to the page title links to [Command-line tool and AI](#command-line-tool-and-ai) in this guide |
-| Backup | full backups and restore, local snapshots |
+| Backup | full backups and restore, scheduled backups (the end of the row shows whether they're on), local snapshots |
 | Sync | — |
 | Shortcuts | shortcuts you can change and key presets; the fixed ones (SFTP, editor, host tools, vertical tabs, mouse) are collapsed by default |
 | Privacy & Diagnostics | privacy (usage statistics and crash reports), diagnostics, crash records, log detail |

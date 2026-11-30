@@ -145,11 +145,12 @@ impl Render for KnownHostsPage {
                     .border_color(theme.border)
                     .child(self.host_cas.clone()),
             )
+            // 已记录的指纹：与上面的“信任的主机 CA”同一级的小标题，说明紧跟着
             .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(prose(t!("known_hosts.description"))),
+                v_flex()
+                    .gap_0p5()
+                    .child(super::section::subheading(t!("known_hosts.recorded_title")))
+                    .child(super::section::hint(t!("known_hosts.description"), cx)),
             )
             .child(Input::new(&self.search).id("known-hosts-search").small())
             .children(empty.then(|| {

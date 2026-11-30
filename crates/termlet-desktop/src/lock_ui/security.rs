@@ -8,7 +8,7 @@ use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, TestSupportExt as _,
     Window, div, prelude::FluentBuilder as _, rems,
 };
@@ -21,7 +21,7 @@ use super::master_password::MasterPassword;
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
 use crate::prose::prose;
-use crate::settings::section;
+use crate::settings::section::{self, Tone};
 use crate::t;
 
 /// 正在进行的密码操作。
@@ -302,7 +302,13 @@ impl SecurityPage {
         cx.notify();
     }
 
-    fn render_description(&self, enabled: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    /// 应用锁的一行：说明在左；行尾是“启用应用锁…”，启用后是“已启用”与“立即锁定”。正在输入密码时行尾不放按钮。
+    fn render_description(
+        &self,
+        enabled: bool,
+        available: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let settings = AppState::store(cx).settings();
         let os = crate::keymap::current_os(cx);
         let keymap = termlet_core::keymap::effective(&settings.keybindings, os);
@@ -310,17 +316,42 @@ impl SecurityPage {
             Some(combo) => t!("lock_ui.security.description", key = combo.label(os)),
             None => t!("lock_ui.security.description_no_key"),
         };
-        let lock_now = enabled.then(|| {
-            Button::new("security-lock-now")
-                .outline()
-                .small()
-                .label(t!("lock_ui.security.lock_now"))
-                .on_click(|_, _, cx| {
-                    super::lock_now(cx);
-                })
-                .into_any_element()
-        });
-        section::action_row(None, Some(description), lock_now, cx)
+        let trailing = if enabled {
+            Some(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(section::status(
+                        Tone::Neutral,
+                        t!("lock_ui.security.enabled_status"),
+                        cx,
+                    ))
+                    .child(
+                        Button::new("security-lock-now")
+                            .outline()
+                            .small()
+                            .label(t!("lock_ui.security.lock_now"))
+                            .on_click(|_, _, cx| {
+                                super::lock_now(cx);
+                            }),
+                    )
+                    .into_any_element(),
+            )
+        } else if available && self.form.is_none() {
+            Some(
+                Button::new("security-enable")
+                    .outline()
+                    .small()
+                    .label(t!("lock_ui.security.enable"))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.start(Mode::Enable, window, cx)),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+        section::action_row(None, Some(description), trailing, cx)
     }
 
     fn render_options(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -363,9 +394,11 @@ impl SecurityPage {
             )
     }
 
-    fn render_password(&self, enabled: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    /// 锁定密码：启用后是“修改锁定密码…”“关闭应用锁…”，正在启用、修改、关闭时是输入框；没有启用、也没有在输入时
+    /// 什么也没有（“启用应用锁…”在上面一行的行尾）。
+    fn render_password(&self, enabled: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(form) = &self.form else {
-            let buttons = if enabled {
+            return enabled.then(|| {
                 h_flex()
                     .gap_2()
                     .child(
@@ -386,18 +419,8 @@ impl SecurityPage {
                                 this.start(Mode::Disable, window, cx)
                             })),
                     )
-            } else {
-                h_flex().child(
-                    Button::new("security-enable")
-                        .outline()
-                        .small()
-                        .label(t!("lock_ui.security.enable"))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.start(Mode::Enable, window, cx)),
-                        ),
-                )
-            };
-            return v_flex().child(buttons);
+                    .into_any_element()
+            });
         };
         let input = |id: &'static str, state: &Option<Entity<InputState>>| {
             state
@@ -440,6 +463,8 @@ impl SecurityPage {
                     )
                     .child(submit),
             )
+            .into_any_element()
+            .into()
     }
 }
 
@@ -453,7 +478,8 @@ impl Render for SecurityPage {
         let master = AppState::store(cx)
             .vault_uses_password()
             .then(|| field().child(self.master.clone()));
-        let mut form = v_form().child(field().child(self.render_description(enabled, cx)));
+        let mut form =
+            v_form().child(field().child(self.render_description(enabled, available, cx)));
         if !available {
             return form
                 .child(
@@ -471,26 +497,29 @@ impl Render for SecurityPage {
         if enabled {
             form = form.child(field().child(self.render_options(cx)));
         }
-        form.child(
-            field().child(
-                v_flex()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(self.render_password(enabled, cx))
-                    .when_some(self.message.clone(), |this, message| {
-                        this.child(
-                            div()
-                                .id("security-message")
-                                .test_support()
-                                .text_xs()
-                                .text_color(if message.is_error() { danger } else { success })
-                                .child(message.text()),
-                        )
-                    }),
-            ),
-        )
+        let password = self.render_password(enabled, cx);
+        let message = self.message.clone().map(|message| {
+            div()
+                .id("security-message")
+                .test_support()
+                .text_xs()
+                .text_color(if message.is_error() { danger } else { success })
+                .child(message.text())
+        });
+        // 启用后与上面的选项之间画一条线；还没有启用时输入框紧跟说明
+        form.when(password.is_some() || message.is_some(), |form| {
+            form.child(
+                field().child(
+                    v_flex()
+                        .gap_2()
+                        .when(enabled, |this| {
+                            this.pt_3().border_t_1().border_color(border)
+                        })
+                        .children(password)
+                        .children(message),
+                ),
+            )
+        })
         .children(master)
     }
 }
