@@ -179,6 +179,7 @@ pub(crate) fn close_all(cx: &mut App) {
     for (_, handle, view) in open {
         let _ = handle.update(cx, |_, window, cx| {
             view.update(cx, |view, cx| view.remember(window, cx));
+            crate::macos::window_will_close(window);
             window.remove_window();
         });
     }
@@ -306,6 +307,7 @@ impl OverviewWindow {
                 cx.observe_release_in(&terminal, window, |this, _, window, cx| {
                     tracing::debug!(host = %this.name, "终端已关闭，关闭主机概览的小窗");
                     this.remember(window, cx);
+                    crate::macos::window_will_close(window);
                     window.remove_window();
                 }),
             );
@@ -317,6 +319,7 @@ impl OverviewWindow {
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             let _ = this.update(cx, |this, cx| this.remember(window, cx));
+            crate::macos::window_will_close(window);
             true
         });
         let os_title = t!("tools.popout.title", name = target.name.clone());

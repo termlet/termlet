@@ -142,8 +142,10 @@ pub fn run() {
     }
     // 日志活到退出前的收尾做完之后：最后几行日志（空闲退出、启动了安装程序……）也写进文件
     let log = booted.as_mut().ok().and_then(|b| b.log.take());
-    // macOS：系统请求退出（程序坞的“退出”、关机、注销）时先问 Termlet，要在 GPUI 建好应用委托之前装上
+    // macOS：系统请求退出（程序坞的“退出”、关机、注销）时先问 Termlet，要在 GPUI 建好应用委托之前装上；
+    // 关窗口时被 Touch Bar 观察的视图留到 AppKit 撤销观察再释放（带 Touch Bar 的 Mac 上关窗口会崩溃）
     macos::install_terminate_hook();
+    macos::install_window_retirement();
     let app = gpui_kit::application().with_assets(assets::AppAssets);
     // macOS：没有可见的窗口时点程序坞图标，重新打开主窗口（关闭最后一个窗口后留在程序坞）
     app.on_reopen(cli_bridge::reopen);

@@ -48,6 +48,9 @@ windows-registry = "0.6"
 raw-window-handle = "0.6"
 # macOS 的 Objective-C 运行时（给 GPUI 的应用委托补回调、设置窗口菜单）；与 GPUI 用同一个版本
 objc2 = "0.6"
+# macOS 的 Objective-C 块（关窗口时被 Touch Bar 观察的视图留到观察撤销再释放：收窗口关闭的通知、NSTimer 的回调）；
+# objc2 的配套包，与 GPUI 用同一个版本，不引入新的包
+block2 = "0.6"
 # Linux 的 D-Bus（任务栏进度）；与 GPUI（ashpd）、系统凭据管理器用同一个版本，锁定版本以免引入新的包
 zbus = "=5.19.0"
 tempfile = "3"

@@ -293,7 +293,10 @@ fn close_all(cx: &mut App) {
         });
     }
     for handle in windows {
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        let _ = handle.update(cx, |_, window, _| {
+            crate::macos::window_will_close(window);
+            window.remove_window();
+        });
     }
 }
 
@@ -307,6 +310,7 @@ fn close_window(cx: &mut App) {
             None => true,
         };
         if close {
+            crate::macos::window_will_close(window);
             window.remove_window();
         }
     });

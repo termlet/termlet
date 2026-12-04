@@ -704,6 +704,7 @@ impl Workspace {
     /// 关闭的窗口记下位置（多个窗口时最后关闭的为准）。
     pub(crate) fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.close_confirmed {
+            crate::macos::window_will_close(window);
             return true;
         }
         // 关闭窗口时最小化到托盘：最后一个主窗口隐藏起来，会话照常运行，不用确认
@@ -713,6 +714,7 @@ impl Workspace {
         let summary = self.close_summary(cx);
         if !summary.needs_confirm() {
             crate::window_state::remember(window, cx);
+            crate::macos::window_will_close(window);
             return true;
         }
         tracing::info!(?summary, "关闭窗口前确认");
@@ -722,6 +724,7 @@ impl Workspace {
             move |window, cx| {
                 let _ = this.update(cx, |this, _| this.close_confirmed = true);
                 crate::window_state::remember(window, cx);
+                crate::macos::window_will_close(window);
                 window.remove_window();
             },
             window,
