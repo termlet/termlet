@@ -8224,6 +8224,7 @@ name = "termlet-desktop"
 version = "0.3.7"
 dependencies = [
  "async-channel",
+ "block2 0.6.2",
  "embed-resource",
  "futures",
  "gpui-kit",

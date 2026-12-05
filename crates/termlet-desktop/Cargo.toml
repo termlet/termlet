@@ -51,10 +51,11 @@ windows-sys = { workspace = true, features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
 
-# macOS：系统请求退出时先确认、中文界面的窗口菜单（src/macos.rs），主机概览小窗的置顶（取窗口的 NSWindow，
-# src/topmost.rs）。GPUI 用的同一个包，不引入新的包
+# macOS：系统请求退出时先确认、中文界面的窗口菜单、关窗口时被 Touch Bar 观察的视图留到观察撤销再释放（src/macos.rs），主机概览小窗的置顶（取窗口的
+# NSWindow，src/topmost.rs）。GPUI 用的同一个包，不引入新的包
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
+block2.workspace = true
 raw-window-handle.workspace = true
 
 [lints]
