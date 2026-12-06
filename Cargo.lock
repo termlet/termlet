@@ -8625,6 +8625,7 @@ name = "termlet-proto"
 version = "0.3.7"
 dependencies = [
  "dirs 6.0.0",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",

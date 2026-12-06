@@ -4,7 +4,7 @@
 //! - Windows：`GetExtendedTcpTable`（`TCP_TABLE_OWNER_PID_CONNECTIONS`）中本地地址等于对端、远程地址等于本机监听地址
 //!   的那一行的进程号；
 //! - Linux：`/proc/net/tcp`（及 `tcp6` 中的 IPv4 映射地址）找到这条连接的 inode，再在 `/proc/*/fd` 中找持有它的进程；
-//! - 其他平台不记录（与 stdio 相同）。
+//! - 其他平台不记录（macOS 上要逐个进程查它的套接字，没有做；命令行工具经 stdio 来的照样记下自己的进程链）。
 //!
 //! 查不到时为空，不影响请求。
 

@@ -1,6 +1,6 @@
 //! 调用方的进程链，审计日志据此区分是用户手动执行还是 AI 工具调用：命令行工具（`termlet`、`termlet mcp`）记自己的
 //! 祖先进程名（由近到远，不含自身）；应用内的 HTTP 服务按 TCP 对端找到发起连接的进程，记它与它的祖先。
-//! 取不到时为空，不影响命令执行。Windows 用进程快照，Linux 读 `/proc`，其他平台不记录。
+//! 取不到时为空，不影响命令执行。Windows 用进程快照，Linux 读 `/proc`，macOS 用 `proc_pidinfo`，其他平台不记录。
 
 use std::collections::HashSet;
 
@@ -138,7 +138,55 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::ProcInfo;
+
+    /// `proc_pidinfo(PROC_PIDTBSDINFO)` 取父进程号与进程名（`pbi_name` 最长 32 字节，为空时用 16 字节的
+    /// `pbi_comm`）。别的用户的进程（如 launchd）查不到，进程链到那里为止。
+    pub(super) fn lookup() -> Option<impl Fn(u32) -> Option<ProcInfo>> {
+        Some(|pid: u32| {
+            let pid = libc::c_int::try_from(pid).ok()?;
+            let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+            // SAFETY: 缓冲区是一个 proc_bsdinfo，大小如实传入；返回值等于大小时才写全了
+            let read = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    libc::PROC_PIDTBSDINFO,
+                    0,
+                    info.as_mut_ptr().cast(),
+                    size,
+                )
+            };
+            if read != size {
+                return None;
+            }
+            // SAFETY: 上面已完整写入（清零的初值本身也是合法的值）
+            let info = unsafe { info.assume_init() };
+            let name = match c_name(&info.pbi_name) {
+                name if name.is_empty() => c_name(&info.pbi_comm),
+                name => name,
+            };
+            Some(ProcInfo {
+                ppid: info.pbi_ppid,
+                name,
+            })
+        })
+    }
+
+    /// 以 0 结尾（或占满）的 C 字符数组。
+    fn c_name(raw: &[libc::c_char]) -> String {
+        let bytes: Vec<u8> = raw
+            .iter()
+            .take_while(|&&c| c != 0)
+            .map(|&c| c as u8)
+            .collect();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod imp {
     use super::ProcInfo;
 
@@ -226,7 +274,7 @@ mod tests {
     #[test]
     fn chain_on_this_platform() {
         let chain = chain();
-        if cfg!(not(any(windows, target_os = "linux"))) {
+        if cfg!(not(any(windows, target_os = "linux", target_os = "macos"))) {
             assert!(chain.is_empty());
             return;
         }
@@ -249,7 +297,7 @@ mod tests {
     #[test]
     fn process_chain_starts_with_the_process() {
         let chain = process_chain(std::process::id());
-        if cfg!(not(any(windows, target_os = "linux"))) {
+        if cfg!(not(any(windows, target_os = "linux", target_os = "macos"))) {
             assert!(chain.is_empty());
             return;
         }

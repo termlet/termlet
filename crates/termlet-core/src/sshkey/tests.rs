@@ -143,6 +143,41 @@ fn sec1(key: &PrivateKey) -> Vec<u8> {
     .to_vec()
 }
 
+/// 曲线参数写成完整参数（`params`，`testdata/ecparams/` 中的 ECParameters）而不是曲线名的 PKCS#8，里面的
+/// ECPrivateKey 不带 `[0]`：与 OpenSSL `-param_enc explicit` 转成的 PKCS#8 相同。
+fn pkcs8_explicit(key: &PrivateKey, params: &[u8]) -> Vec<u8> {
+    let KeypairData::Ecdsa(pair) = key.key_data() else {
+        panic!("不是 ECDSA 密钥");
+    };
+    let public = [&[0u8][..], pair.public_key_bytes()].concat();
+    let inner = der::sequence(&[
+        &der::write(der::INTEGER, &[1]),
+        &der::write(der::OCTET_STRING, pair.private_key_bytes()),
+        &der::write(der::CONTEXT_1, &der::write(der::BIT_STRING, &public)),
+    ]);
+    der::sequence(&[
+        &der::write(der::INTEGER, &[0]),
+        &der::sequence(&[&der::write(der::OID, oid::EC_PUBLIC_KEY), params]),
+        &der::write(der::OCTET_STRING, &inner),
+    ])
+    .to_vec()
+}
+
+/// 曲线参数写成完整参数的 SEC1 ECPrivateKey（`[0]` 中是 `params`）。
+fn sec1_explicit(key: &PrivateKey, params: &[u8]) -> Vec<u8> {
+    let KeypairData::Ecdsa(pair) = key.key_data() else {
+        panic!("不是 ECDSA 密钥");
+    };
+    let public = [&[0u8][..], pair.public_key_bytes()].concat();
+    der::sequence(&[
+        &der::write(der::INTEGER, &[1]),
+        &der::write(der::OCTET_STRING, pair.private_key_bytes()),
+        &der::write(der::CONTEXT_0, params),
+        &der::write(der::CONTEXT_1, &der::write(der::BIT_STRING, &public)),
+    ])
+    .to_vec()
+}
+
 /// PKCS#8 外壳，算法与参数任意（用于构造不支持的算法）。
 fn pkcs8_with_algorithm(algorithm: &[u8], params: Option<&[u8]>, private: &[u8]) -> Vec<u8> {
     let mut alg = vec![der::write(der::OID, algorithm)];
@@ -411,6 +446,43 @@ fn pem_formats() {
         assert_eq!(parsed.fingerprint(), fingerprint_of(key), "{name}");
         assert_eq!(parsed.algorithm(), key.algorithm().as_str(), "{name}");
         assert_usable(&parsed, key.public_key());
+    }
+}
+
+// 曲线参数写成完整参数（不是曲线名）的 PKCS#8 与 SEC1：P-256/384/521 照常读出（按 macOS 上的报错判断，它自带的
+// ssh-keygen 导出的 PKCS#8 是这样）；secp256k1 这类素数一样长的别的曲线不支持
+#[test]
+fn pem_explicit_curve_params() {
+    for curve in ["p256", "p384", "p521"] {
+        let params = testdata(&format!("ecparams/{curve}.der"));
+        let key = test_key(curve);
+        for (name, text) in [
+            (
+                "pkcs8",
+                pem_text("PRIVATE KEY", &[], &pkcs8_explicit(key, &params)),
+            ),
+            (
+                "sec1",
+                pem_text("EC PRIVATE KEY", &[], &sec1_explicit(key, &params)),
+            ),
+        ] {
+            let parsed =
+                parse(text.as_bytes(), None).unwrap_or_else(|e| panic!("{curve} {name}: {e}"));
+            assert_eq!(parsed.format(), KeyFormat::Pem, "{curve} {name}");
+            assert_eq!(parsed.fingerprint(), fingerprint_of(key), "{curve} {name}");
+            assert_usable(&parsed, key.public_key());
+        }
+    }
+    let k1 = testdata("ecparams/secp256k1.der");
+    let p256 = test_key("p256");
+    for text in [
+        pem_text("PRIVATE KEY", &[], &pkcs8_explicit(p256, &k1)),
+        pem_text("EC PRIVATE KEY", &[], &sec1_explicit(p256, &k1)),
+    ] {
+        assert_eq!(
+            parse(text.as_bytes(), None).unwrap_err(),
+            Unsupported::Curve.into()
+        );
     }
 }
 
@@ -897,6 +969,54 @@ fn openssl_compat() {
     }
     if let Some(data) = genpkey("ed25519", &["-algorithm", "ed25519"]) {
         assert_eq!(parse(&data, None).unwrap().algorithm(), "ssh-ed25519");
+    }
+    // 曲线参数写成完整参数的 EC 私钥（-param_enc explicit）：SEC1 与转成的 PKCS#8 都能读出；secp256k1 不支持
+    for (curve, want) in [
+        ("prime256v1", Some(("ecdsa-sha2-nistp256", 256))),
+        ("secp384r1", Some(("ecdsa-sha2-nistp384", 384))),
+        ("secp521r1", Some(("ecdsa-sha2-nistp521", 521))),
+        ("secp256k1", None),
+    ] {
+        let sec1_path = path(&format!("{curve}-explicit.pem"));
+        let pkcs8_path = path(&format!("{curve}-explicit-pkcs8.pem"));
+        let ok = |args: &[&str]| run("openssl", args).is_some_and(|out| out.status.success());
+        let generated = ok(&[
+            "ecparam",
+            "-name",
+            curve,
+            "-param_enc",
+            "explicit",
+            "-genkey",
+            "-noout",
+            "-out",
+            &sec1_path,
+        ]) && ok(&[
+            "pkcs8",
+            "-topk8",
+            "-nocrypt",
+            "-in",
+            &sec1_path,
+            "-out",
+            &pkcs8_path,
+        ]);
+        if !generated {
+            eprintln!("openssl 生成 {curve} 的完整参数私钥失败，跳过");
+            continue;
+        }
+        for file in [&sec1_path, &pkcs8_path] {
+            let data = std::fs::read(file).unwrap();
+            match want {
+                Some((algorithm, bits)) => {
+                    let key = parse(&data, None).unwrap_or_else(|e| panic!("{file}: {e}"));
+                    assert_eq!((key.algorithm(), key.bits()), (algorithm, bits), "{file}");
+                }
+                None => assert_eq!(
+                    parse(&data, None).unwrap_err(),
+                    Unsupported::Curve.into(),
+                    "{file}"
+                ),
+            }
+        }
     }
     // 加密的 PKCS#8
     if let Some(data) = genpkey(

@@ -28,6 +28,10 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Threading",
 ] }
 
+# 调用方的进程链：macOS 上用 proc_pidinfo 取父进程号与进程名（锁文件中已有，核心与命令行工具也用它）
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile.workspace = true
 toml.workspace = true

@@ -940,6 +940,22 @@ fn lan_fixture_with(mut options: HttpOptions) -> Fixture {
     )
 }
 
+/// 测试的客户端能不能以 127.0.0.2–4 作源地址：Windows、Linux 上整个 127.0.0.0/8 都在回环接口上；macOS 的 lo0
+/// 默认只有 127.0.0.1（要 `sudo ifconfig lo0 alias` 加上别的地址），这时用到这些源地址的测试跳过并打印原因。
+fn fake_lan_sources() -> bool {
+    let missing: Vec<_> = [LAN_SOURCE, OTHER_SOURCE, PUBLIC_SOURCE]
+        .into_iter()
+        .map(IpAddr::from)
+        .filter(|ip| std::net::TcpListener::bind((*ip, 0)).is_err())
+        .collect();
+    if !missing.is_empty() {
+        eprintln!(
+            "回环接口上没有 {missing:?}（macOS 默认只有 127.0.0.1），测试当作局域网电脑的源地址用不了，跳过"
+        );
+    }
+    missing.is_empty()
+}
+
 /// 以 `source` 为源地址、不复用连接的客户端（换了监听范围后旧连接会被关闭）。
 fn client_from(source: [u8; 4]) -> reqwest::Client {
     reqwest::Client::builder()
@@ -987,6 +1003,9 @@ fn lan_token_of(f: &Fixture) -> String {
 // 局域网的连接被关闭
 #[test]
 fn lan_clients_are_separated_by_peer_address() {
+    if !fake_lan_sources() {
+        return;
+    }
     let f = lan_fixture();
     f.add_dead_host("web", true);
     let port = free_port();
@@ -1354,6 +1373,9 @@ fn wait_entry(
 // 地址”）；上传要写全文件名（参数错误，不交给 Termlet）。不存在的链接 404（纯文本，不要令牌，不记审计）
 #[test]
 fn lan_transfer_links_are_checked_before_they_are_given() {
+    if !fake_lan_sources() {
+        return;
+    }
     let f = lan_fixture();
     f.add_dead_host("web", true);
     f.add_dead_host("closed", false);
@@ -1432,6 +1454,9 @@ fn lan_transfer_links_over_ssh() {
         eprintln!("没有设置 TERMLET_TEST_SSH，跳过");
         return;
     };
+    if !fake_lan_sources() {
+        return;
+    }
     use crate::cli::tests::exec_ok;
     use crate::cli::tests::sshd::{add_server_at, trust};
     use reqwest::Method;
@@ -1662,6 +1687,9 @@ fn lan_transfer_links_expire() {
         eprintln!("没有设置 TERMLET_TEST_SSH，跳过");
         return;
     };
+    if !fake_lan_sources() {
+        return;
+    }
     use crate::cli::tests::sshd::{add_server_at, trust};
 
     let mut options = options(MAX_CONNECTIONS);
@@ -1697,6 +1725,9 @@ fn lan_transfer_links_over_scp() {
         eprintln!("没有设置 TERMLET_TEST_NOSFTP，跳过");
         return;
     };
+    if !fake_lan_sources() {
+        return;
+    }
     use crate::cli::tests::exec_ok;
     use crate::cli::tests::sshd::{add_server_at, trust};
     use reqwest::Method;

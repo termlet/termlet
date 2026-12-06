@@ -36,6 +36,13 @@
 
 许可：Apache License 2.0（见该模块的 LICENSE）。
 
+## ecparams/
+
+椭圆曲线的完整参数（ECParameters 的 DER，公开的标准数据，不含任何私钥），由 OpenSSL 3.2.1 生成：
+`openssl ecparam -name <曲线> -param_enc explicit -outform DER`，曲线依次为 prime256v1、secp384r1、secp521r1、secp256k1。
+测试用它们把随机生成的 ECDSA 私钥拼成“曲线参数写完整参数、不写曲线名”的 PKCS#8 与 SEC1（按 macOS 上的报错判断，
+它自带的 ssh-keygen `-m PKCS8` 导出的就是这样），secp256k1 的用来核对同样长度的别的曲线被拒绝。
+
 ## 其他覆盖
 
 - Argon2i / Argon2d、Ed25519 种子的小端编码边界（末尾 0 字节被省略、开头为 0 字节）、私钥与公钥不一致：

@@ -202,7 +202,9 @@ fn decode_der(
     }
     let der = match kind {
         DerKind::Pkcs1 => der::wrap_pkcs1_in_pkcs8(&plain),
-        DerKind::Pkcs8 | DerKind::Sec1 => plain,
+        // 曲线参数写成完整参数的 EC 私钥（按 macOS 上的报错判断，它自带的 ssh-keygen 导出的 PKCS#8 是这样）
+        DerKind::Pkcs8 => der::explicit_ec_pkcs8_to_sec1(&plain).unwrap_or(plain),
+        DerKind::Sec1 => plain,
     };
     russh::keys::pkcs8::decode_pkcs8(&der, None).map_err(|_| broken())
 }
@@ -231,9 +233,11 @@ fn inspect(kind: DerKind, data: &[u8]) -> Result<(), Rejected> {
             seq.read(der::OCTET_STRING).ok_or(Rejected::Garbage)?;
             let unsupported = match id {
                 oid::RSA | oid::ED25519 => return Ok(()),
-                oid::EC_PUBLIC_KEY => match algorithm.read(der::OID) {
-                    Some(curve) => return check_curve(curve),
-                    None => Unsupported::Curve,
+                oid::EC_PUBLIC_KEY => match algorithm.read_any() {
+                    Some((der::OID, curve)) => return check_curve(curve),
+                    // 完整的曲线参数（不是曲线名）：按素数认出 P-256/384/521
+                    Some((der::SEQUENCE, params)) => return check_explicit_curve(params),
+                    _ => Unsupported::Curve,
                 },
                 oid::ED448 => Unsupported::Ed448,
                 oid::DSA => Unsupported::Dsa,
@@ -253,8 +257,10 @@ fn inspect(kind: DerKind, data: &[u8]) -> Result<(), Rejected> {
             let mut params = Reader::new(seq.read(der::CONTEXT_0).ok_or(Rejected::Garbage)?);
             match params.peek_tag() {
                 Some(der::OID) => check_curve(params.read(der::OID).ok_or(Rejected::Garbage)?),
-                // 完整的曲线参数（不是曲线名），russh 按素数长度识别 P-256/384/521
-                Some(der::SEQUENCE) => Ok(()),
+                // 完整的曲线参数（不是曲线名）：按素数认出 P-256/384/521
+                Some(der::SEQUENCE) => {
+                    check_explicit_curve(params.read(der::SEQUENCE).ok_or(Rejected::Garbage)?)
+                }
                 _ => Err(Rejected::Garbage),
             }
         }
@@ -265,6 +271,63 @@ fn check_curve(curve: &[u8]) -> Result<(), Rejected> {
     match curve {
         oid::P256 | oid::P384 | oid::P521 => Ok(()),
         _ => Err(Rejected::Unsupported(Unsupported::Curve)),
+    }
+}
+
+/// NIST P-256 / P-384 / P-521 的素数 p（大端，不含符号位的前导 0）。
+const NIST_PRIMES: [&[u8]; 3] = [&P256_PRIME, &P384_PRIME, &P521_PRIME];
+
+const P256_PRIME: [u8; 32] =
+    hex_literal("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
+
+const P384_PRIME: [u8; 48] = hex_literal(concat!(
+    "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe",
+    "ffffffff0000000000000000ffffffff"
+));
+
+/// P-521 的素数是 2^521 - 1：0x01 后接 65 个 0xff。
+const P521_PRIME: [u8; 66] = {
+    let mut p = [0xff; 66];
+    p[0] = 0x01;
+    p
+};
+
+/// 编译期把十六进制串转成字节（只用于上面的常量）。
+const fn hex_literal<const N: usize>(hex: &str) -> [u8; N] {
+    let hex = hex.as_bytes();
+    assert!(hex.len() == N * 2);
+    let mut out = [0u8; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = (nibble(hex[2 * i]) << 4) | nibble(hex[2 * i + 1]);
+        i += 1;
+    }
+    out
+}
+
+const fn nibble(c: u8) -> u8 {
+    match c {
+        b'0'..=b'9' => c - b'0',
+        b'a'..=b'f' => c - b'a' + 10,
+        _ => panic!("不是小写十六进制"),
+    }
+}
+
+/// 完整的曲线参数（ECParameters：可选的版本、域 FieldID、曲线、基点、阶……）：域是素数域、素数是 P-256 / P-384 /
+/// P-521 的才认。russh 只看素数的长度，secp256k1 这类同样长度的别的曲线会被当成 P-256，这里先挡住。
+fn check_explicit_curve(params: &[u8]) -> Result<(), Rejected> {
+    let mut seq = Reader::new(params);
+    if seq.peek_tag() == Some(der::INTEGER) {
+        seq.read(der::INTEGER).ok_or(Rejected::Garbage)?;
+    }
+    let mut field = Reader::new(seq.read(der::SEQUENCE).ok_or(Rejected::Garbage)?);
+    let field_type = field.read(der::OID).ok_or(Rejected::Garbage)?;
+    let prime = field.read(der::INTEGER).ok_or(Rejected::Garbage)?;
+    let prime = &prime[prime.iter().take_while(|&&b| b == 0).count()..];
+    if field_type == oid::PRIME_FIELD && NIST_PRIMES.contains(&prime) {
+        Ok(())
+    } else {
+        Err(Rejected::Unsupported(Unsupported::Curve))
     }
 }
 

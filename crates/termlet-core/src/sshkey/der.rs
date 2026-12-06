@@ -1,5 +1,5 @@
-//! 极简 DER 读写：只够识别 PKCS#1、PKCS#8、SEC1 私钥的结构与算法标识，
-//! 以及把 PKCS#1 包成 PKCS#8 交给 russh 解析。真正的解析与校验由 russh（rsa、p256 等）完成。
+//! 极简 DER 读写：只够识别 PKCS#1、PKCS#8、SEC1 私钥的结构与算法标识，以及把 PKCS#1 包成 PKCS#8、
+//! 把曲线参数写成完整参数的 EC PKCS#8 改写成 SEC1 交给 russh 解析。真正的解析与校验由 russh（rsa、p256 等）完成。
 
 use zeroize::Zeroizing;
 
@@ -13,7 +13,6 @@ pub(super) const SEQUENCE: u8 = 0x30;
 /// `[0]`（显式标记，构造类型）
 pub(super) const CONTEXT_0: u8 = 0xa0;
 /// `[1]`（显式标记，构造类型）
-#[cfg(test)]
 pub(super) const CONTEXT_1: u8 = 0xa1;
 
 /// 算法与曲线的 OID（DER 编码后的内容部分，不含标记与长度）。
@@ -34,6 +33,8 @@ pub(super) mod oid {
     pub const P384: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x22];
     /// NIST P-521（secp521r1），1.3.132.0.35
     pub const P521: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x23];
+    /// prime-field（素数域，完整曲线参数中的域类型），1.2.840.10045.1.1
+    pub const PRIME_FIELD: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x01, 0x01];
 }
 
 /// 顺序读取 DER 元素。只接受定长编码；任何越界、不认识的长度都返回 `None`。
@@ -118,6 +119,36 @@ pub(super) fn wrap_pkcs1_in_pkcs8(pkcs1: &[u8]) -> Zeroizing<Vec<u8>> {
     let algorithm = sequence(&[&write(OID, oid::RSA), &write(NULL, &[])]);
     let private_key = write(OCTET_STRING, pkcs1);
     sequence(&[&version, &algorithm, &private_key])
+}
+
+/// 曲线参数写成完整参数（ECParameters）而不是曲线名的 EC PKCS#8：russh 只认曲线名，改写成 SEC1 ECPrivateKey，
+/// 把外层的参数放进 `[0]`（russh 按其中的参数认出曲线），公钥 `[1]` 照带。不是这种结构时为 `None`。
+pub(super) fn explicit_ec_pkcs8_to_sec1(pkcs8: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    let mut outer = Reader::new(pkcs8);
+    let mut info = Reader::new(outer.read(SEQUENCE)?);
+    info.read(INTEGER)?;
+    let mut algorithm = Reader::new(info.read(SEQUENCE)?);
+    if algorithm.read(OID)? != oid::EC_PUBLIC_KEY {
+        return None;
+    }
+    // 曲线名（OID）的不用改写
+    let params = algorithm.read(SEQUENCE)?;
+    let mut key = Reader::new(Reader::new(info.read(OCTET_STRING)?).read(SEQUENCE)?);
+    let version = key.read(INTEGER)?;
+    let private = key.read(OCTET_STRING)?;
+    let mut items = vec![
+        write(INTEGER, version),
+        write(OCTET_STRING, private),
+        write(CONTEXT_0, &write(SEQUENCE, params)),
+    ];
+    // 里面原有的 `[0]` 换成外层的参数
+    while let Some((tag, content)) = key.read_any() {
+        if tag == CONTEXT_1 {
+            items.push(write(CONTEXT_1, content));
+        }
+    }
+    let refs: Vec<&[u8]> = items.iter().map(|item| item.as_slice()).collect();
+    Some(sequence(&refs))
 }
 
 #[cfg(test)]

@@ -65,7 +65,8 @@ pub fn proxy_snippets(port: u16) -> Vec<ProxySnippet> {
 /// 一种用途的片段。
 pub fn proxy_snippet(kind: SnippetKind, port: u16) -> ProxySnippet {
     let url = proxy_url(port);
-    // sed 的地址用 `\#…#` 定界，免得转义 URL 中的斜杠；点转义成字面的点
+    // sed 的地址用 `\#…#` 定界，免得转义 URL 中的斜杠；点转义成字面的点。`-i.bak` 带上后缀是 GNU 与 BSD 的 sed
+    // 都认的写法（BSD 的 `-i` 要一个后缀参数，不带时把脚本当成后缀），改完删掉备份
     let line = format!("proxy={url}");
     let line_pattern = line.replace('.', r"\.");
     let restart = "sudo systemctl daemon-reload && sudo systemctl restart docker";
@@ -88,7 +89,9 @@ pub fn proxy_snippet(kind: SnippetKind, port: u16) -> ProxySnippet {
             };
             (
                 format!("echo '{line}' | sudo tee -a {file} >/dev/null"),
-                Some(format!(r"sudo sed -i '\#^{line_pattern}$#d' {file}")),
+                Some(format!(
+                    r"sudo sed -i.bak '\#^{line_pattern}$#d' {file} && sudo rm -f {file}.bak"
+                )),
             )
         }
         SnippetKind::DockerDaemon => (
@@ -145,7 +148,9 @@ mod tests {
         );
         assert_eq!(
             dnf.undo.as_deref(),
-            Some(r"sudo sed -i '\#^proxy=http://127\.0\.0\.1:38491$#d' /etc/dnf/dnf.conf")
+            Some(
+                r"sudo sed -i.bak '\#^proxy=http://127\.0\.0\.1:38491$#d' /etc/dnf/dnf.conf && sudo rm -f /etc/dnf/dnf.conf.bak"
+            )
         );
         assert!(
             get(SnippetKind::Yum)
@@ -214,7 +219,9 @@ mod tests {
             assert!(status.success(), "{cmd}");
         }
         let after = std::fs::read_to_string(&conf).unwrap();
+        let backup_left = dir.join("dnf.conf.bak").exists();
         let _ = std::fs::remove_dir_all(&dir);
+        assert!(!backup_left, "sed 的备份删掉了");
         assert_eq!(after, "[main]\ngpgcheck=1\nproxy=http://127.0.0.1:31280\n");
     }
 

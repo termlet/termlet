@@ -21,6 +21,8 @@ This file lists the changes you will notice in each version, newest first. Versi
 - Emoji in the terminal (🐮📣😀👍 and so on) now show in color on Windows instead of black and white (issue #9). Symbols that show as text by default, such as ✔ ★ ☀, still show as text, and on every system those followed by the variation selector U+FE0F (such as ❤️) show in color. Emoji take up the same cells as before; those that take up one cell (such as ❤️) are scaled down to fit it.
 - Pressing Esc now cancels a drag: hosts, groups and snippets in the sidebar, keyword highlighting rules, tabs (also while dragged outside the window) and files in SFTP. Before, Esc didn't cancel it and went to whatever had focus, such as the terminal.
 - Termlet no longer crashes when closing a window on a Mac with a Touch Bar (reported in PR #11). The fix comes from upstream, with an update of the UI library.
+- On macOS, the caller in the audit log and in the approval dialog is no longer empty: the command-line tool and MCP calls through it record the chain of calling processes (the shell, the terminal app and so on), as on Windows and Linux. MCP clients connecting over HTTP still get no process chain on macOS.
+- ECDSA private keys exported by the ssh-keygen that comes with macOS (`-m PKCS8`) can be imported now; before, they were rejected with "unsupported elliptic curve". ECDSA keys that give the curve as full parameters instead of a curve name (PKCS#8 and SEC1) are read; only P-256, P-384 and P-521 are supported, as before.
 
 ## 0.3.7 (2026-11-30)
 

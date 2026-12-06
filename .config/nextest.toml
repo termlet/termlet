@@ -26,3 +26,9 @@ success-output = "final"
 [[profile.ci.overrides]]
 filter = 'test(bundled_conpty_passes_mouse_modes)'
 success-output = "final"
+
+# 局域网的几个测试要以 127.0.0.2–4 作源地址，回环接口上没有时（macOS 默认只有 127.0.0.1）跳过并打印原因：
+# 通过时也列出输出，在 CI 的日志中看得到是测了还是跳过了
+[[profile.ci.overrides]]
+filter = 'test(/cli::http::tests::lan_/)'
+success-output = "final"
