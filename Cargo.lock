@@ -8286,6 +8286,7 @@ dependencies = [
  "regex",
  "termlet-io",
  "tracing",
+ "unicode-properties",
  "unicode-width",
 ]
 

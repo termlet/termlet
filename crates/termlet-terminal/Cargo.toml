@@ -13,6 +13,7 @@ termlet-io.workspace = true
 alacritty_terminal.workspace = true
 regex.workspace = true
 unicode-width.workspace = true
+unicode-properties.workspace = true
 async-channel.workspace = true
 futures.workspace = true
 async-io.workspace = true

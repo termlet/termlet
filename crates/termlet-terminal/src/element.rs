@@ -4,7 +4,8 @@
 //!
 //! - 相同背景的连续格子合并成一个矩形。
 //! - 文字按样式分段：窄字符连成一段，用 `force_width` 让每个字形对齐到一格（含后备字体中的制表线、符号）；
-//!   宽字符（中日韩文字等）各自单独一段，放在自己的格子上，占两格。
+//!   宽字符（中日韩文字等）各自单独一段，放在自己的格子上，占两格。按 emoji 显示的字符（[`fonts::shows_as_emoji`]）
+//!   也各自一段，用彩色 emoji 字体，缩小到放得进自己的格子。
 //! - 鼠标事件在这里注册（拖动选区时捕获指针，移出终端也能继续选），交给 [`TerminalView`] 处理。
 
 use std::cell::Cell;
@@ -13,12 +14,13 @@ use std::rc::Rc;
 use gpui_kit::{
     App, Bounds, ElementId, ElementInputHandler, Entity, FocusHandle, Font, FontStyle, FontWeight,
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, SharedString,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, ShapedLine, SharedString,
     StrikethroughStyle, Style, TextRun, UnderlineStyle, Window, fill, outline, point, px, relative,
     size,
 };
 
 use crate::colors::{ColorSlot, Rgb, bold_bright, dim, to_hsla};
+use crate::fonts;
 use crate::grid::{CellFlags, CursorShape, GridPoint, GridSnapshot};
 use crate::highlight::{HighlightCache, HighlightPaint, visible_highlights};
 use crate::suggest;
@@ -69,6 +71,8 @@ struct TextSegment {
     text: String,
     /// 宽字符，占两格
     wide: bool,
+    /// 按 emoji 显示（一段只有这一个格子）
+    emoji: bool,
     color: Hsla,
     bold: bool,
     italic: bool,
@@ -103,6 +107,8 @@ struct CursorPaint {
     color: Hsla,
     /// 块状光标盖住的字符（用光标下的文字颜色重画）
     text: Option<(String, Hsla)>,
+    /// 盖住的字符按 emoji 显示
+    emoji: bool,
 }
 
 pub struct TerminalElement {
@@ -152,6 +158,46 @@ impl TerminalElement {
                 FontStyle::Normal
             },
         }
+    }
+
+    /// 格子文字的字体：按 emoji 显示的用彩色 emoji 字体（粗体、斜体不改变 emoji 的样子），它没有的字符照常经后备字体。
+    fn cell_font(&self, bold: bool, italic: bool, emoji: bool) -> Font {
+        if !emoji {
+            return self.font(bold, italic);
+        }
+        Font {
+            family: fonts::EMOJI_FAMILY.into(),
+            features: gpui_kit::FontFeatures::default(),
+            fallbacks: self.style.font_fallbacks.clone(),
+            weight: FontWeight::NORMAL,
+            style: FontStyle::Normal,
+        }
+    }
+
+    /// 排一个格子或一段窄字符的文字：窄字符每个对齐到一格；emoji 比所占的格子宽时缩小到放得下（❤️ 这样宽度按文字
+    /// 算成一格的也不盖住后一格）。
+    fn shape_cells(
+        &self,
+        text: &str,
+        run: TextRun,
+        wide: bool,
+        emoji: bool,
+        cell_width: Pixels,
+        window: &mut Window,
+    ) -> ShapedLine {
+        let text_system = window.text_system();
+        let text = SharedString::from(text.to_string());
+        let font_size = self.style.font_size;
+        if !emoji {
+            return text_system.shape_line(text, font_size, &[run], (!wide).then_some(cell_width));
+        }
+        let shaped =
+            text_system.shape_line(text.clone(), font_size, std::slice::from_ref(&run), None);
+        let room = cell_width * if wide { 2. } else { 1. };
+        if shaped.width <= room {
+            return shaped;
+        }
+        text_system.shape_line(text, font_size * (room / shaped.width), &[run], None)
     }
 
     /// 这个字号下格子的宽度与行高。
@@ -323,11 +369,10 @@ impl gpui_kit::Element for TerminalElement {
 impl TerminalElement {
     fn paint_text(&self, frame: &Frame, window: &mut Window, cx: &mut App) {
         let metrics = frame.metrics;
-        let font_size = self.style.font_size;
         for segment in &frame.segments {
             let run = TextRun {
                 len: segment.text.len(),
-                font: self.font(segment.bold, segment.italic),
+                font: self.cell_font(segment.bold, segment.italic, segment.emoji),
                 color: segment.color,
                 background_color: None,
                 underline: (segment.underline || segment.undercurl).then(|| UnderlineStyle {
@@ -340,12 +385,13 @@ impl TerminalElement {
                     color: Some(segment.color),
                 }),
             };
-            let force_width = (!segment.wide).then_some(metrics.cell_width);
-            let shaped = window.text_system().shape_line(
-                SharedString::from(segment.text.clone()),
-                font_size,
-                &[run],
-                force_width,
+            let shaped = self.shape_cells(
+                &segment.text,
+                run,
+                segment.wide,
+                segment.emoji,
+                metrics.cell_width,
+                window,
             );
             let origin = metrics.cell_bounds(segment.row, segment.column, 1).origin;
             let _ = shaped.paint(
@@ -406,17 +452,19 @@ impl TerminalElement {
                 if let Some((text, color)) = &cursor.text {
                     let run = TextRun {
                         len: text.len(),
-                        font: self.font(false, false),
+                        font: self.cell_font(false, false, cursor.emoji),
                         color: *color,
                         background_color: None,
                         underline: None,
                         strikethrough: None,
                     };
-                    let shaped = window.text_system().shape_line(
-                        SharedString::from(text.clone()),
-                        self.style.font_size,
-                        &[run],
-                        (!cursor.wide).then_some(metrics.cell_width),
+                    let shaped = self.shape_cells(
+                        text,
+                        run,
+                        cursor.wide,
+                        cursor.emoji,
+                        metrics.cell_width,
+                        window,
                     );
                     let _ = shaped.paint(
                         cell.origin,
@@ -742,10 +790,15 @@ fn frame_from(
         );
         let undercurl = flags.contains(CellFlags::UNDERCURL);
         let strikethrough = flags.contains(CellFlags::STRIKEOUT);
+        // 隐藏的文字画成背景色，彩色的 emoji 不跟着文字颜色，仍用文字字体
+        let emoji = !flags.contains(CellFlags::HIDDEN)
+            && fonts::shows_as_emoji(cell.c, zerowidth.first().copied());
 
         if !wide
+            && !emoji
             && let Some(last) = segments.last_mut()
             && !last.wide
+            && !last.emoji
             && last.row == row
             && last.column + last.cells == column
             && last.color == fg
@@ -768,6 +821,7 @@ fn frame_from(
             column,
             text,
             wide,
+            emoji,
             color: fg,
             bold,
             italic,
@@ -778,8 +832,8 @@ fn frame_from(
         });
     }
 
-    // 命令补全提示：从光标处起画在空白的格子上（不在网格中，不影响选区、复制与录制），用次要文字色；
-    // 块状光标盖住的第一个字照常画成光标下的文字
+    // 命令补全提示：从光标处起画在空白的格子上（不在网格中，不影响选区、复制与录制），用次要文字色（其中的 emoji
+    // 也用文字字体，彩色的不跟着文字颜色）；块状光标盖住的第一个字照常画成光标下的文字
     let mut ghost_under_cursor = None;
     if let Some((at, rest)) = &ghost {
         let color = to_hsla(suggest::ghost_color(
@@ -794,6 +848,7 @@ fn frame_from(
             if !cell.wide
                 && let Some(last) = segments.last_mut()
                 && !last.wide
+                && !last.emoji
                 && last.row == cell.row
                 && last.column + last.cells == cell.column
                 && last.color == color
@@ -807,6 +862,7 @@ fn frame_from(
                 column: cell.column,
                 text: cell.text,
                 wide: cell.wide,
+                emoji: false,
                 color,
                 bold: false,
                 italic: false,
@@ -829,10 +885,16 @@ fn frame_from(
         })
         .map(|row| {
             let under = cursor_text.clone().unwrap_or((" ".into(), false));
-            // 光标所在的空白格子上画着提示的第一个字时，光标盖住的是它
-            let (text, wide) = match ghost_under_cursor.clone() {
-                Some(ghost) if under.0 == " " && !under.1 => ghost,
-                _ => under,
+            // 光标所在的空白格子上画着提示的第一个字时，光标盖住的是它（与提示一样用文字字体）
+            let (text, wide, emoji) = match ghost_under_cursor.clone() {
+                Some((text, wide)) if under.0 == " " && !under.1 => (text, wide, false),
+                _ => {
+                    let mut chars = under.0.chars();
+                    let emoji = chars
+                        .next()
+                        .is_some_and(|c| fonts::shows_as_emoji(c, chars.next()));
+                    (under.0, under.1, emoji)
+                }
             };
             let cursor_color = to_hsla(palette.query(ColorSlot::Cursor, colors));
             let text_color = to_hsla(palette.cursor_text.unwrap_or(background_rgb));
@@ -843,6 +905,7 @@ fn frame_from(
                 shape: cursor.shape,
                 color: cursor_color,
                 text: (text.trim() != "").then_some((text, text_color)),
+                emoji,
             }
         });
 

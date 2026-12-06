@@ -85,6 +85,8 @@ async-io = "2"
 parking_lot = "0.12"
 async-channel = "2"
 unicode-width = "0.2"
+# 终端里哪些字符默认按 emoji 显示（Emoji_Presentation）；锁文件中已有这个版本（rustybuzz 用），不引入新的包
+unicode-properties = { version = "0.1.3", default-features = false, features = ["emoji"] }
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
 

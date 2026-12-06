@@ -9,6 +9,7 @@ This file lists the changes you will notice in each version, newest first. Versi
 ### Fixed
 
 - The termlet command and MCP no longer reveal hosts that aren't allowed: hosts without "Allow AI tools and scripts to use this host", and Telnet and serial hosts, are now the same as hosts that don't exist. Using one by name or ID (`exec`, `upload`, `download`, `--terminal` and every MCP tool) reports host not found (`host_not_found`, exit code 2), so callers can't tell whether it exists. Before, it reported `host_not_allowed` (exit code 3), and `--all`, `-g` and `-t` in batch runs listed their names and IDs as "not run". Batch runs pick only from the hosts `termlet ls` lists: naming any other host with `-H` or `-x` reports host not found, and a group with only such hosts counts as not found too; with several hosts of the same name, only the allowed ones count. The audit log still records which host it was, with the error code `host_not_allowed`. Incompatible: scripts that check for exit code 3 need to check for 2 instead.
+- Emoji in the terminal (🐮📣😀👍 and so on) now show in color on Windows instead of black and white (issue #9). Symbols that show as text by default, such as ✔ ★ ☀, still show as text, and on every system those followed by the variation selector U+FE0F (such as ❤️) show in color. Emoji take up the same cells as before; those that take up one cell (such as ❤️) are scaled down to fit it.
 
 ## 0.3.7 (2026-11-30)
 
