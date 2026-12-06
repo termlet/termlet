@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Termlet 用 Rust + GPUI（gpui-kit 0.8.1）编写，以 AGPL-3.0-or-later 开源（`LICENSE`；贡献流程见 `CONTRIBUTING.md`，贡献者签 `docs/CLA.md`，名称与标志的使用见 `TRADEMARK.md`）。设计见 `docs/rust/技术方案.md`。维护者的内部文档（开发计划 `docs/rust/开发计划.md`、PRD、竞品分析，旧版 Electron + Go 时期的 `docs/legacy/` 与旧代码的标签 `backup/electron-go-final`）只在维护者的私有仓库中，公开仓库没有：工作区里有时可以参照，没有时不依赖它们，以代码、本文件与技术方案为准。
+Termlet 用 Rust + GPUI（gpui-kit 0.8.1）编写，以 AGPL-3.0-or-later 开源（`LICENSE`；贡献流程见 `CONTRIBUTING.md`，贡献者签 `docs/CLA.md`，名称与标志的使用见 `TRADEMARK.md`）。设计见 `docs/rust/技术方案.md`。维护者的内部文档（开发计划 `docs/rust/开发计划.md`、PRD、竞品分析）只在维护者的私有仓库中，公开仓库没有：工作区里有时可以参照，没有时不依赖它们，以代码、本文件与技术方案为准。
 
 ## 常用命令
 

@@ -57,7 +57,7 @@ testing/linux/            本机在 Docker 中验证 Linux 版的构建环境（
 .github/workflows/        GitHub Actions，见下面的“CI”
 scripts/                  发布脚本、截取窗口画面与向窗口投递输入（检查界面用）、生成文件图标与品牌标志的脚本
 docs/                     用户指南（guide.md）、贡献者许可协议、品牌素材与截图
-docs/rust/                Rust 版的技术方案、使用统计方案与繁体中文、日文韩文的用语表
+docs/rust/                技术方案、使用统计方案与繁体中文、日文韩文的用语表
 ```
 
 ## 常用命令
