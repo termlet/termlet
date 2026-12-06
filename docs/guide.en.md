@@ -952,6 +952,11 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 - SFTP opened from a terminal follows its `cd` (including nested shells and tmux).
 - Browsing elsewhere pauses it, and "Follow the Terminal's Folder" resumes.
 - This needs a Linux server that accepts `LC_*` environment variables (Debian and Ubuntu do by default), unless the shell emits OSC 7 (Settings → Terminal has the snippet).
+- To go the other way and take the terminal to a folder in SFTP, right-click a folder in the remote pane and choose "Go to This Folder in the Terminal" (on empty space it's the current folder; it's also in the command palette while SFTP has focus). It sends a `cd` command to a terminal on this host and switches to it.
+  - It goes to the terminal this SFTP follows; without one, to the most recently used terminal connected to the same host in this window. If there's none, you're asked to open one first; none is opened for you.
+  - When the terminal has shell integration (see [Command suggestions](#command-suggestions)), the command runs right away only while the terminal is at a command prompt. While a command, a full-screen program (vim and the like) or a file transfer is running, or when something is already typed on the command line, nothing is sent and you're told why (what you typed isn't cleared for you).
+  - Without shell integration there's no telling whether the terminal is at a prompt, so the command is only typed into the terminal, not run; check it and press Enter.
+  - The folder is written in POSIX shell single quotes, so spaces, quotes, `$` and backticks in the name go through as they are; names with line breaks and other characters that can't be typed into a terminal aren't sent. The item isn't there when the server runs Windows.
 
 ### File operations
 

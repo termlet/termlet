@@ -35,7 +35,7 @@ use crate::grid::{
     SnapshotParams, SnapshotStamp, TerminalModes,
 };
 use crate::shell_events::{
-    CommandText, FoundMark, OscScanner, ShellEvent, ShellMark, is_recordable,
+    CommandText, FoundMark, OscScanner, PromptState, ShellEvent, ShellMark, is_recordable,
 };
 use crate::suggest::PromptInput;
 use crate::text::{is_continuation, text_between, text_from};
@@ -154,6 +154,8 @@ pub(super) struct ShellState {
     input: Option<GridMark>,
     /// 用户在当前提示符后输入过、还没有按回车（命令补全提示只在这时出现）；提示符开始（A）、按回车或 Ctrl+C 时复位
     typed: bool,
+    /// 在当前提示符上按了回车：新的提示符（A、B）出现之前命令在执行（shell 不输出 C 时也知道）
+    submitted: bool,
     /// 按回车推断：这一行的输入开始处
     start: InputStart,
     /// 按回车推断：已经按了回车、等回显的那一行
@@ -169,8 +171,37 @@ impl ShellState {
         self.marked_input = false;
         self.input = None;
         self.typed = false;
+        self.submitted = false;
         self.start = InputStart::None;
         self.pending = None;
+    }
+
+    /// 停在提示符上没有（见 [`PromptState`]）：输入开始（B）之后、还没按回车，不在全屏程序中。
+    pub(super) fn prompt_state(&self, kernel: &impl Kernel) -> PromptState {
+        if kernel.modes().alt_screen {
+            return PromptState::Busy;
+        }
+        if !self.integration || !self.marked_input {
+            return PromptState::Unknown;
+        }
+        let Some(mark) = self.input.as_ref().filter(|_| !self.submitted) else {
+            return PromptState::Busy;
+        };
+        // 这个提示符后没有输入过：输入行是空的
+        if !self.typed {
+            return PromptState::Ready { input: false };
+        }
+        // 改变大小后标记失效、光标不在输入开始处所在的逻辑行上时读不出输入行，按有输入算
+        let input = match kernel.resolve(mark) {
+            Some(from) => {
+                let cursor = kernel.cursor_point();
+                cursor < from
+                    || (from.line..cursor.line).any(|line| !kernel.wraps(line))
+                    || !text_between(kernel, from, cursor).trim().is_empty()
+            }
+            None => true,
+        };
+        PromptState::Ready { input }
     }
 
     /// 命令补全提示用：shell 提示符后正在输入的命令（条件见 [`crate::suggest`]）。在备用屏幕中时标记读不出来
@@ -907,6 +938,7 @@ impl<K: Kernel> Worker<K> {
                 }
                 self.shell.input = None;
                 self.shell.typed = false;
+                self.shell.submitted = false;
                 self.marks.started = None;
                 self.send(ShellEvent::PromptStart);
             }
@@ -916,6 +948,7 @@ impl<K: Kernel> Worker<K> {
                 shell.marked_input = true;
                 shell.start = InputStart::None;
                 shell.pending = None;
+                shell.submitted = false;
                 // 不复位 typed：zsh 等重画提示符（reset-prompt）时只再输出 B，输入中的命令还在
                 shell.input = self.kernel.mark_cursor();
                 self.marks.explicit = None;
@@ -1025,6 +1058,7 @@ impl<K: Kernel> Worker<K> {
         // 快照中带着正在输入的命令时，它随之变化
         self.changed |= self.params.prompt_input && shell.typed != typed;
         shell.typed = typed;
+        shell.submitted |= data.iter().any(|b| matches!(b, b'\r' | b'\n'));
         if shell.marked_input {
             return;
         }

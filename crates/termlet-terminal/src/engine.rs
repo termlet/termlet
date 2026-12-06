@@ -50,7 +50,7 @@ use crate::grid::{
 };
 use crate::kitty_keyboard::KeyboardFlags;
 use crate::search::{self, SearchMatch};
-use crate::shell_events::ShellEvent;
+use crate::shell_events::{PromptState, ShellEvent};
 use crate::suggest::PromptInput;
 use crate::text::{LogicalLine, logical_lines};
 
@@ -662,6 +662,13 @@ impl TerminalEngine {
     pub fn input_line(&self) -> Option<String> {
         self.call(|worker| worker.shell.input_line(&worker.kernel))
             .flatten()
+    }
+
+    /// 终端是否停在 shell 的命令提示符上，见 [`PromptState`]。只有开启了 shell 集成的才判断得了（没有时按回车推断的
+    /// 输入开始处不可靠）；在全屏程序中总是 [`PromptState::Busy`]。
+    pub fn prompt_state(&self) -> PromptState {
+        self.call(|worker| worker.shell.prompt_state(&worker.kernel))
+            .unwrap_or(PromptState::Unknown)
     }
 
     /// 退出断线前的程序留下的终端模式（重连到新的 shell 时），见 `RESET_MODES`。
@@ -1759,6 +1766,52 @@ mod tests {
         send(&tx, "b");
         eventually(|| cursor_column(&engine) == 3);
         assert_eq!(prompt_text(&engine), None);
+    }
+
+    // ------------------------------------------------------------ 停在提示符上没有
+
+    // 有 shell 集成时 B 之后、按回车之前在提示符上（区分有没有输入）；按了回车到新的提示符之间、全屏程序中不在。
+    // 没有 shell 集成时判断不了，但全屏程序中仍知道不在
+    #[test]
+    fn prompt_state_follows_the_shell_prompt() {
+        let ready = |input| PromptState::Ready { input };
+        let (engine, tx) = small_engine(40, 6, 100);
+        send(&tx, "$ ");
+        type_echoed(&engine, &tx, "ls", 4);
+        assert_eq!(engine.prompt_state(), PromptState::Unknown);
+        send(&tx, "\x1b[?1049h");
+        eventually(|| engine.is_alt_screen());
+        assert_eq!(engine.prompt_state(), PromptState::Busy);
+        send(&tx, "\x1b[?1049l");
+        eventually(|| !engine.is_alt_screen());
+
+        send(&tx, &format!("\r\n{A}$ {B}"));
+        eventually(|| engine.has_shell_integration() && engine.cursor_point().line == 1);
+        assert_eq!(engine.prompt_state(), ready(false));
+        type_echoed(&engine, &tx, "git", 5);
+        assert_eq!(engine.prompt_state(), ready(true));
+        // 删掉了输入：又是空的
+        engine.user_input(b"\x7f\x7f\x7f");
+        send(&tx, "\x08\x08\x08\x1b[K");
+        eventually(|| cursor_column(&engine) == 2);
+        assert_eq!(engine.prompt_state(), ready(false));
+        // 改变大小后读不出输入行：这个提示符后输入过就算有
+        engine.resize(GridSize::new(30, 6));
+        assert_eq!(engine.prompt_state(), ready(true));
+
+        // 按了回车：回显与 C 到达之前就不在提示符上（shell 不输出 C 时也一样），执行中一直不在
+        engine.user_input(b"\r");
+        assert_eq!(engine.prompt_state(), PromptState::Busy);
+        send(&tx, &format!("\r\n{C}"));
+        eventually(|| engine.cursor_point().line == 2);
+        assert_eq!(engine.prompt_state(), PromptState::Busy);
+        // 新的提示符：又在提示符上，还没有输入
+        send(&tx, &format!("\r\n\x1b]133;D;0\x07{A}$ {B}"));
+        eventually(|| engine.prompt_state() == ready(false));
+        // 全屏程序（没有 C 的 shell 直接切到备用屏幕）
+        send(&tx, "\x1b[?1049h");
+        eventually(|| engine.is_alt_screen());
+        assert_eq!(engine.prompt_state(), PromptState::Busy);
     }
 
     // ------------------------------------------------------------ 回滚的行数

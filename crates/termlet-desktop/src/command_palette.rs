@@ -100,6 +100,8 @@ enum Op {
     SaveWorkspace,
     /// 为当前终端的主机打开 SFTP（新 Tab，共用终端的连接、跟随它的目录），与标题栏的“SFTP”按钮相同
     OpenSftp,
+    /// 让当前 SFTP 所属主机的终端进入它显示的目录（与远程栏右键菜单的那一项相同）
+    EnterInTerminal,
     RevealHost,
     MultiExec,
     Compose,
@@ -159,6 +161,7 @@ impl Op {
             | Op::OpenRecording
             | Op::BatchRun
             | Op::OpenSftp
+            | Op::EnterInTerminal
             | Op::SnippetBar
             | Op::ToggleTheme
             | Op::ToggleTabPosition
@@ -216,6 +219,8 @@ pub struct CommandPalette {
     workspace: WeakEntity<Workspace>,
     /// 打开面板时焦点所在的终端（复制会话、重新连接作用于它）
     current: Option<WeakEntity<TerminalPanel>>,
+    /// 打开面板时焦点所在的 SFTP Tab（“在终端中进入此目录”对着它显示的目录）
+    sftp: Option<WeakEntity<SftpPanel>>,
     /// 打开面板时已打开的 Tab
     tabs: Vec<TabRef>,
     /// 打开面板时同步输入开着
@@ -228,12 +233,14 @@ pub struct CommandPalette {
 pub fn open(
     workspace: WeakEntity<Workspace>,
     current: Option<WeakEntity<TerminalPanel>>,
+    sftp: Option<WeakEntity<SftpPanel>>,
     tabs: Vec<TabRef>,
     syncing: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let palette = cx.new(|cx| CommandPalette::new(workspace, current, tabs, syncing, window, cx));
+    let palette =
+        cx.new(|cx| CommandPalette::new(workspace, current, sftp, tabs, syncing, window, cx));
     let first_focus = Rc::new(Cell::new(true));
     let width = rems(36.).to_pixels(window.rem_size());
     window.open_dialog(cx, move |dialog, window, cx| {
@@ -253,6 +260,7 @@ impl CommandPalette {
     fn new(
         workspace: WeakEntity<Workspace>,
         current: Option<WeakEntity<TerminalPanel>>,
+        sftp: Option<WeakEntity<SftpPanel>>,
         tabs: Vec<TabRef>,
         syncing: bool,
         window: &mut Window,
@@ -263,6 +271,7 @@ impl CommandPalette {
             state,
             workspace,
             current,
+            sftp,
             tabs,
             syncing,
             shown: Vec::new(),
@@ -313,6 +322,13 @@ impl CommandPalette {
             let has_sftp = current
                 .as_ref()
                 .is_some_and(|p| p.read(cx).sftp_target().is_some());
+            // 焦点在 SFTP 的 Tab 中、它显示的目录已知时，可以让终端进入这个目录（说明中写上是哪个目录）
+            let enter_dir: Option<SharedString> =
+                self.sftp.as_ref().and_then(|p| p.upgrade()).and_then(|p| {
+                    p.read(cx)
+                        .enterable_dir(cx)
+                        .map(|dir| dir.to_string().into())
+                });
             // 有主机工具的终端（SSH、WSL，不是只用一个通道的）才能弹出概览
             let has_tools = current.as_ref().is_some_and(|p| {
                 !matches!(
@@ -391,6 +407,11 @@ impl CommandPalette {
                     has_terminal,
                 ),
                 (Op::OpenSftp, t!("sftp.open_for_tab"), has_sftp),
+                (
+                    Op::EnterInTerminal,
+                    t!("sftp.enter_in_terminal"),
+                    enter_dir.is_some(),
+                ),
                 (Op::RevealHost, t!("palette.op.reveal_host"), has_host),
                 (
                     Op::MultiExec,
@@ -466,6 +487,7 @@ impl CommandPalette {
                         detail: match op {
                             Op::UiZoomIn | Op::UiZoomOut | Op::UiZoomReset => scale.clone(),
                             Op::ToggleTabPosition => tab_position.clone(),
+                            Op::EnterInTerminal => enter_dir.clone().unwrap_or_default(),
                             _ => SharedString::default(),
                         },
                         keywords: op.keywords(),
@@ -610,6 +632,13 @@ impl CommandPalette {
                         workspace.update(cx, |w, cx| {
                             w.open_sftp_for_terminal(panel, window, cx);
                         });
+                    }
+                }
+                Op::EnterInTerminal => {
+                    if let Some(panel) = self.sftp.as_ref().and_then(|p| p.upgrade())
+                        && let Some(dir) = panel.read(cx).enterable_dir(cx).map(str::to_string)
+                    {
+                        panel.update(cx, |panel, cx| panel.enter_in_terminal(dir, window, cx));
                     }
                 }
                 Op::ToggleTheme => workspace.update(cx, |w, cx| w.toggle_theme(window, cx)),
@@ -958,6 +987,99 @@ mod tests {
         assert_eq!(tabs(cx), (1, 1));
         run_in_palette(cx, handle, &query);
         assert_eq!(tabs(cx), (2, 1), "新开一个 SFTP 的 Tab，终端还在");
+    }
+
+    // “在终端中进入此目录”：焦点在 SFTP 的 Tab 中、它的目录已知时才有，执行后由这个 SFTP 把 cd 命令交给工作区（发给
+    // 哪个终端见 SFTP 的测试）；焦点在终端上时没有这一项
+    #[gpui_kit::test]
+    fn enter_in_terminal_for_the_focused_sftp(cx: &mut gpui_kit::TestAppContext) {
+        use std::cell::RefCell;
+        use termlet_core::store::Position;
+        let handle = crate::testkit::open_workspace(cx);
+        crate::i18n::set_language(crate::i18n::Language::ZhCn);
+        let workspace = cx
+            .update_window(handle, |_, window, cx| {
+                crate::workspace::Workspace::in_window(window, cx).unwrap()
+            })
+            .unwrap();
+        // 连不上的主机：终端的 Tab 照样在，从它打开 SFTP
+        let host = cx.update(|cx| {
+            AppState::store(cx)
+                .create(
+                    Host {
+                        name: "web".into(),
+                        address: "127.0.0.1".into(),
+                        port: 1,
+                        username: "alice".into(),
+                        ..Default::default()
+                    },
+                    None,
+                    Position::Last,
+                )
+                .unwrap()
+        });
+        cx.update_window(handle, |_, window, cx| {
+            workspace.update(cx, |w, cx| w.open_host(&host, window, cx))
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let terminal = cx.update(|cx| workspace.read(cx).live_terminals()[0].clone());
+        let sftp = cx
+            .update_window(handle, |_, window, cx| {
+                workspace.update(cx, |w, cx| {
+                    w.open_sftp_for_terminal(terminal.clone(), window, cx)
+                })
+            })
+            .unwrap()
+            .expect("SFTP 的 Tab");
+        cx.run_until_parked();
+        let sent: Rc<RefCell<Vec<String>>> = Rc::default();
+        let record = sent.clone();
+        let _subscription = cx.update(|cx| {
+            cx.subscribe(
+                &sftp,
+                move |_, event: &crate::sftp::panel::SftpPanelEvent, _| {
+                    if let crate::sftp::panel::SftpPanelEvent::EnterInTerminal(command) = event {
+                        record.borrow_mut().push(command.clone());
+                    }
+                },
+            )
+        });
+        let query = format!("> {}", t!("sftp.enter_in_terminal"));
+        // 没有这一项时按 Enter 什么也不做，面板还开着：关掉
+        let close_palette = |cx: &mut gpui_kit::TestAppContext| {
+            use gpui_kit::component::WindowExt as _;
+            use gpui_kit::test::TestWindowExt as _;
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                if !window.find_all("command-palette").is_empty() {
+                    window.close_dialog(cx);
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+        };
+
+        // 还不知道目录：没有这一项
+        run_in_palette(cx, handle, &query);
+        close_palette(cx);
+        assert!(sent.borrow().is_empty());
+        cx.update_window(handle, |_, window, cx| {
+            sftp.update(cx, |p, cx| p.start_at("/srv/www".into(), window, cx));
+            workspace.update(cx, |w, cx| w.show_sftp(&sftp, window, cx));
+        })
+        .unwrap();
+        run_in_palette(cx, handle, &query);
+        assert_eq!(*sent.borrow(), ["cd /srv/www"]);
+
+        // 焦点在终端上：没有这一项
+        cx.update_window(handle, |_, window, cx| {
+            workspace.update(cx, |w, cx| w.show_terminal(&terminal, window, cx))
+        })
+        .unwrap();
+        run_in_palette(cx, handle, &query);
+        close_palette(cx);
+        assert_eq!(sent.borrow().len(), 1);
     }
 
     // “批量执行…”：界面是哪种语言都能用各语言的同义词搜到，执行后新开批量执行 Tab 并先选主机

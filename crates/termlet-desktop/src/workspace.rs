@@ -927,6 +927,62 @@ impl Workspace {
         });
     }
 
+    /// SFTP 的“在终端中进入此目录”发给哪个终端：SFTP 跟随着的（连接着时；Tab 移到了别的窗口也算），否则这个窗口中
+    /// 同一台主机连接着的终端里最近获得过焦点的，都没获得过焦点时是最后打开的。
+    fn terminal_for_sftp(&self, sftp: &SftpPanel, cx: &App) -> Option<Entity<TerminalPanel>> {
+        if let Some(linked) = sftp.linked_terminal().filter(|t| t.read(cx).is_live(cx)) {
+            return Some(linked);
+        }
+        let host = sftp.target().without_root().key();
+        let same: Vec<Entity<TerminalPanel>> = self
+            .live_terminals()
+            .into_iter()
+            .filter(|t| {
+                let t = t.read(cx);
+                t.is_live(cx) && t.sftp_target().is_some_and(|target| target.key() == host)
+            })
+            .collect();
+        self.recent_terminals
+            .iter()
+            .rev()
+            .filter_map(|p| p.upgrade())
+            .find(|p| same.contains(p))
+            .or_else(|| same.last().cloned())
+    }
+
+    /// 在终端中进入 SFTP 中的目录（`command` 是 `cd` 命令），切到那个终端；按终端的状态执行、只写入或不发（见
+    /// [`crate::sftp::panel::enter_input`]），没有这台主机的终端时提示。直接写给这个终端，不经同步输入（同步中的别的
+    /// 终端不一定是这台主机）。
+    fn enter_in_terminal(
+        &mut self,
+        sftp: &Entity<SftpPanel>,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(terminal) = self.terminal_for_sftp(sftp.read(cx), cx) else {
+            crate::notify::warning(t!("sftp.enter.no_terminal"), window, cx);
+            return;
+        };
+        if terminal.read(cx).remote_os() == Some(termlet_core::model::RemoteOs::Windows) {
+            crate::notify::warning(t!("sftp.enter.windows"), window, cx);
+            return;
+        }
+        let state = terminal.read(cx).prompt_state(cx);
+        tracing::info!(?state, "在终端中进入 SFTP 的目录");
+        let input = match crate::sftp::panel::enter_input(command, state) {
+            Ok(input) => snippets::CommandInput::Type(input),
+            Err(message) => {
+                crate::notify::warning(message, window, cx);
+                return;
+            }
+        };
+        match terminal.update(cx, |terminal, cx| terminal.write_command(input, cx)) {
+            Ok(()) => self.reveal_terminal(terminal, window, cx),
+            Err(message) => crate::notify::warning(message, window, cx),
+        }
+    }
+
     /// 在当前终端旁边分屏：新窗格共用它的连接（复制会话），放在 `placement` 一侧。
     pub(crate) fn split(
         &mut self,
@@ -1073,6 +1129,11 @@ impl Workspace {
         }
         use crate::command_palette::TabRef;
         let current = self.focused_terminal(window, cx).map(|p| p.downgrade());
+        let sftp = self
+            .live_sftps()
+            .into_iter()
+            .find(|p| p.read(cx).root_focus().contains_focused(window, cx))
+            .map(|p| p.downgrade());
         let tabs = self
             .terminals
             .iter()
@@ -1086,7 +1147,15 @@ impl Workspace {
             .chain(self.settings_tab.iter().cloned().map(TabRef::Settings))
             .collect();
         let syncing = self.is_syncing();
-        crate::command_palette::open(cx.entity().downgrade(), current, tabs, syncing, window, cx);
+        crate::command_palette::open(
+            cx.entity().downgrade(),
+            current,
+            sftp,
+            tabs,
+            syncing,
+            window,
+            cx,
+        );
     }
 
     /// 快捷命令、命令历史、主机工具等对着的终端：焦点所在的；焦点不在终端里（在侧边栏、主机工具、对话框中）时是
@@ -2040,6 +2109,9 @@ impl Workspace {
                     SftpPanelEvent::OpenAsRoot => this.open_sftp_as_root(panel, window, cx),
                     SftpPanelEvent::ShowTerminal(terminal) => {
                         this.reveal_terminal(terminal.clone(), window, cx)
+                    }
+                    SftpPanelEvent::EnterInTerminal(command) => {
+                        this.enter_in_terminal(panel, command, window, cx)
                     }
                 },
             ),

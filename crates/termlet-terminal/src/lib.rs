@@ -35,7 +35,7 @@ pub use highlight::{
 };
 pub use kitty_keyboard::KeyboardFlags;
 pub use search::SearchQuery;
-pub use shell_events::{CommandText, ShellEvent};
+pub use shell_events::{CommandText, PromptState, ShellEvent};
 pub use suggest::CommandSuggestions;
 pub use termlet_io as io;
 pub use termlet_io::{CloseReason, GridSize, IoEvent, TerminalInput, TerminalIo};

@@ -301,8 +301,7 @@ fn wildcard(name: &[char], pattern: &[char]) -> bool {
 /// 两个参数按 POSIX shell 的单引号写（`dir` 只有常见字符时不加引号）。`query` 为空，或有控制字符、远程文件名中解码
 /// 不了的字节（写进终端会变成按键或别的字符）时为 `None`。
 pub fn find_command(dir: &str, query: &str) -> Option<String> {
-    let unfit = |c: char| c.is_control() || termlet_core::sftp::raw_byte(c).is_some();
-    if dir.is_empty() || query.is_empty() || dir.chars().chain(query.chars()).any(unfit) {
+    if dir.is_empty() || query.is_empty() || !typeable(dir) || !typeable(query) {
         return None;
     }
     let escape = |text: &str, special: &[char]| {
@@ -320,18 +319,45 @@ pub fn find_command(dir: &str, query: &str) -> Option<String> {
     } else {
         format!("*{}*", escape(query, &['*', '?', '[', '\\']))
     };
-    let plain = |text: &str| {
-        !text.starts_with('-')
-            && text
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "/._-+,:@".contains(c))
-    };
-    let dir = if plain(dir) {
-        dir.to_string()
+    Some(format!(
+        "find {} -iname {}",
+        shell_word(dir),
+        shell_quote(&pattern)
+    ))
+}
+
+/// “在终端中进入此目录”写进终端的命令：`cd 目录`，目录的写法同 [`find_command`]。不是以 `/` 开头的绝对路径
+/// （Windows 服务器的 `/C:/…` 也不行），或有控制字符（换行等写进终端会变成按键）、远程文件名中解码不了的字节时为
+/// `None`。
+pub fn cd_command(dir: &str) -> Option<String> {
+    let mut chars = dir.chars().skip(1);
+    let windows_drive = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.next() == Some(':')
+        && matches!(chars.next(), None | Some('/'));
+    if !dir.starts_with('/') || windows_drive || !typeable(dir) {
+        return None;
+    }
+    Some(format!("cd {}", shell_word(dir)))
+}
+
+/// 能原样写进终端：没有控制字符（写进去会变成按键），没有远程文件名中解码不了的字节（会变成别的字符）。
+fn typeable(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|c| c.is_control() || termlet_core::sftp::raw_byte(c).is_some())
+}
+
+/// 写成 POSIX shell 的一个参数：只有常见字符（不以 `-` 开头）时原样，否则用单引号（见 [`shell_quote`]）。
+fn shell_word(text: &str) -> String {
+    let plain = !text.starts_with('-')
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+,:@".contains(c));
+    if plain {
+        text.to_string()
     } else {
-        shell_quote(dir)
-    };
-    Some(format!("find {dir} -iname {}", shell_quote(&pattern)))
+        shell_quote(text)
+    }
 }
 
 /// POSIX shell 的单引号：其中的 `'` 写成 `'\''`。
@@ -547,6 +573,50 @@ mod tests {
         assert_eq!(find_command("/\u{10FED6}", "a"), None);
         assert_eq!(find_command(".", ""), None);
         assert_eq!(find_command("", "a"), None);
+    }
+
+    #[test]
+    fn cd_command_quotes_for_the_shell() {
+        // 只有常见字符时不加引号
+        assert_eq!(cd_command("/").as_deref(), Some("cd /"));
+        assert_eq!(
+            cd_command("/var/log/nginx-1.2_old").as_deref(),
+            Some("cd /var/log/nginx-1.2_old")
+        );
+        // 空格、双引号、$、反引号、分号、通配符、~、中文：整个放进单引号，shell 不展开、不拆开
+        assert_eq!(
+            cd_command("/srv/my app").as_deref(),
+            Some("cd '/srv/my app'")
+        );
+        assert_eq!(
+            cd_command(r#"/srv/"x" $HOME `id` a;b *?[c] ~"#).as_deref(),
+            Some(r#"cd '/srv/"x" $HOME `id` a;b *?[c] ~'"#)
+        );
+        assert_eq!(
+            cd_command("/srv/$(rm -rf ~)").as_deref(),
+            Some("cd '/srv/$(rm -rf ~)'")
+        );
+        assert_eq!(
+            cd_command("/home/王/文档").as_deref(),
+            Some("cd '/home/王/文档'")
+        );
+        // 单引号写成 '\''，反斜杠在单引号中照原样
+        assert_eq!(
+            cd_command(r"/home/me/it's mine\x").as_deref(),
+            Some(r"cd '/home/me/it'\''s mine\x'")
+        );
+        assert_eq!(cd_command("/'").as_deref(), Some(r"cd '/'\'''"));
+        // 换行、回车、Esc 等控制字符与解码不了的字节写进终端会变成按键或别的字符：不给命令
+        assert_eq!(cd_command("/srv/a\nb"), None);
+        assert_eq!(cd_command("/srv/a\rb"), None);
+        assert_eq!(cd_command("/x\u{1b}[2J"), None);
+        assert_eq!(cd_command("/\u{10FED6}"), None);
+        // 不是绝对路径的、Windows 服务器的盘符路径
+        assert_eq!(cd_command(""), None);
+        assert_eq!(cd_command("srv"), None);
+        assert_eq!(cd_command("/C:/Users"), None);
+        assert_eq!(cd_command("/d:"), None);
+        assert_eq!(cd_command("/data:2").as_deref(), Some("cd /data:2"));
     }
 
     #[test]

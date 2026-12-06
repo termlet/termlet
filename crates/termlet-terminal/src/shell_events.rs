@@ -68,6 +68,19 @@ pub enum ShellEvent {
     WorkingDirectory(String),
 }
 
+/// 终端是否停在 shell 的命令提示符上（[`crate::TerminalEngine::prompt_state`]）：要在提示符上直接执行命令的功能
+/// （文件管理的“在终端中进入此目录”）先看它。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptState {
+    /// 停在提示符上（输入开始 B 之后，还没有按回车）；`input`：提示符后光标之前已有输入（改变终端大小后读不出
+    /// 输入行时，在这个提示符后输入过就算有）
+    Ready { input: bool },
+    /// 不在提示符上：在全屏程序中，或按了回车、新的提示符还没出现（命令在执行）
+    Busy,
+    /// 没有 shell 集成（没见过 OSC 133 / 633 的输入开始标记），判断不了
+    Unknown,
+}
+
 /// 扫描器在输出中找到的一个标记。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShellMark {

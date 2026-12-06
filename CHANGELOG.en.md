@@ -6,6 +6,10 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 ## 0.3.8 (unreleased)
 
+### Added
+
+- Take the terminal to a folder in SFTP (issue #10): right-click a folder in the remote pane and choose "Go to This Folder in the Terminal" (on empty space it's the current folder, and it's in the command palette while SFTP has focus). It sends a `cd` command to a terminal on this host and switches to it: the terminal SFTP follows, or else the most recently used terminal on the same host in this window; if there's none, you're asked to open one first. With shell integration, the command runs right away only while the terminal is at a command prompt; while a command, a full-screen program or a file transfer is running, or with something already typed on the command line, nothing is sent and you're told why. Without shell integration, the command is only typed in, not run; check it and press Enter. Spaces, quotes, `$` and the like in folder names go through as they are, in POSIX shell single quotes. The item isn't there when the server runs Windows.
+
 ### Fixed
 
 - The termlet command and MCP no longer reveal hosts that aren't allowed: hosts without "Allow AI tools and scripts to use this host", and Telnet and serial hosts, are now the same as hosts that don't exist. Using one by name or ID (`exec`, `upload`, `download`, `--terminal` and every MCP tool) reports host not found (`host_not_found`, exit code 2), so callers can't tell whether it exists. Before, it reported `host_not_allowed` (exit code 3), and `--all`, `-g` and `-t` in batch runs listed their names and IDs as "not run". Batch runs pick only from the hosts `termlet ls` lists: naming any other host with `-H` or `-x` reports host not found, and a group with only such hosts counts as not found too; with several hosts of the same name, only the allowed ones count. The audit log still records which host it was, with the error code `host_not_allowed`. Incompatible: scripts that check for exit code 3 need to check for 2 instead.

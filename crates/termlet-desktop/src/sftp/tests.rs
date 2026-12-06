@@ -1,6 +1,6 @@
 //! 以 root 身份打开 SFTP 的 UI 集成测试：主机菜单与 SFTP 面板菜单中的入口、Tab 标题与工具栏上的 root 标记、
-//! sudo 密码的对话框；另有两栏的键盘操作与本机栏的筛选。菜单项按本线程语言的文案核对；主机的地址连不上（打开很快
-//! 失败，不影响这些界面）。
+//! sudo 密码的对话框；另有两栏的键盘操作、本机栏的筛选与“在终端中进入此目录”。菜单项按本线程语言的文案核对；主机的
+//! 地址连不上（打开很快失败，不影响这些界面）。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -918,4 +918,304 @@ fn host_dialog_saves_sftp_encoding(cx: &mut TestAppContext) {
             .sftp_encoding
     });
     assert_eq!(saved, Encoding::Gb18030);
+}
+
+// ------------------------------------------------------------ 在终端中进入此目录
+
+// 按终端的状态：停在提示符上、命令行空着时带回车执行；判断不了时只写入；命令行上已有输入、命令在执行时不发
+#[test]
+fn enter_input_follows_the_prompt_state() {
+    use super::panel::enter_input;
+    use termlet_terminal::PromptState;
+    let cd = "cd '/srv/my app'";
+    assert_eq!(
+        enter_input(cd, PromptState::Ready { input: false }),
+        Ok("cd '/srv/my app'\r".to_string())
+    );
+    assert_eq!(enter_input(cd, PromptState::Unknown), Ok(cd.to_string()));
+    assert_eq!(
+        enter_input(cd, PromptState::Ready { input: true }),
+        Err(t!("sftp.enter.has_input"))
+    );
+    assert_eq!(
+        enter_input(cd, PromptState::Busy),
+        Err(t!("sftp.enter.busy"))
+    );
+}
+
+/// 记下面板请求的“在终端中进入此目录”（写好的命令）。
+fn record_enter(
+    cx: &mut TestAppContext,
+    panel: &Entity<SftpPanel>,
+) -> (Rc<RefCell<Vec<String>>>, Subscription) {
+    let sent: Rc<RefCell<Vec<String>>> = Rc::default();
+    let record = sent.clone();
+    let subscription = cx.update(|cx| {
+        cx.subscribe(panel, move |_, event: &SftpPanelEvent, _| {
+            if let SftpPanelEvent::EnterInTerminal(command) = event {
+                record.borrow_mut().push(command.clone());
+            }
+        })
+    });
+    (sent, subscription)
+}
+
+/// 打开连不上的主机的 SFTP 面板，让远程栏的列表照常可用（连不上时列表不可用、没有右键菜单）。
+fn open_menu_panel(cx: &mut TestAppContext, host: HostId) -> (AnyWindowHandle, Entity<SftpPanel>) {
+    let (handle, panel, _) = open_panel(cx, SftpTarget::Host(host));
+    cx.update(|cx| {
+        let list = panel.read(cx).remote_list();
+        list.update(cx, |list, cx| list.set_disabled(false, cx));
+    });
+    (handle, panel)
+}
+
+// 远程栏的右键菜单：知道当前目录后，空白处的菜单有“在终端中进入此目录”（对着当前目录），点了把 cd 命令交给工作区；
+// 还不知道目录时没有；记下服务器是 Windows 的主机没有（命令按 POSIX shell 写）
+#[gpui_kit::test]
+fn remote_menu_offers_enter_in_terminal(cx: &mut TestAppContext) {
+    use crate::testkit::{click_menu_in, menu_labels_in};
+    setup(cx);
+    let label = t!("sftp.enter_in_terminal").to_string();
+    let web = add_host(cx, "web", false);
+    let (handle, panel) = open_menu_panel(cx, web);
+    let (sent, _subscription) = record_enter(cx, &panel);
+    let labels = menu_labels_in(cx, handle, "remote-list-empty", None);
+    assert!(!labels.contains(&label), "还不知道目录：{labels:?}");
+    cx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |panel, cx| {
+            panel.start_at("/srv/it's mine".into(), window, cx)
+        })
+    })
+    .unwrap();
+    let labels = menu_labels_in(cx, handle, "remote-list-empty", None);
+    assert!(labels.contains(&label), "{labels:?}");
+    assert!(click_menu_in(cx, handle, "remote-list-empty", None, &label));
+    assert_eq!(*sent.borrow(), [r"cd '/srv/it'\''s mine'"]);
+
+    let windows = cx.update(|cx| {
+        AppState::store(cx)
+            .create(
+                Host {
+                    name: "win".into(),
+                    address: "127.0.0.1".into(),
+                    port: 1,
+                    username: "alice".into(),
+                    os: Some(termlet_core::model::RemoteOs::Windows.key().into()),
+                    ..Default::default()
+                },
+                None,
+                Position::Last,
+            )
+            .unwrap()
+    });
+    let (handle, panel) = open_menu_panel(cx, windows);
+    cx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |panel, cx| {
+            panel.start_at("/C:/Users".into(), window, cx)
+        })
+    })
+    .unwrap();
+    let labels = menu_labels_in(cx, handle, "remote-list-empty", None);
+    assert!(!labels.contains(&label), "Windows 服务器：{labels:?}");
+    assert!(cx.update(|cx| panel.read(cx).enterable_dir(cx).is_none()));
+}
+
+// 连真实的 sshd（TERMLET_TEST_SSH）：从终端打开的 SFTP 让那个终端进入目录，之后焦点在终端上。没有 shell 集成时只写入
+// 不执行；装上后停在提示符上时直接执行，目录名中的空格、单引号、$ 原样进入；命令行上已有输入、命令在执行时不发。
+// 远程栏文件夹的右键菜单同样
+#[gpui_kit::test]
+fn enters_the_folder_in_the_terminal_over_ssh(cx: &mut TestAppContext) {
+    use termlet_core::model::SecretField;
+    use termlet_core::store::Owner;
+    use termlet_terminal::PromptState;
+    let Some((address, port)) = test_server() else {
+        return;
+    };
+    let handle = crate::testkit::open_workspace(cx);
+    let workspace = cx
+        .update_window(handle, |_, window, cx| {
+            crate::Workspace::in_window(window, cx).unwrap()
+        })
+        .unwrap();
+    let store = cx.update(|cx| AppState::store(cx));
+    let host = store
+        .create(
+            Host {
+                name: "enter".into(),
+                address,
+                port,
+                username: "termlet".into(),
+                ..Default::default()
+            },
+            None,
+            Position::Last,
+        )
+        .unwrap();
+    store
+        .set_secret(
+            &Owner::host(&host),
+            SecretField::Password,
+            Some(&SecretString::new("termlet-e2e")),
+        )
+        .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |w, cx| w.open_host(&host, window, cx))
+    })
+    .unwrap();
+    wait_until(cx, handle, "终端连上", |window, cx| {
+        if window.try_find("prompt-ok").is_some() {
+            window.click("prompt-ok", cx);
+        }
+        workspace
+            .read(cx)
+            .terminals_of(&host, cx)
+            .first()
+            .is_some_and(|t| t.read(cx).is_live(cx) && t.read(cx).screen_text(cx).contains('$'))
+    });
+    let terminal = cx.update(|cx| workspace.read(cx).terminals_of(&host, cx)[0].clone());
+    let screen = |cx: &mut TestAppContext| cx.update(|cx| terminal.read(cx).screen_text(cx));
+    let last_line = |cx: &mut TestAppContext| {
+        screen(cx)
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default()
+            .trim_end()
+            .to_string()
+    };
+    let type_text = |cx: &mut TestAppContext, text: &str| {
+        cx.update(|cx| terminal.update(cx, |t, cx| t.send_text(text, cx)))
+    };
+    let state = |cx: &mut TestAppContext| cx.update(|cx| terminal.read(cx).prompt_state(cx));
+    // 执行一条命令，等它输出 `marker`（命令行中写成 $((…)) 的算式，回显的命令行里没有算出的结果）
+    let run = |cx: &mut TestAppContext, command: &str, marker: &str| {
+        type_text(cx, &format!("{command}\r"));
+        crate::testkit::poll_until(cx, marker, |cx| screen(cx).contains(marker));
+    };
+
+    let base = format!("/tmp/termlet-enter-{}", std::process::id());
+    let dir = format!("{base}/it's a $dir");
+    let quoted = format!("'{}'", dir.replace('\'', r"'\''"));
+    run(
+        cx,
+        &format!("mkdir -p {quoted} && echo made-$((1+1))"),
+        "made-2",
+    );
+    let sftp = cx
+        .update_window(handle, |_, window, cx| {
+            workspace.update(cx, |w, cx| {
+                w.open_sftp_for_terminal(terminal.clone(), window, cx)
+            })
+        })
+        .unwrap()
+        .expect("SFTP 的 Tab");
+    wait_until(cx, handle, "SFTP 列出目录", |_, cx| {
+        sftp.read(cx).enterable_dir(cx).is_some()
+    });
+    let enter = |cx: &mut TestAppContext, dir: &str| {
+        cx.update_window(handle, |_, window, cx| {
+            sftp.update(cx, |p, cx| p.enter_in_terminal(dir.to_string(), window, cx))
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let terminal_focused = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            terminal.read(cx).root_focus().contains_focused(window, cx)
+        })
+        .unwrap()
+    };
+
+    // 没有 shell 集成：只写入不执行，切到终端
+    assert_eq!(state(cx), PromptState::Unknown);
+    enter(cx, &dir);
+    let cd = format!("cd {quoted}");
+    crate::testkit::poll_until(cx, "写入 cd 命令", |cx| last_line(cx).ends_with(&cd));
+    assert!(terminal_focused(cx), "焦点交给终端");
+    type_text(cx, "\x03");
+    crate::testkit::poll_until(cx, "放弃这一行", |cx| !last_line(cx).ends_with(&cd));
+
+    // 装上 shell 集成（设置中给出的 bash 片段）：停在提示符上时直接执行
+    type_text(
+        cx,
+        concat!(
+            r#"PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'; PS0=$'\e]133;C\a'"#,
+            "\r"
+        ),
+    );
+    crate::testkit::poll_until(cx, "shell 集成", |cx| {
+        state(cx) == PromptState::Ready { input: false }
+    });
+    enter(cx, &dir);
+    crate::testkit::poll_until(cx, "执行完 cd", |cx| {
+        screen(cx).contains(&cd) && state(cx) == PromptState::Ready { input: false }
+    });
+    run(cx, r#"echo "at:$PWD""#, &format!("at:{dir}"));
+
+    // 命令行上已有输入：不发（不替用户清掉）
+    type_text(cx, "echo pending");
+    crate::testkit::poll_until(cx, "输入回显", |cx| {
+        state(cx) == PromptState::Ready { input: true }
+    });
+    enter(cx, &base);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    assert!(last_line(cx).ends_with("echo pending"), "{}", last_line(cx));
+    type_text(cx, "\x03");
+    crate::testkit::poll_until(cx, "放弃这一行", |cx| {
+        state(cx) == PromptState::Ready { input: false }
+    });
+
+    // 命令在执行：不发
+    type_text(cx, "sleep 30\r");
+    assert_eq!(state(cx), PromptState::Busy);
+    enter(cx, &base);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    assert!(
+        !screen(cx).contains(&format!("cd {base}")),
+        "{}",
+        screen(cx)
+    );
+    type_text(cx, "\x03");
+    crate::testkit::poll_until(cx, "回到提示符", |cx| {
+        state(cx) == PromptState::Ready { input: false }
+    });
+
+    // 远程栏文件夹的右键菜单：先让终端离开那个目录，再从菜单进入
+    run(cx, "cd / && echo left-$((1+2))", "left-3");
+    crate::testkit::poll_until(cx, "回到提示符", |cx| {
+        state(cx) == PromptState::Ready { input: false }
+    });
+    cx.update_window(handle, |_, window, cx| {
+        sftp.update(cx, |p, cx| p.start_at(base.clone(), window, cx));
+        workspace.update(cx, |w, cx| w.show_sftp(&sftp, window, cx));
+    })
+    .unwrap();
+    let row = "remote-list-row-it's a $dir";
+    wait_until(cx, handle, "列出测试目录", |window, _| {
+        window.try_find(row).is_some()
+    });
+    cx.update_window(handle, |_, window, cx| window.click(row, cx))
+        .unwrap();
+    assert!(crate::testkit::click_menu_in(
+        cx,
+        handle,
+        row,
+        None,
+        &t!("sftp.enter_in_terminal")
+    ));
+    // 菜单项已把 cd 写进终端（执行中不在提示符上）：等新的提示符
+    crate::testkit::poll_until(cx, "从菜单进入", |cx| {
+        state(cx) == PromptState::Ready { input: false }
+    });
+    assert!(terminal_focused(cx), "焦点交给终端");
+    run(cx, r#"echo "menu:$PWD""#, &format!("menu:{dir}"));
+
+    run(
+        cx,
+        &format!("rm -rf '{base}' && echo removed-$((1+1))"),
+        "removed-2",
+    );
 }

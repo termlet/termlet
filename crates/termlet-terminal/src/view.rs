@@ -659,6 +659,15 @@ impl TerminalView {
         self.engine.input_line()
     }
 
+    /// 终端是否停在 shell 的命令提示符上，见 [`TerminalEngine::prompt_state`]；会话已结束时为
+    /// [`crate::PromptState::Busy`]。
+    pub fn prompt_state(&self) -> crate::PromptState {
+        if self.closed.is_some() {
+            return crate::PromptState::Busy;
+        }
+        self.engine.prompt_state()
+    }
+
     /// 屏幕上显示的文字（自动换行的多行拼成一行，各行以换行分隔）。
     pub fn screen_text(&self) -> String {
         self.engine.screen_text()

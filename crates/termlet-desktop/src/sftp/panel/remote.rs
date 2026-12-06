@@ -760,27 +760,34 @@ impl SftpPanel {
                 PopupMenuItem::new(t!("sftp.refresh"))
                     .on_click(act(|this, window, cx| this.refresh(window, cx))),
             );
-        // 在 VS Code、Zed 中打开：选中一个目录时打开它，没有选中时打开当前目录（装了的、设置允许的）
-        let editor_dir = match selected.as_slice() {
+        // 选中一个目录时对着它，没有选中时对着当前目录：在终端中进入（服务器不是 Windows 时），在 VS Code、Zed 中
+        // 打开（装了的、设置允许的）
+        let dir = match selected.as_slice() {
             [] if !self.dir.is_empty() => Some(self.dir.clone()),
             [row] if row.is_dir => Some(path::join(&self.dir, &row.name)),
             _ => None,
         };
-        match editor_dir {
-            Some(dir)
-                if !crate::sftp::open_in_editor::editors_for(&self.target, &self.store, cx)
-                    .is_empty() =>
-            {
-                crate::sftp::open_in_editor::menu_items(
-                    menu.separator(),
-                    &self.target,
-                    dir,
-                    &self.store,
-                    cx,
-                )
-            }
-            _ => menu,
+        let Some(dir) = dir else {
+            return menu;
+        };
+        let enter = self.can_enter_in_terminal(cx);
+        let editors =
+            !crate::sftp::open_in_editor::editors_for(&self.target, &self.store, cx).is_empty();
+        if !enter && !editors {
+            return menu;
         }
+        let mut menu = menu.separator();
+        if enter {
+            let (weak, dir) = (weak.clone(), dir.clone());
+            menu = menu.item(PopupMenuItem::new(t!("sftp.enter_in_terminal")).on_click(
+                move |_, window, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.enter_in_terminal(dir.clone(), window, cx)
+                    });
+                },
+            ));
+        }
+        crate::sftp::open_in_editor::menu_items(menu, &self.target, dir, &self.store, cx)
     }
 
     /// 显示本机栏且它的目录已知时，下载到那里。

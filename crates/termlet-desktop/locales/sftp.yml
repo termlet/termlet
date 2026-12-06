@@ -941,6 +941,42 @@ sftp.following:
   zh-TW: 正在跟隨終端機目錄，按一下即可停止
   ja: ターミナルのディレクトリに追従中。クリックすると停止します
   ko: 터미널 디렉터리를 따라가는 중입니다. 클릭하면 중지합니다
+sftp.enter_in_terminal:
+  zh-CN: 在终端中进入此目录
+  en: Go to This Folder in the Terminal
+  zh-TW: 在終端機中進入此目錄
+  ja: ターミナルでこのディレクトリに移動
+  ko: 터미널에서 이 디렉터리로 이동
+sftp.enter.no_terminal:
+  zh-CN: 没有连接着的这台主机的终端，请先打开一个
+  en: No terminal is connected to this host. Open one first.
+  zh-TW: 沒有連線中的這台主機的終端機，請先開啟一個
+  ja: このホストに接続中のターミナルがありません。先にターミナルを開いてください
+  ko: 이 호스트에 연결된 터미널이 없습니다. 먼저 터미널을 여세요
+sftp.enter.busy:
+  zh-CN: 终端没有停在命令提示符，没有发送
+  en: The terminal isn't at a command prompt, so nothing was sent.
+  zh-TW: 終端機沒有停在命令提示字元，沒有傳送
+  ja: ターミナルがコマンドプロンプトで待機していないため、送信しませんでした
+  ko: 터미널이 명령 프롬프트에 있지 않아 보내지 않았습니다
+sftp.enter.has_input:
+  zh-CN: 终端的命令行上已有输入，没有发送
+  en: Something is already typed on the terminal's command line, so nothing was sent.
+  zh-TW: 終端機的命令列上已有輸入，沒有傳送
+  ja: ターミナルのコマンドラインに入力済みの内容があるため、送信しませんでした
+  ko: 터미널의 명령줄에 이미 입력된 내용이 있어 보내지 않았습니다
+sftp.enter.unfit:
+  zh-CN: 目录名中有换行等写不进终端的字符
+  en: The folder name has characters, such as line breaks, that can't be typed into a terminal.
+  zh-TW: 目錄名稱中有換行等無法寫入終端機的字元
+  ja: ディレクトリ名に改行など、ターミナルに入力できない文字が含まれています
+  ko: 디렉터리 이름에 줄 바꿈 등 터미널에 입력할 수 없는 문자가 있습니다
+sftp.enter.windows:
+  zh-CN: 服务器是 Windows，不能在终端中进入目录
+  en: Going to a folder in the terminal isn't supported on Windows servers.
+  zh-TW: 伺服器是 Windows，無法在終端機中進入目錄
+  ja: サーバーが Windows のため、ターミナルでディレクトリに移動できません
+  ko: 서버가 Windows라서 터미널에서 디렉터리로 이동할 수 없습니다
 sftp.open_failed:
   zh-CN: 连接失败：%{error}
   en: "Couldn't connect: %{error}"

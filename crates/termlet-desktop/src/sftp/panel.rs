@@ -91,6 +91,14 @@ impl SftpTarget {
         }
     }
 
+    /// 不以 root 身份时的连接（以 root 打开的 SSH 主机是原来的主机）：找同一台主机的终端时用。
+    pub fn without_root(&self) -> &SftpTarget {
+        match self {
+            SftpTarget::Sudo(target) => target.without_root(),
+            target => target,
+        }
+    }
+
     pub fn host(&self) -> Option<&HostId> {
         match self {
             SftpTarget::Host(id) => Some(id),
@@ -294,6 +302,27 @@ pub enum SftpPanelEvent {
     OpenAsRoot,
     /// 切到这个终端（“在终端中查找”写进命令之后）
     ShowTerminal(Entity<TerminalPanel>),
+    /// 在终端中进入目录：写进终端的 `cd` 命令（见 [`list_model::cd_command`]）；发给这台主机的哪个终端、能不能发由
+    /// 工作区判断
+    EnterInTerminal(String),
+}
+
+/// “在终端中进入此目录”按终端的状态写进去的内容（`command` 是 `cd` 命令）：
+/// - 停在命令提示符上、命令行是空的：带回车，直接执行；
+/// - 判断不了（没有 shell 集成）：与“在终端中查找”一样只写入不执行，由用户看过后按 Enter；
+/// - 不在提示符上（命令在执行、全屏程序中、正在传输文件）、命令行上已有输入（与发送快捷命令一样不替用户清掉，
+///   接在后面执行会拼成别的命令）：不发，返回说明。
+pub(crate) fn enter_input(
+    command: &str,
+    state: termlet_terminal::PromptState,
+) -> Result<String, SharedString> {
+    use termlet_terminal::PromptState;
+    match state {
+        PromptState::Ready { input: false } => Ok(format!("{command}\r")),
+        PromptState::Unknown => Ok(command.to_string()),
+        PromptState::Ready { input: true } => Err(t!("sftp.enter.has_input")),
+        PromptState::Busy => Err(t!("sftp.enter.busy")),
+    }
 }
 
 /// 连接的状态。
@@ -507,6 +536,40 @@ impl SftpPanel {
     /// 跟随的终端（还在时）。
     pub fn linked_terminal(&self) -> Option<Entity<TerminalPanel>> {
         self.link.as_ref().and_then(|l| l.terminal.upgrade())
+    }
+
+    /// 整个面板的焦点（命令面板据此知道打开时焦点在这个 Tab 中）。
+    pub fn root_focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    /// 命令面板的“在终端中进入此目录”对着的当前目录：目录已知、服务器不是 Windows（命令按 POSIX shell 写）时才有。
+    pub fn enterable_dir(&self, cx: &App) -> Option<&str> {
+        (!self.dir.is_empty() && self.can_enter_in_terminal(cx)).then_some(self.dir.as_str())
+    }
+
+    /// 能不能在终端中进入目录：识别出服务器是 Windows 时不能（跟随的终端识别出的，或保存的主机记下的）。
+    fn can_enter_in_terminal(&self, cx: &App) -> bool {
+        let os = self
+            .linked_terminal()
+            .and_then(|terminal| terminal.read(cx).remote_os())
+            .or_else(|| {
+                let host = self.target.host()?;
+                self.store
+                    .get::<termlet_core::model::Host>(host)?
+                    .doc
+                    .remote_os()
+            });
+        os != Some(RemoteOs::Windows)
+    }
+
+    /// 在终端中进入 `dir`：写好 `cd` 命令交给工作区；目录名中有写不进终端的字符时提示。
+    pub fn enter_in_terminal(&mut self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        tracing::debug!(sftp = %self.name, "在终端中进入目录");
+        match list_model::cd_command(&dir) {
+            Some(command) => cx.emit(SftpPanelEvent::EnterInTerminal(command)),
+            None => crate::notify::warning(t!("sftp.enter.unfit"), window, cx),
+        }
     }
 
     /// 现在的会话（编辑器断开后重新取用）；没有连接着时为 `None`。
@@ -1268,6 +1331,12 @@ impl SftpPanel {
     #[cfg(test)]
     pub(crate) fn local_list(&self, cx: &App) -> Entity<FileList> {
         self.local.read(cx).list()
+    }
+
+    /// 远程栏的列表（测试中连不上主机时让它可用，量右键菜单）。
+    #[cfg(test)]
+    pub(crate) fn remote_list(&self) -> Entity<FileList> {
+        self.list.clone()
     }
 
     /// 本机栏的路径框（测试中核对显示的位置）。

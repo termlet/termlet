@@ -2093,6 +2093,18 @@ impl TerminalPanel {
             .is_some_and(|view| view.read(cx).is_alt_screen())
     }
 
+    /// 停在 shell 的命令提示符上没有（见 [`termlet_terminal::PromptState`]）：正在传输文件（ZModem、trzsz）、其中正在
+    /// 执行一条命令（[`Self::run_in_terminal`]）时也不算；没有终端视图时判断不了。
+    pub fn prompt_state(&self, cx: &App) -> termlet_terminal::PromptState {
+        use termlet_terminal::PromptState;
+        if self.transfer_bar.read(cx).is_transferring() || self.tap.running() {
+            return PromptState::Busy;
+        }
+        self.view
+            .as_ref()
+            .map_or(PromptState::Unknown, |view| view.read(cx).prompt_state())
+    }
+
     /// 屏幕上显示的文字。
     pub fn screen_text(&self, cx: &App) -> String {
         self.view
