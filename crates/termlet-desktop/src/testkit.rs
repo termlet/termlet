@@ -1,8 +1,9 @@
-//! 单元测试共用的辅助：打开主窗口、展开主机树、轮询等待后台的操作、真实 sshd 的测试容器、检查导航的分页名放不放得下、
-//! 右键菜单（含一层子菜单）中按名称找项、点项。
+//! 单元测试共用的辅助：打开主窗口、展开主机树、轮询等待后台的操作、用完删掉的临时目录、真实 sshd 的测试容器、
+//! 检查导航的分页名放不放得下、右键菜单（含一层子菜单）中按名称找项、点项。
 //!
 //! 集成测试（`tests/ui.rs`）用不了只在 `cfg(test)` 中编译的库代码，那里另有自己的一份 `wait_until`、`test_server`。
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui_kit::test::{ScopedWindow, TestWindowExt as _};
@@ -152,21 +153,55 @@ pub(crate) fn wait_until(
 }
 
 /// 删除测试建的、在其中开过本地终端的目录：先结束 `workspace` 中各终端的 shell（Windows 上删不掉进程的当前目录），
-/// 进程退出要一会儿，删不掉时重试；10 秒还删不掉就失败，免得在临时目录里越积越多。
+/// 再经 [`remove_test_dir`] 删。
 pub(crate) fn remove_shell_dir(
     cx: &mut TestAppContext,
     workspace: &gpui_kit::Entity<crate::workspace::Workspace>,
-    dir: &std::path::Path,
+    dir: &Path,
 ) {
     cx.update(|cx| {
         for panel in workspace.read(cx).live_terminals() {
             panel.read(cx).end_session(cx);
         }
     });
+    remove_test_dir(dir);
+}
+
+/// 删除测试建的目录。Windows 上一时删不掉的重试（结束了还没退出的进程的当前目录、别的进程开着的文件，如杀毒软件
+/// 扫描刚写的文件）；10 秒还删不掉就让测试失败，免得在临时目录里越积越多。测试已经失败时只尽力删。
+pub(crate) fn remove_test_dir(dir: &Path) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while let Err(e) = std::fs::remove_dir_all(dir) {
-        assert!(Instant::now() < deadline, "删不掉 {}：{e}", dir.display());
-        std::thread::sleep(Duration::from_millis(50));
+    loop {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            // 测试已经失败（正在展开）时不再 panic，那会直接中止进程
+            Err(_) if Instant::now() >= deadline && std::thread::panicking() => return,
+            Err(e) if Instant::now() >= deadline => panic!("删不掉 {}：{e}", dir.display()),
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// 测试用的临时目录（系统临时目录下的 `<prefix>-<随机>`），丢弃时经 [`remove_test_dir`] 删掉，测试中途失败也删。
+pub(crate) struct TestDir(PathBuf);
+
+impl TestDir {
+    pub(crate) fn new(prefix: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("{prefix}-{}", termlet_core::id::random_token(8)));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        remove_test_dir(&self.0);
     }
 }
 

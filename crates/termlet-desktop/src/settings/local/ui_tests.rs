@@ -1,7 +1,6 @@
 //! 设置“本地终端”中检测到的 shell：编辑后改动传到启动的进程、隐藏与取消隐藏、恢复默认，以及这次没检测到的改动
 //! 照样保存。用这台电脑上真实检测到的 shell：Windows 上总有命令提示符，其他系统上取 sh 一类的。
 
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui_kit::test::TestWindowExt as _;
@@ -15,31 +14,11 @@ use crate::app_state::AppState;
 use crate::i18n::{Language, set_language};
 use crate::local_shell::{self, shell_key};
 use crate::settings::Page;
-use crate::testkit::{open_workspace_sized, wait_until};
+use crate::testkit::{TestDir, open_workspace_sized, wait_until};
 
 /// 格式化出来的元素 ID。
 fn id(name: String) -> SharedString {
     name.into()
-}
-
-/// 用完删掉的临时目录。
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "termlet-local-shell-{}",
-            termlet_core::id::random_token(8)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 /// 打开主窗口（1280 × 800，编辑对话框整个放得下），等本地 shell 检测完。
@@ -121,8 +100,8 @@ fn edited_detected_shell_reaches_the_started_process(cx: &mut TestAppContext) {
         return;
     };
     let key = shell_key(&shell.id);
-    let dir = TempDir::new();
-    let start = dir.0.join("termlet-edited-dir");
+    let dir = TestDir::new("termlet-local-shell");
+    let start = dir.path().join("termlet-edited-dir");
     std::fs::create_dir(&start).unwrap();
     open_local_page(cx, handle, &key);
 
@@ -189,6 +168,7 @@ fn edited_detected_shell_reaches_the_started_process(cx: &mut TestAppContext) {
         out.contains("termlet-edited-dir"),
         "应从改过的起始目录开始：{out:?}"
     );
+    // 输出读到了，shell 不一定已经退出：结束它，临时目录随后删（Windows 上删不掉进程的当前目录，删时重试）
     io.input.close();
 }
 

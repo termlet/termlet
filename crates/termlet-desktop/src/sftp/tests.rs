@@ -367,11 +367,9 @@ fn local_pane_filters_and_selects_the_new_folder(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn local_path_shows_its_end(cx: &mut TestAppContext) {
     setup(cx);
-    let dir = std::env::temp_dir()
-        .join(format!(
-            "termlet-sftp-path-{}",
-            termlet_core::id::random_token(8)
-        ))
+    let root = crate::testkit::TestDir::new("termlet-sftp-path");
+    let dir = root
+        .path()
         .join("a-rather-long-folder-name-so-the-path-does-not-fit")
         .join("another-long-folder-name-at-the-end");
     std::fs::create_dir_all(&dir).unwrap();
@@ -418,7 +416,6 @@ fn local_path_shows_its_end(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     assert!(offset(cx) < px(0.), "离开后滚回末尾");
-    let _ = std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap());
 }
 
 /// 弹出的菜单中各项的文案（按顺序）。

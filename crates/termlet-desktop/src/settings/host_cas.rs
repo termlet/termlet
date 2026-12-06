@@ -379,19 +379,15 @@ mod tests {
     use crate::i18n::{Language, set_language};
     use crate::notify::shown;
     use crate::settings::Page;
-    use crate::testkit::{open_workspace, poll_until};
+    use crate::testkit::{TestDir, open_workspace, poll_until};
 
     // 设置开着时从 known_hosts 导入：结果写在设置底部的提示行里、靠近做操作的地方，不弹出通知
     #[gpui_kit::test]
     fn import_result_shows_inside_settings(cx: &mut TestAppContext) {
         let handle = open_workspace(cx);
         set_language(Language::ZhCn);
-        let dir = std::env::temp_dir().join(format!(
-            "termlet-host-ca-{}",
-            termlet_core::id::random_token(8)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("known_hosts");
+        let dir = TestDir::new("termlet-host-ca");
+        let path = dir.path().join("known_hosts");
         let ca =
             termlet_core::sshkey::generate(termlet_core::sshkey::KeyKind::Ed25519, "").unwrap();
         std::fs::write(
@@ -441,6 +437,5 @@ mod tests {
             );
         })
         .unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
