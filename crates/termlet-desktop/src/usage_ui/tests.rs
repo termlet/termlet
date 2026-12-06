@@ -416,15 +416,26 @@ fn feature_list_follows_the_switch(cx: &mut TestAppContext) {
     features.mark(Feature::Ssh);
     assert_eq!(features.pending(), 0, "关着时不记");
 
-    // 再打开：从空开始记
+    // 再打开：从空开始记；打开后会马上检查并发送一次，先等它发完并写回 usage.json，
+    // 避免刚记下的项被这次发送顺带发走并从 pending 中清掉
     cx.update(|cx| {
         AppState::store(cx)
             .update_local_settings(|s| s.usage.enabled = true)
             .unwrap()
     });
-    poll_until(cx, "重新打开后开始记", |_| {
-        features.collecting() == Collecting::On
+    let mut reopened = None;
+    poll_until(cx, "重新打开后开始记并完成发送", |_| {
+        if reopened.is_none() {
+            reopened = bodies.try_recv().ok();
+        }
+        features.collecting() == Collecting::On && reopened.is_some() && state_file.exists()
     });
+    let reopened = reopened.unwrap();
+    assert!(
+        reopened.ends_with(r#","features":[]}"#),
+        "重新打开时名单从空开始：{reopened}"
+    );
+    assert_eq!(features.pending(), 0);
     features.mark(Feature::Ssh);
     assert_eq!(features.pending(), Feature::Ssh.bit());
 }
