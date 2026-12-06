@@ -56,11 +56,12 @@ jobs:
           fallback: none
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # 本地终端的测试与发布版一样经随带的 ConPTY：测试程序在 target/debug/deps 中运行，portable-pty 先加载程序目录下
-      # 的 conpty.dll（版本与摘要固定在 release.mjs 的 CONPTY，从 nuget.org 下载后核对）。TERMLET_TEST_CONPTY 让
-      # localpty 的测试核对鼠标上报的模式能传到终端、承载终端的是旁边的 OpenConsole.exe
-      - name: 放入随带的 ConPTY
-        run: node scripts/release.mjs conpty --arch x64 --into target/debug/deps
+      # 本地终端的测试与发布版一样经随带的 ConPTY：portable-pty 先加载程序目录下的 conpty.dll（版本与摘要固定在
+      # release.mjs 的 CONPTY，从 nuget.org 下载后核对）。Cargo 1.100 起测试程序各在自己的目录中，这一步按与下面的
+      # 测试相同的参数先编译测试，再放进每个测试程序的目录。TERMLET_TEST_CONPTY 让 localpty 的测试核对鼠标上报的模式
+      # 能传到终端、承载终端的是旁边的 OpenConsole.exe
+      - name: 编译测试、放入随带的 ConPTY
+        run: node scripts/release.mjs conpty --arch x64 --beside-tests -- --workspace --locked
       - name: 测试
         env:
           TERMLET_TEST_CONPTY: '1'

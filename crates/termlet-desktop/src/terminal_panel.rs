@@ -3404,10 +3404,14 @@ impl Panel for TerminalPanel {
             .test_support()
             .gap_1()
             // 点 Tab 标题与点终端区域一样让终端获得焦点（Tab 自己按下时不往外传，所在的那一格不会拿到焦点）：
-            // 分屏时点另一格显示着的 Tab，主机工具、快捷命令随之跟到那一格。拖动、中键关闭、右键菜单不受影响
+            // 分屏时点另一格显示着的 Tab，主机工具、快捷命令随之跟到那一格。拖动、中键关闭、右键菜单不受影响。
+            // gpui-kit 0.11 起 Tab 按下时把焦点拿到自己身上，prevent_default 让它不再拿（点 × 时也是）
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.focus_handle(cx).focus(window, cx)),
+                cx.listener(|this, _, window, cx| {
+                    this.focus_handle(cx).focus(window, cx);
+                    window.prevent_default();
+                }),
             )
             .when_some(tooltip.clone(), |this, tooltip| {
                 this.aria_description(tooltip)

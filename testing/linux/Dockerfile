@@ -1,12 +1,12 @@
 # 本机在 Docker 中验证 Linux 版：编译、clippy、测试（与 .github/workflows/ci.yml 的 check job 相同的系统库与工具链）。
-# 基于官方镜像 rust:1.99.1-bookworm（与 rust-toolchain.toml 的版本一致；升级工具链时这里一起改，再重建镜像），装上
+# 基于官方镜像 rust:1.100.1-bookworm（与 rust-toolchain.toml 的版本一致；升级工具链时这里一起改，再重建镜像），装上
 # rustfmt、clippy、cargo-nextest 与 GPUI 在 Linux 上编译时链接的系统库：xkbcommon（含 x11）、xcb、fontconfig、freetype；
 # wayland、vulkan 在运行时加载，编译时不需要。以普通用户 builder 运行：以 root 运行时，改权限为 000 的几个测试会跳过。
 #
 # 建镜像、起容器（cargo 的注册表与 target 目录放在卷中，容器删掉重建后不用重新下载、重新编译）：
-#   docker build -t termlet-linux-build:1.99.1 testing/linux
+#   docker build -t termlet-linux-build:1.100.1 testing/linux
 #   docker run -d --name termlet-linux-build -v termlet-linux-cargo:/usr/local/cargo/registry \
-#     -v termlet-linux-target:/target termlet-linux-build:1.99.1 sleep infinity
+#     -v termlet-linux-target:/target termlet-linux-build:1.100.1 sleep infinity
 # 同步工作区（已跟踪与未忽略的文件；Windows 目录的绑定挂载太慢，所以复制一份。改了代码后重新同步）：
 #   git ls-files -co --exclude-standard -z | tar --null --ignore-failed-read -T - -cf - \
 #     | docker exec -i termlet-linux-build tar -xf - -C /src
@@ -19,7 +19,7 @@
 # 在 Git Bash 中先 export MSYS_NO_PATHCONV=1，否则 /src、/target 等参数会被改写成 Windows 路径。
 # 用完 docker rm -f termlet-linux-build；卷留着下次用。
 # 固定到镜像的摘要，与 .github/workflows/release.yml 的 Linux 容器相同（升级时一起改）
-FROM rust:1.99.1-bookworm@sha256:9181b56c2a21ab1d5e73cffe04fc762426d30aa7fac3c91141dd033f49a7fc8b
+FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \

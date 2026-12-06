@@ -35,7 +35,7 @@ Termlet 以 [AGPL-3.0-or-later](LICENSE) 开源。为了保留以后另行授权
 
 ## 开发环境
 
-- Rust：经 [rustup](https://rustup.rs) 安装；`rust-toolchain.toml` 固定了版本（1.99.1），第一次构建时自动安装。首次全量编译约 5 分钟。
+- Rust：经 [rustup](https://rustup.rs) 安装；`rust-toolchain.toml` 固定了版本（1.100.1），第一次构建时自动安装。首次全量编译约 5 分钟。
 - Windows：Visual Studio 生成工具（MSVC 与 Windows SDK）。
 - Linux：`libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev`（Debian / Ubuntu 的包名）；也可以用 `testing/linux/Dockerfile` 在 Docker 中构建、测试（用法见其中的注释）。
 - macOS：Xcode 命令行工具。macOS、Linux 维护者没有真机，欢迎在这两个平台上帮忙测试。
@@ -72,7 +72,7 @@ cargo test -p termlet-core                         # 只测核心（不编译界
 cargo nextest run --workspace                      # 与 CI 相同的测试运行器（cargo install cargo-nextest --locked）；文档测试另用 cargo test --workspace --doc
 cargo test -p termlet-terminal --release throughput -- --ignored --nocapture   # 终端解析吞吐
 node scripts/release.mjs conpty --into target/debug    # Windows：把安装包附带的 ConPTY 放到 cargo run 的程序旁边（默认用系统自带的；删掉这两个文件即换回）
-                                                   # CI 的 Windows 测试放进 target/debug/deps，并设 TERMLET_TEST_CONPTY=1 核对鼠标上报能传到终端
+                                                   # CI 的 Windows 测试用 --beside-tests -- <cargo test 的参数> 放在各个测试程序旁边，并设 TERMLET_TEST_CONPTY=1 核对鼠标上报能传到终端
 node packaging/render-icons.mjs                    # 修改 logo 后重新生成图标（需要本机有 Chrome 或 Edge）
 ```
 
@@ -112,13 +112,13 @@ gitleaks git .                                          # 不要提交秘密
 ## CI
 
 - 每次推送：在 Linux 上检查格式、clippy、测试、依赖与秘密。
-- 推送到 main 与合并请求时另跑：Windows 的全量 clippy 与测试、Linux 上连真实 sshd 的集成测试、arm64 上的核心测试。
+- 推送到 main 与合并请求时另跑：Windows 的全量 clippy 与测试、Linux 上连真实 sshd 的集成测试、arm64 上的核心测试、macOS 的 clippy（Apple 芯片与 Intel 两种架构）与核心测试。
 - 只改文档时都不跑。
 - 测试用 cargo-nextest，本机也可以用（见[常用命令](#常用命令)）。
 
 | 工作流 | 作用 |
 |---|---|
-| `ci.yml` | 每次推送在 Linux 上检查；推送到 main 与合并请求时另调用下面三个 |
+| `ci.yml` | 每次推送在 Linux 上检查；推送到 main 与合并请求时另跑 macOS 的 clippy 与核心测试，并调用下面三个 |
 | `windows.yml` | Windows 的 clippy 与测试 |
 | `sshd.yml` | 连真实 sshd 的集成测试 |
 | `arm64.yml` | arm64 上的核心测试 |
@@ -130,7 +130,7 @@ gitleaks git .                                          # 不要提交秘密
 更完整的约定见 [CLAUDE.md](CLAUDE.md)（也是给 AI 编程助手看的项目说明），要点：
 
 - 依赖只用宽松许可（MIT、Apache-2.0、BSD 等），`cargo deny check` 检查；**不复制 GPL 等 copyleft 项目的代码**（例如 ShellRS、OxideTerm、Zed 的 terminal_view，只参考思路）。
-- 界面基于 gpui-kit 0.8.1：写界面前读 `.claude/skills/gpui-kit/` 与 `.claude/skills/gpui-kit-design-guides/`，API 以 crates.io 上的源码为准；颜色、尺寸用主题与 rem，不写死。
+- 界面基于 gpui-kit 0.12.0：写界面前读 `.claude/skills/gpui-kit/` 与 `.claude/skills/gpui-kit-design-guides/`，API 以 crates.io 上的源码为准；颜色、尺寸用主题与 rem，不写死。
 - 文案在 `crates/termlet-desktop/locales/*.yml`，简体中文是源语言，同一个键的英文、繁體中文、日文、韩文一起改（繁体按 [`docs/rust/繁体中文用语.md`](docs/rust/繁体中文用语.md)，日文、韩文按 [`docs/rust/日文韩文用语.md`](docs/rust/日文韩文用语.md)）。
 - 秘密不进日志、不进 `Debug` 输出、不以明文进数据库。
 - 用户能感受到的改动（新增、改进、修复、安全），在 [CHANGELOG.md](CHANGELOG.md) 与 [CHANGELOG.en.md](CHANGELOG.en.md) 最上面标着“未发布”的一节各写一条；发版时维护者把这一节改成版本号与日期，GitHub Release 与官网的更新日志都取自这里。

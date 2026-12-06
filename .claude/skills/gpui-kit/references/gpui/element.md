@@ -67,11 +67,7 @@ impl Element for MyElement {
     }
 }
 
-// Enable element to be used as child
-impl IntoElement for MyElement {
-    type Element = Self;
-    fn into_element(self) -> Self::Element { self }
-}
+// No `impl IntoElement` needed: every `Element` is `IntoElement` already
 ```
 
 ## Core Concepts

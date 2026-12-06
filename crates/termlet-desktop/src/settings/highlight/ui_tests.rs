@@ -565,6 +565,37 @@ fn editor_takes_a_custom_color(cx: &mut TestAppContext) {
     assert_eq!(saved(cx).rules[0].color, "#ff8800");
 }
 
+// 自定义颜色输入色值回车后，焦点回到编辑框里（不落到已经关上的取色器上）：按 Esc 关闭编辑框
+#[gpui_kit::test]
+fn escape_closes_the_editor_after_a_custom_color(cx: &mut TestAppContext) {
+    let handle = open(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(("highlight-row", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    choose_color(cx, handle, false, 26);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("ctrl-a", cx);
+        window.input("#ff8800", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(is_open(cx, handle));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!is_open(cx, handle), "Esc 关闭编辑框");
+}
+
 // 规则中不认识的颜色与字段（以后的版本写的）：改了别的规则保存时这一条原样保留；打开编辑框点“完成”也保留
 #[gpui_kit::test]
 fn unknown_colors_and_fields_are_kept(cx: &mut TestAppContext) {

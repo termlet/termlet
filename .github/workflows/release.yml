@@ -160,10 +160,14 @@ jobs:
         with:
           tool: cargo-nextest@0.9.150
           fallback: none
-      # 测试经随带的 ConPTY（与 arm64.yml 相同）；打包时 build 再取一次放进暂存目录（用同一个缓存的包）
-      - name: 放入随带的 ConPTY（arm64）
+      # 测试经随带的 ConPTY（与 arm64.yml 相同：按与下面的测试相同的参数与编译设置先编译测试，再放进每个测试程序的
+      # 目录）；打包时 build 再取一次放进暂存目录（用同一个缓存的包）
+      - name: 编译测试、放入随带的 ConPTY（arm64）
         if: matrix.arch == 'arm64'
-        run: node scripts/release.mjs conpty --arch arm64 --into target/debug/deps
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: node scripts/release.mjs conpty --arch arm64 --beside-tests -- --locked -p termlet-core -p termlet-cli -p termlet-proto -p termlet-io
       - name: 核心测试（arm64）
         if: matrix.arch == 'arm64'
         timeout-minutes: 45
@@ -224,7 +228,7 @@ jobs:
     # 架构都不能超过 2.35）。工具链与 rust-toolchain.toml 一致（rust-toolchain.toml 升级时这里一起改），与本机验证用的
     # 镜像相同。固定到镜像的摘要（多架构的索引，含 amd64 与 arm64）：同一个标签会被重新构建（Debian 的安全更新），
     # 摘要不变才是同一个镜像；与 testing/linux/Dockerfile 的 FROM 相同，升级时一起改
-    container: rust:1.99.1-bookworm@sha256:9181b56c2a21ab1d5e73cffe04fc762426d30aa7fac3c91141dd033f49a7fc8b
+    container: rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
     continue-on-error: ${{ matrix.arch == 'arm64' }}
     timeout-minutes: 150
     # 产物 zip 的 SHA-256，同 windows job

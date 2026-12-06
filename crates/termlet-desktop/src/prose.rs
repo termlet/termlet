@@ -1,8 +1,9 @@
 //! 会换行的中文、日文、韩文文字：照避头尾规则换行，韩文按词换行（[`prose`]）。
 //!
-//! GPUI 的换行（`LineWrapper::wrap_line`）在每个“非单词字符”前都可以断行，中文的标点不算单词字符，于是
-//! “看不到處理程序。”在宽度正好时会把“。”单独甩到下一行行首。断不断由标点本身决定，在它前面插入 U+2060、U+00A0
-//! 一类不可断字符也拦不住，GPUI 又没有可调的接口，所以在这一层另做一个文字元素：先按 GPUI 的规则找断点，再按
+//! GPUI 的换行（`LineWrapper::wrap_line`）gpui-pre 0.3.15 起按 Unicode 的换行规则（UAX #14）找断点，句号、逗号
+//! 一般不再放到行首；但连在一起、中间不能断的一串字（如“/proc/net：”）比整行还宽时，它按字断开、不管标点，韩文
+//! 也照样在字与字之间断开（0.3.10 以前在每个“非单词字符”前都能断，“看不到處理程序。”在宽度正好时会把“。”单独
+//! 甩到行首）。GPUI 没有可调的接口，所以在这一层另做一个文字元素：先按 GPUI 的规则找断点，再按
 //! 避头尾规则往前挪（[`adjust_break`]），把标点前的一个字一起带到下一行（推出式避头尾）；挪不动（整行都是
 //! 禁则标点）时保留 GPUI 的断点。断点只会往前挪，行不会比原来宽，不会溢出。
 //!
@@ -77,14 +78,6 @@ impl ProseLabel for gpui_kit::component::checkbox::Checkbox {
         use gpui_kit::ParentElement as _;
         let text = text.into();
         self.accessibility_label(text.clone()).child(prose(text))
-    }
-}
-
-impl IntoElement for Prose {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 
@@ -404,16 +397,18 @@ pub(crate) fn applies(text: &str) -> bool {
 
 /// 把在 `ix`（下一行开头的字节位置）断行按避头尾规则调整：下一行以行首禁则标点开头、这一行以行尾禁则标点结尾、
 /// 断在不可分的一对中间，或者断在韩文的词中间时，断点往前挪一个字（挪到英文单词中间时挪到单词前），直到都不违反。
-/// 挪到行首（这一行一个字也不剩）时：韩文的词比整行还宽，不再按词、只按避头尾再挪一次；还是挪到行首就放弃，用原来
-/// 的断点。
+/// 挪到行首（这一行一个字也不剩）时：韩文的词比整行还宽，不再按词、只按避头尾再挪一次；英文单词、数字连着后面的
+/// 标点比整行还宽（GPUI 自己也从中间断开这样的长词），再允许从单词中间断开；还是挪到行首就放弃，用原来的断点。
 pub(crate) fn adjust_break(line: &str, ix: usize) -> usize {
-    find_break(line, ix, true)
-        .or_else(|| find_break(line, ix, false))
+    find_break(line, ix, true, true)
+        .or_else(|| find_break(line, ix, false, true))
+        .or_else(|| find_break(line, ix, false, false))
         .unwrap_or(ix)
 }
 
-/// 从 `ix` 往前找第一个可以断开的位置（`by_word`：韩文按词，不在词中间断）；挪到行首时为 `None`。
-fn find_break(line: &str, ix: usize, by_word: bool) -> Option<usize> {
+/// 从 `ix` 往前找第一个可以断开的位置（`by_word`：韩文按词，不在词中间断；`keep_words`：不把英文单词、数字从
+/// 中间拆开）；挪到行首时为 `None`。
+fn find_break(line: &str, ix: usize, by_word: bool, keep_words: bool) -> Option<usize> {
     let mut at = ix;
     loop {
         // 前面只有空白也算行首（这一行什么也不剩）
@@ -429,7 +424,7 @@ fn find_break(line: &str, ix: usize, by_word: bool) -> Option<usize> {
             || after.is_some_and(|after| {
                 inseparable(before, after) || (by_word && keeps_together(before, after))
             })
-            || (at != ix && after.is_some_and(in_word));
+            || (keep_words && at != ix && after.is_some_and(in_word));
         if !bad {
             return Some(at);
         }
@@ -480,6 +475,8 @@ mod tests {
             "读取 /proc/|net：看不到"
         );
         assert_eq!(adjusted("Hello world", 6), "Hello |world");
+        // 行首的单词连着标点比整行还宽：从单词中间断开，标点仍不放在行首
+        assert_eq!(adjusted("net：看不到", 3), "ne|t：看不到");
         // 全是禁则标点、挪到行首：放弃，用原来的断点
         assert_eq!(adjusted("。。。。", 2), "。。|。。");
         assert_eq!(adjusted("甲。", 1), "甲|。");

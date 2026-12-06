@@ -228,8 +228,8 @@ fn iterm_variants(colors: &HashMap<String, ItermColor>, ctx: &Ctx) -> Vec<Raw> {
                 }
                 Some(c.hex.clone().unwrap_or_else(|| format!("({key})")))
             };
-            for i in 0..16 {
-                raw.ansi[i] = take(&format!("Ansi {i} Color"));
+            for (i, slot) in raw.ansi.iter_mut().enumerate() {
+                *slot = take(&format!("Ansi {i} Color"));
             }
             raw.background = take("Background Color");
             raw.foreground = take("Foreground Color");
@@ -313,8 +313,8 @@ fn gogh_scheme(o: Obj<'_>) -> Raw {
         cursor: o.str("cursor"),
         ..Raw::default()
     };
-    for i in 0..16 {
-        raw.ansi[i] = o.str(&format!("color_{:02}", i + 1));
+    for (i, slot) in raw.ansi.iter_mut().enumerate() {
+        *slot = o.str(&format!("color_{:02}", i + 1));
     }
     raw
 }
@@ -787,8 +787,8 @@ pub(super) fn xresources(text: &str, _: &mut Ctx) -> Option<Detected> {
     let mut raw = Raw::default();
     if !res.is_empty() {
         let get = |k: &str| res.get(k).cloned();
-        for i in 0..16 {
-            raw.ansi[i] = get(&format!("color{i}"));
+        for (i, slot) in raw.ansi.iter_mut().enumerate() {
+            *slot = get(&format!("color{i}"));
         }
         raw.foreground = get("foreground");
         raw.background = get("background");
@@ -797,8 +797,8 @@ pub(super) fn xresources(text: &str, _: &mut Ctx) -> Option<Detected> {
         raw.selection_foreground = get("highlighttextcolor");
     } else {
         let get = |k: &str| defines.get(k).map(|v| v.to_string());
-        for i in 0..16 {
-            raw.ansi[i] = get(&format!("Ansi_{i}_Color"));
+        for (i, slot) in raw.ansi.iter_mut().enumerate() {
+            *slot = get(&format!("Ansi_{i}_Color"));
         }
         raw.foreground = get("Foreground_Color");
         raw.background = get("Background_Color");

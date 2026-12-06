@@ -35,7 +35,7 @@ Signing is handled by [CLA assistant](https://cla-assistant.io/): on your first 
 
 ## Development environment
 
-- Rust: install through [rustup](https://rustup.rs); `rust-toolchain.toml` pins the version (1.99.1), installed automatically on the first build. A full first build takes about 5 minutes.
+- Rust: install through [rustup](https://rustup.rs); `rust-toolchain.toml` pins the version (1.100.1), installed automatically on the first build. A full first build takes about 5 minutes.
 - Windows: Visual Studio Build Tools (MSVC and the Windows SDK).
 - Linux: `libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev` (Debian / Ubuntu package names); you can also build and test in Docker with `testing/linux/Dockerfile` (see the comments in it).
 - macOS: the Xcode command-line tools. The maintainer has no macOS or Linux machine, so help testing on these platforms is welcome.
@@ -73,7 +73,7 @@ cargo test -p termlet-core                         # only the core (without buil
 cargo nextest run --workspace                      # the same test runner as CI (cargo install cargo-nextest --locked); run doc tests with cargo test --workspace --doc
 cargo test -p termlet-terminal --release throughput -- --ignored --nocapture   # terminal parsing throughput
 node scripts/release.mjs conpty --into target/debug    # Windows: put the ConPTY shipped with the installer next to the cargo run program (the built-in one is used by default; delete the two files to go back)
-                                                   # CI's Windows tests put it into target/debug/deps and set TERMLET_TEST_CONPTY=1 to check that mouse modes reach the terminal
+                                                   # CI's Windows tests put it next to each test program with --beside-tests -- <cargo test arguments> and set TERMLET_TEST_CONPTY=1 to check that mouse modes reach the terminal
 node packaging/render-icons.mjs                    # regenerate the icons after changing the logo (needs Chrome or Edge)
 ```
 
@@ -113,13 +113,13 @@ gitleaks git .                                          # don't commit secrets
 ## CI
 
 - Every push: formatting, clippy, tests, dependencies and secrets are checked on Linux.
-- Pushes to main and pull requests also run the full Windows clippy and tests, the integration tests against a real sshd on Linux, and the core tests on arm64.
+- Pushes to main and pull requests also run the full Windows clippy and tests, the integration tests against a real sshd on Linux, the core tests on arm64, and clippy (for both Apple silicon and Intel) and the core tests on macOS.
 - None of this runs when only documentation changes.
 - Tests run with cargo-nextest, which works locally too (see [Common commands](#common-commands)).
 
 | Workflow | What it does |
 |---|---|
-| `ci.yml` | checks on Linux on every push; on pushes to main and pull requests it also calls the next three |
+| `ci.yml` | checks on Linux on every push; on pushes to main and pull requests it also runs clippy and the core tests on macOS and calls the next three |
 | `windows.yml` | Windows clippy and tests |
 | `sshd.yml` | integration tests against a real sshd |
 | `arm64.yml` | core tests on arm64 |
@@ -131,7 +131,7 @@ gitleaks git .                                          # don't commit secrets
 The full conventions are in [CLAUDE.md](CLAUDE.md) (in Chinese; it is also the project guide for AI coding assistants). The essentials:
 
 - Dependencies must use permissive licenses (MIT, Apache-2.0, BSD and the like), checked by `cargo deny check`; **do not copy code from GPL or other copyleft projects** (for example ShellRS, OxideTerm or Zed's terminal_view; take ideas only).
-- The UI is built on gpui-kit 0.8.1: read `.claude/skills/gpui-kit/` and `.claude/skills/gpui-kit-design-guides/` before writing UI code, and treat the crates.io sources as the reference for its API; use the theme and rem sizes instead of hard-coded colors and sizes.
+- The UI is built on gpui-kit 0.12.0: read `.claude/skills/gpui-kit/` and `.claude/skills/gpui-kit-design-guides/` before writing UI code, and treat the crates.io sources as the reference for its API; use the theme and rem sizes instead of hard-coded colors and sizes.
 - UI text lives in `crates/termlet-desktop/locales/*.yml`. Simplified Chinese is the source language; change the English, Traditional Chinese, Japanese and Korean text of the same key together (Traditional Chinese follows [`docs/rust/繁体中文用语.md`](docs/rust/繁体中文用语.md), Japanese and Korean follow [`docs/rust/日文韩文用语.md`](docs/rust/日文韩文用语.md)).
 - Secrets never go into logs or `Debug` output, and never into the database in plain text.
 - For changes users will notice (added, changed, fixed, security), add an entry to the section marked "unreleased" at the top of both [CHANGELOG.md](CHANGELOG.md) and [CHANGELOG.en.md](CHANGELOG.en.md); at release time the maintainer turns that section into the version number and date, and both the GitHub Release and the website's changelog are taken from it.

@@ -57,12 +57,15 @@
 //       --stage 用现成的暂存目录打包（例如 fetch 下载的、其中的程序签过名的）：不构建、不重新准备暂存目录，
 //       暂存目录中记的版本要与 Cargo.toml 的相同，架构按其中的 Termlet.exe 定（给了 --arch 时要一致），ConPTY 的文件
 //       要与固定的摘要相同；输出目录默认为暂存目录的上一级。
-//   node scripts/release.mjs conpty [--arch x64|arm64] --into <目录>
+//   node scripts/release.mjs conpty [--arch x64|arm64] (--into <目录> | --beside-tests [-- <cargo test 的参数>])
 //       把这个架构的微软 ConPTY（conpty.dll 与 OpenConsole.exe，见 CONPTY）放进目录：按固定的版本从 nuget.org 下载
 //       NuGet 包（缓存在 <cargo 的 target 目录>/conpty/<版本>，已有就不再下载），核对包与取出的每个文件的 SHA-256、
-//       程序的架构。--arch 默认为本机 Rust 工具链的架构。build 准备暂存目录时同样取它；CI 的 Windows 测试先放进
-//       target/debug/deps（测试程序在那里运行），让本地终端的测试与发布版一样经随带的 ConPTY；本机要试随带的 ConPTY
-//       时放进 target/debug（cargo run 的程序旁边），删掉这两个文件则改回系统自带的。
+//       程序的架构。--arch 默认为本机 Rust 工具链的架构。build 准备暂存目录时同样取它；本机要试随带的 ConPTY 时
+//       放进 target/debug（cargo run 的程序旁边），删掉这两个文件则改回系统自带的。
+//       --beside-tests 放在测试程序旁边（CI 的 Windows 测试用，让本地终端的测试与发布版一样经随带的 ConPTY）：先按
+//       `--` 之后的参数 cargo test --no-run 编译测试（例如 -- --locked -p termlet-core），放进每个测试程序所在的目录。
+//       Cargo 1.100 起测试程序各在自己的目录中（<target>/debug/build/<包>/<哈希>/out），不再都在 deps 里；随后运行
+//       测试的 cargo test / cargo nextest run 要用同样的参数与编译设置（环境变量），才用的是同一份程序。
 //   node scripts/release.mjs collect --from <产物目录> --out <目录> --digest <产物名>=<SHA-256>... [--tag v<版本>]
 //                                    [--require-arm64]
 //       CI 的签名与发布 job 用，在碰任何秘密之前运行：actions/download-artifact 以 skip-decompress 把这次运行的产物原样
@@ -903,16 +906,39 @@ async function conptyDir(arch) {
   return dir
 }
 
-/** conpty 命令：把这个架构的 ConPTY 放进 --into 指定的目录 */
-async function conptyCommand(values) {
-  if (!values.into) fail('用法：conpty [--arch x64|arm64] --into <目录>')
+/** conpty 命令：把这个架构的 ConPTY 放进 --into 指定的目录，或者（--beside-tests）放在各个测试程序旁边 */
+async function conptyCommand(values, cargoArgs) {
+  if (!values.into === !values['beside-tests'])
+    fail('用法：conpty [--arch x64|arm64] (--into <目录> | --beside-tests [-- <cargo test 的参数>])')
   const arch = archOption(values) ?? hostArch()
   const dir = await conptyDir(arch)
-  const into = resolve(values.into)
-  mkdirSync(into, { recursive: true })
-  for (const name of CONPTY_FILES) copyFileSync(join(dir, name), join(into, name))
-  const placed = CONPTY_FILES.map((f) => join(into, f)).join('、')
-  console.log(`已放入 ConPTY ${CONPTY.version}（${arch}）：${placed}`)
+  const dirs = values.into ? [resolve(values.into)] : testExecutableDirs(cargoArgs)
+  for (const into of dirs) {
+    mkdirSync(into, { recursive: true })
+    for (const name of CONPTY_FILES) copyFileSync(join(dir, name), join(into, name))
+  }
+  console.log(`已放入 ConPTY ${CONPTY.version}（${arch}，${CONPTY_FILES.join('、')}）：`)
+  for (const into of dirs) console.log(`  ${into}`)
+}
+
+/**
+ * 按给的参数编译测试（cargo test --no-run），返回各个测试程序所在的目录（cargo 的 JSON 消息中测试单元的 executable）
+ */
+function testExecutableDirs(cargoArgs) {
+  const out = execFileSync(
+    'cargo',
+    ['test', '--no-run', '--message-format=json-render-diagnostics', ...cargoArgs],
+    { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] },
+  )
+  const dirs = new Set()
+  for (const line of out.split('\n')) {
+    if (!line.startsWith('{')) continue
+    const message = JSON.parse(line)
+    if (message.reason === 'compiler-artifact' && message.profile?.test && message.executable)
+      dirs.add(dirname(message.executable))
+  }
+  if (!dirs.size) fail(`cargo test --no-run ${cargoArgs.join(' ')} 没有编出测试程序`)
+  return [...dirs].sort()
 }
 
 /**
@@ -2849,13 +2875,14 @@ const { values, positionals } = parseArgs({
     'skip-github': { type: 'boolean' },
     'skip-website': { type: 'boolean' },
     'require-arm64': { type: 'boolean' },
+    'beside-tests': { type: 'boolean' },
   },
   allowPositionals: true,
 })
 if (command === 'prepare') prepare(values, positionals[0])
 else if (command === 'notes') notesCommand(values, positionals[0])
 else if (command === 'build') await build(values)
-else if (command === 'conpty') await conptyCommand(values)
+else if (command === 'conpty') await conptyCommand(values, positionals)
 else if (command === 'manifest') {
   if (!values.file?.length) fail('用法：manifest --file <包> [--file <同一平台的其他包>]... [--out <目录>]')
   const files = values.file.map((f) => resolve(f))

@@ -110,9 +110,10 @@ pub fn rule_description(rule: &termlet_core::guard::Rule) -> &str {
     }
 }
 
-/// gpui-kit 自己的文案（输入框的右键菜单、对话框的按钮、下拉框的占位文字等）没有日文、韩文：由 Termlet 的
-/// `locales/gpui_kit.yml` 补上（键为 `gpui_component.` 加 gpui-kit 的键）。gpui-kit 查文案时先查这里，没有的
-/// 再查它自己的（缺的退回英文）。启动时调用；重复调用不会再装一次（UI 测试每个都初始化一遍）。
+/// gpui-kit 自己的文案（输入框的右键菜单、对话框的按钮、下拉框的占位文字等）没有韩文，日文 0.10 起才有、用语与
+/// Termlet 的不尽相同：由 Termlet 的 `locales/gpui_kit.yml` 补上这两种（键为 `gpui_component.` 加 gpui-kit 的键）。
+/// gpui-kit 查文案时先查这里，没有的再查它自己的（缺的退回英文）。启动时调用；重复调用不会再装一次（UI 测试
+/// 每个都初始化一遍）。
 pub fn extend_gpui_kit() {
     use gpui_kit::component as gpui_component;
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -233,8 +234,11 @@ mod tests {
         assert_eq!(kit("zh-CN", "Input.Paste"), "粘贴");
         assert_eq!(kit("zh-TW", "Input.Paste"), "貼上");
         assert_eq!(kit("en", "Input.Paste"), "Paste");
-        // 没有补的（差异视图）退回英文
-        assert_eq!(kit("ja", "Diff.NoChanges"), kit("en", "Diff.NoChanges"));
+        // 用语不同的用补上的
+        assert_eq!(kit("ja", "Dock.Zoom In"), "拡大");
+        // 没有补的（差异视图）：日文用 gpui-kit 自己的，韩文退回英文
+        assert_eq!(kit("ja", "Diff.NoChanges"), "変更なし");
+        assert_eq!(kit("ko", "Diff.NoChanges"), kit("en", "Diff.NoChanges"));
     }
 
     #[test]

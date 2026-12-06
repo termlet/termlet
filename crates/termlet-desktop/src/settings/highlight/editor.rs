@@ -130,6 +130,9 @@ pub(super) struct RuleEditor {
     scheme: ColorScheme,
     /// 点过主按钮（或按过 Enter）：之后一直写明还缺什么，填上了就不再写
     tried: bool,
+    /// 刚打开这一种的取色器：弹出层第一次画出来之后把焦点移到它自己身上（gpui-kit 0.11 起），再下一帧把焦点放进
+    /// 色值框。第二项为已经画过第一帧
+    focus_hex: Option<(Slot, bool)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -204,6 +207,7 @@ impl RuleEditor {
             scheme: options.scheme,
             base: rule,
             tried: false,
+            focus_hex: None,
             _subscriptions: subscriptions,
         }
     }
@@ -298,14 +302,23 @@ impl RuleEditor {
                 .picker
                 .update(cx, |picker, cx| picker.set_value(hsla(start), window, cx));
         }
+        let opening = !field.picker.read(cx).is_open();
         field
             .picker
             .update(cx, |picker, cx| picker.set_open(true, cx));
-        // 菜单关上时把焦点还给下拉按钮：等它还完再把焦点放进色值框
-        let hex = field.picker.read(cx).hex_input().clone();
-        window.defer(cx, move |window, cx| {
-            hex.update(cx, |input, cx| input.focus(window, cx));
-        });
+        if opening {
+            // 弹出层画出来后把焦点移到它自己身上（gpui-kit 0.11 起），关上时还给打开前的焦点：先把焦点放在取色器上
+            // （像点了它一样，不留在正要关上的菜单里，否则关上取色器时焦点就丢了，Esc 关不了编辑框），等弹出层移过
+            // 再放进色值框（见 render）
+            field.picker.read(cx).focus_handle(cx).focus(window, cx);
+            self.focus_hex = Some((slot, false));
+        } else {
+            // 菜单关上时把焦点还给下拉按钮：等它还完再把焦点放进色值框
+            let hex = field.picker.read(cx).hex_input().clone();
+            window.defer(cx, move |window, cx| {
+                hex.update(cx, |input, cx| input.focus(window, cx));
+            });
+        }
         cx.notify();
     }
 
@@ -434,7 +447,21 @@ impl RuleEditor {
 }
 
 impl Render for RuleEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((slot, drawn)) = self.focus_hex {
+            if drawn {
+                self.focus_hex = None;
+                let hex = self.field(slot).picker.read(cx).hex_input().clone();
+                if !hex.read(cx).focus_handle(cx).is_focused(window) {
+                    window.defer(cx, move |window, cx| {
+                        hex.update(cx, |input, cx| input.focus(window, cx));
+                    });
+                }
+            } else {
+                self.focus_hex = Some((slot, true));
+                cx.notify();
+            }
+        }
         let colors = schemes::highlight_palette(&self.scheme);
         let rule = self.rule(cx);
         let invalid = (!rule.pattern.is_empty())

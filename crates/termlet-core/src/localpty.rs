@@ -313,7 +313,7 @@ mod tests {
         io.input.write(b"exit\r");
     }
 
-    /// 随带的 ConPTY（CI 用 `release.mjs conpty --into target/debug/deps` 放在测试程序旁边，并设
+    /// 随带的 ConPTY（CI 用 `release.mjs conpty --beside-tests -- <cargo test 的参数>` 放在测试程序旁边，并设
     /// `TERMLET_TEST_CONPTY=1`）：程序开的鼠标上报原样传到终端（系统自带的 ConPTY 会吞掉 `?1000h`），
     /// 承载终端的是测试程序旁边的 OpenConsole.exe。没设时跳过。
     #[cfg(windows)]

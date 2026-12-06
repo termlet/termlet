@@ -6,7 +6,8 @@
 # sshd.yml 共用。
 #
 # 推送到默认分支与合并请求时另跑 Windows 的全量 clippy 与测试（windows.yml）、Linux 上连真实 sshd 的集成测试
-# （sshd.yml）、arm64 上的核心测试（arm64.yml）；其他分支的推送不跑这三项，开合并请求时再跑。打版本标签时 release.yml 在打包前也调用前两项（arm64 的测试在它的 arm64 打包 job 中跑）。
+# （sshd.yml）、arm64 上的核心测试（arm64.yml）与 macOS 的 clippy、核心测试（macos job）；其他分支的推送不跑这四项，
+# 开合并请求时再跑。打版本标签时 release.yml 在打包前也调用前两项（arm64 的测试在它的 arm64 打包 job 中跑）。
 # 同一仓库的合并请求不再跑 Linux 的几项（推送时已经跑过）；来自 fork 的合并请求全部都跑（拿不到任何 Secrets，
 # 工作流也只有读权限）。
 #
@@ -176,6 +177,40 @@ jobs:
     name: arm64
     if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     uses: ./.github/workflows/arm64.yml # zizmor: ignore[self-repository]
+
+  # macOS：其余的 job 都不编译 #[cfg(target_os = "macos")] 的代码。在 Apple 芯片的运行器上对两种架构跑 clippy（Intel
+  # 版交叉编译检查：只在 Intel 机型上出现的问题，例如带 Touch Bar 的 Mac，至少要编译得过），再跑不依赖界面与网络的
+  # 测试（与 core job 相同的范围）；界面的测试先不跑。运行器与 release.yml 的 macOS 打包相同，最低系统版本也相同。
+  # 触发条件同上面三项；缓存只在默认分支上保存（两种架构的检查产物都在里面），合并请求读默认分支的那份
+  macos:
+    name: macOS clippy、核心测试
+    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 安装 Rust（rust-toolchain.toml 指定的版本与组件，加上 Intel 版的目标）
+        run: |
+          rustup set profile minimal
+          rustup toolchain install
+          rustup target add x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.150
+          fallback: none
+      - name: clippy（Apple 芯片）
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: clippy（Intel）
+        run: cargo clippy --workspace --all-targets --locked --target x86_64-apple-darwin -- -D warnings
+      - name: 测试
+        run: cargo nextest run --locked --profile ci -p termlet-core -p termlet-cli -p termlet-proto -p termlet-io
 
   # 秘密扫描：gitleaks 的命令行（官方发布的预编译二进制，固定版本、核对 SHA-256；gitleaks-action 在组织账号下要付费
   # 许可证，不用）。规则用仓库的 .gitleaks.toml，已确认的误报记在 .gitleaksignore（git 模式的指纹带提交号）。

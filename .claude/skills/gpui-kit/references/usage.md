@@ -10,7 +10,7 @@ Use the [tested application recipe](recipes.md) for complete examples and their 
 
 ```toml
 [dependencies]
-gpui-kit = "=0.8.1" # re-exports GPUI, platform, base, component and the default icons; Shell is a separate host dependency
+gpui-kit = "=0.12.0" # re-exports GPUI, platform, base, component and the default icons; Shell is a separate host dependency
 ```
 
 ### 2. Initialization
@@ -131,7 +131,7 @@ Input::new(&input)
 Input::new(&input).cleanable(true)           // clear button
 Input::new(&input).disabled(true)
 Input::new(&input).prefix(Icon::new(IconName::Search).small())
-Input::new(&input).suffix(Button::new("b").ghost().icon(IconName::X).xsmall())
+Input::new(&input).suffix(Button::new("b").ghost().icon(IconName::Close).xsmall())
 Input::new(&input).content_type(InputContentType::Password)
 Input::new(&input).mask_toggle()             // password reveal toggle
 Input::new(&input).appearance(false)         // remove default border/bg

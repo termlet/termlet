@@ -9,6 +9,11 @@
 //! - 主按钮用 [`DialogButtons::confirm`] 时派发 Confirm 动作，与 Enter 同一条路，由对话框的 `on_ok` 决定关不关；
 //!   用 [`DialogButtons::commit`] 时执行按钮自己的点击处理（没有 `on_ok` 的、确认框里另有几个出口的）。
 //! - 两个动作都从按钮旁边的一个焦点节点派发，焦点在别处（如终端）时也只落到按钮所在的对话框上。
+//! - 对话框打开时焦点不停在底部的按钮上：gpui-kit 0.12 起对话框打开后把焦点移到第一个控件，没有输入框等控件的
+//!   确认框里第一个就是左边的按钮（常是“放弃修改”这类危险操作），按空格会按下它。焦点移到这里时改放在这一层自己
+//!   （不进 Tab 顺序），与以前停在对话框上相同：Enter 确认、Esc 取消，空格不按下哪个按钮。
+
+use std::cell::Cell;
 
 use gpui_kit::base::DialogClose;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
@@ -126,8 +131,23 @@ impl DialogButtons {
 }
 
 impl RenderOnce for DialogButtons {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let border = cx.theme().border;
+        // 这一层的焦点节点与“还没画过”的标记，随对话框打开、关闭建立与释放
+        let focus = window
+            .use_keyed_state("dialog-buttons-focus", cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let first = window.use_keyed_state("dialog-buttons-first", cx, |_, _| Cell::new(true));
+        if first.read(cx).replace(false) {
+            // 对话框把焦点移到第一个控件，是在它画出第一帧之后（排在这里之前）：落在这几个按钮上时改放在这一层
+            let focus = focus.clone();
+            window.defer(cx, move |window, cx| {
+                if focus.contains_focused(window, cx) && !focus.is_focused(window) {
+                    focus.focus(window, cx);
+                }
+            });
+        }
         let commit = self.commit.map(|commit| match commit {
             Commit::Confirm(button) => ConfirmButton(button).into_any_element(),
             Commit::Own(button) => button.into_any_element(),
@@ -135,6 +155,7 @@ impl RenderOnce for DialogButtons {
         // 有 ID 的一层：取消与主按钮的焦点节点按它区分，不与右上角 × 的混在一起
         v_flex()
             .id("dialog-buttons")
+            .track_focus(&focus)
             .gap_2()
             .when(self.separator, |this| {
                 this.pt_3().border_t_1().border_color(border)

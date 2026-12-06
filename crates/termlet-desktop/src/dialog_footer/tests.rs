@@ -149,3 +149,57 @@ fn buttons_keep_their_order_and_width(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+// 打开时焦点不停在左边的危险按钮上（gpui-kit 0.12 起对话框把焦点移到第一个控件）：按空格不按下它，Enter 照旧确认
+#[gpui_kit::test]
+fn opening_does_not_leave_focus_on_a_button(cx: &mut TestAppContext) {
+    let handle = window(cx);
+    let counts = Rc::new(Counts::default());
+    let discarded = Rc::new(Cell::new(0));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let (counts, discarded) = (counts.clone(), discarded.clone());
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (ok, discarded) = (counts.clone(), discarded.clone());
+            dialog
+                .titled("对话框")
+                .w(px(600.))
+                .footer(
+                    DialogButtons::new()
+                        .aux_danger(
+                            Button::new("t-discard")
+                                .label("放弃修改")
+                                .on_click(move |_, _, _| discarded.set(discarded.get() + 1)),
+                        )
+                        .cancel("t-cancel")
+                        .confirm(Button::new("t-ok").label("保存")),
+                )
+                .on_ok(move |_, _, _| {
+                    ok.ok.set(ok.ok.get() + 1);
+                    false
+                })
+        });
+    })
+    .unwrap();
+    for _ in 0..3 {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(handle, |_, window, cx| {
+        window.press("space", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(discarded.get(), 0, "空格没有按下“放弃修改”");
+    cx.update_window(handle, |_, window, cx| {
+        assert!(window.try_find("t-ok").is_some(), "对话框还开着");
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(counts.ok.get(), 1, "Enter 确认");
+    assert_eq!(discarded.get(), 0);
+}

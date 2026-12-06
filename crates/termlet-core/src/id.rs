@@ -68,35 +68,43 @@ macro_rules! define_id {
 
 define_id!(
     /// 主机
-    HostId, "h_"
+    HostId,
+    "h_"
 );
 define_id!(
     /// 主机分组
-    GroupId, "g_"
+    GroupId,
+    "g_"
 );
 define_id!(
     /// 凭据档案（多台主机共用的用户名与认证）
-    ProfileId, "p_"
+    ProfileId,
+    "p_"
 );
 define_id!(
     /// 密钥库中的密钥
-    KeyId, "k_"
+    KeyId,
+    "k_"
 );
 define_id!(
     /// 快捷命令
-    SnippetId, "s_"
+    SnippetId,
+    "s_"
 );
 define_id!(
     /// 端口转发规则
-    ForwardId, "f_"
+    ForwardId,
+    "f_"
 );
 define_id!(
     /// 保存的工作区（分屏布局）
-    WorkspaceId, "w_"
+    WorkspaceId,
+    "w_"
 );
 define_id!(
     /// 自定义的终端配色
-    SchemeId, "c_"
+    SchemeId,
+    "c_"
 );
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Termlet 用 Rust + GPUI（gpui-kit 0.8.1）编写，以 AGPL-3.0-or-later 开源（`LICENSE`；贡献流程见 `CONTRIBUTING.md`，贡献者签 `docs/CLA.md`，名称与标志的使用见 `TRADEMARK.md`）。设计见 `docs/rust/技术方案.md`。维护者的内部文档（开发计划 `docs/rust/开发计划.md`、PRD、竞品分析）只在维护者的私有仓库中，公开仓库没有：工作区里有时可以参照，没有时不依赖它们，以代码、本文件与技术方案为准。
+Termlet 用 Rust + GPUI（gpui-kit 0.12.0）编写，以 AGPL-3.0-or-later 开源（`LICENSE`；贡献流程见 `CONTRIBUTING.md`，贡献者签 `docs/CLA.md`，名称与标志的使用见 `TRADEMARK.md`）。设计见 `docs/rust/技术方案.md`。维护者的内部文档（开发计划 `docs/rust/开发计划.md`、PRD、竞品分析）只在维护者的私有仓库中，公开仓库没有：工作区里有时可以参照，没有时不依赖它们，以代码、本文件与技术方案为准。
 
 ## 常用命令
 
@@ -25,7 +25,7 @@ cargo clippy --workspace --all-targets -- -D warnings   # 必须无警告
 cargo fmt --all --check
 cargo deny check                                   # 依赖许可（只允许宽松协议）、来源与安全公告（见 deny.toml）
 gitleaks git .                                     # 扫描提交历史中的秘密（确认过的误报记在 .gitleaksignore，写明理由）
-docker build -t termlet-linux-build:1.99.1 testing/linux   # 本机在 Docker 中验证 Linux（编译、clippy、测试，与 CI 相同）；起容器、同步源码、运行的命令见 Dockerfile 的注释
+docker build -t termlet-linux-build:1.100.1 testing/linux   # 本机在 Docker 中验证 Linux（编译、clippy、测试，与 CI 相同）；起容器、同步源码、运行的命令见 Dockerfile 的注释
                                                    # Git Bash 中先 export MSYS_NO_PATHCONV=1，否则 /src、/target 等参数会被改写成 Windows 路径
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-window.ps1 -Process termlet-desktop -Out shot.png
                                                    # 截取窗口画面检查界面（锁屏时也能用）
@@ -38,14 +38,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/post-input.ps1 -Proc
 cargo test -p termlet-terminal --release throughput -- --ignored --nocapture   # 终端解析吞吐
 TERMLET_TEST_SSH=127.0.0.1:2222 cargo test -p termlet-core --release --lib sftp::tests::bench -- --ignored --nocapture --test-threads 1
                                                    # SFTP / SCP / 命令行传输的吞吐（同一文件连续传 5 次，打印每次的 MB/s；TERMLET_BENCH_MB 等见 bench.rs）
-node scripts/release.mjs conpty --into target/debug/deps && TERMLET_TEST_CONPTY=1 cargo test -p termlet-core --lib localpty
-                                                   # Windows 安装包附带的 ConPTY（版本与摘要固定在 release.mjs 的 CONPTY）：放到测试程序旁边，核对鼠标上报能传到终端；
-                                                   # 放进 target/debug 则 cargo run 也用它。测完删掉这两个文件，否则之后的本机测试都经它（CI 的 Windows 测试都经它）
+node scripts/release.mjs conpty --beside-tests -- -p termlet-core --lib && TERMLET_TEST_CONPTY=1 cargo test -p termlet-core --lib localpty
+                                                   # Windows 安装包附带的 ConPTY（版本与摘要固定在 release.mjs 的 CONPTY）：先按 -- 之后的参数编译测试，放到测试程序旁边
+                                                   # （Cargo 1.100 起测试程序各在 target/debug/build/<包>/<哈希>/out，命令会列出放进的目录），核对鼠标上报能传到终端；
+                                                   # 放进 target/debug 则 cargo run 也用它。测完删掉放进去的这两个文件，否则这个测试程序之后都经它（CI 的 Windows 测试都经它）
 python scripts/file-icons.py                       # 重新生成 SFTP 的彩色文件图标（Catppuccin vscode-icons，版本与校验和写在脚本里；生成的表与 mocha.txt 不要手改）
 python scripts/brand-icons.py                      # 重新生成系统与品牌标志（Simple Icons，版本与校验和、收录名单写在脚本里；生成的 SVG、LICENSE 与 brand_icons/table.rs 不要手改）
 ```
 
-首次全量编译约 5 分钟。不要随手 `cargo update`：GPUI 一族互相精确固定版本（gpui-kit 0.8.1 固定 gpui-pre 0.3.10；可选的 GPUI Fast 后端 gpui-fast 0.1.12 没有开，但锁文件按全部特性解析，仍列在其中，它又精确依赖 taffy 0.15.0、wgpu 30.0.1、unicode-properties 0.1.3、objc2 0.3.2 一系等），gpui-base 精确依赖 ropey 2.0.0-beta.1。升级 gpui-kit 时改根 `Cargo.toml` 中的版本，再 `cargo update -p gpui-kit --precise <版本>`，逐项核对锁文件的变化。
+首次全量编译约 5 分钟。不要随手 `cargo update`：GPUI 一族互相精确固定版本（gpui-kit 0.12.0 固定 gpui-pre 0.3.15；可选的 GPUI Fast 后端 gpui-fast 0.1.20 没有开，但锁文件按全部特性解析，仍列在其中），gpui-base 精确依赖 ropey 2.0.0-beta.1。升级 gpui-kit 时改根 `Cargo.toml` 中的版本，再 `cargo update -p gpui-kit --precise <版本>`，逐项核对锁文件的变化。
 
 ## 结构
 
@@ -58,8 +59,8 @@ python scripts/brand-icons.py                      # 重新生成系统与品牌
 
 ## 约定
 
-- 写界面前读 `.claude/skills/gpui-kit/`（Coding Guides）与 `.claude/skills/gpui-kit-design-guides/`；不凭记忆臆造 gpui-kit API，以 `$CARGO_HOME/registry/src/*/gpui-component-0.8.1/`、`gpui-base-0.8.1/`、`gpui-pre-0.3.10/` 的源码为准。
-- 快捷键按系统给出数据表，不用 `#[cfg(target_os = "macos")]` 分开写：各模块的 `key_bindings(os: OperatingSystem)` 返回 `KeyBinding` 列表，`init` 按 `cx.platform_info().os` 注册；可自定义的动作与默认值在核心的 `keymap.rs`（Windows 与 Linux 一套，macOS 一套；改过的也分开存：macOS 用 `mac_bindings`）。macOS 上应用的快捷键都用 ⌘，Ctrl 组合留给终端。固定的用 `KeyBinding::new` 写明 `ctrl-` / `cmd-`（gpui-pre 0.3.10 起它不认 `secondary-`，注册时 panic）；macOS 上 Shift 加数字、符号键上报的是打出来的字符且不带 Shift，写成 `cmd-}`（⇧⌘]）、`cmd-+`，写 `cmd-shift-]` 永远触发不了。用户设置的、动态拼出的组合用 `KeyBinding::load(…, cx)`；解析按键用 `Keystroke::parse_with_os(…, os)`。桌面端 `keymap.rs` 的测试按三个系统注册全部快捷键、逐条解析并查冲突（CI 不跑 macOS 的测试，macOS 那张表靠它在 Windows 上测）。
+- 写界面前读 `.claude/skills/gpui-kit/`（Coding Guides）与 `.claude/skills/gpui-kit-design-guides/`；不凭记忆臆造 gpui-kit API，以 `$CARGO_HOME/registry/src/*/gpui-component-0.12.0/`、`gpui-base-0.12.0/`、`gpui-pre-0.3.15/` 的源码为准。
+- 快捷键按系统给出数据表，不用 `#[cfg(target_os = "macos")]` 分开写：各模块的 `key_bindings(os: OperatingSystem)` 返回 `KeyBinding` 列表，`init` 按 `cx.platform_info().os` 注册；可自定义的动作与默认值在核心的 `keymap.rs`（Windows 与 Linux 一套，macOS 一套；改过的也分开存：macOS 用 `mac_bindings`）。macOS 上应用的快捷键都用 ⌘，Ctrl 组合留给终端。固定的用 `KeyBinding::new` 写明 `ctrl-` / `cmd-`（gpui-pre 0.3.10 起它不认 `secondary-`，注册时 panic）；macOS 上 Shift 加数字、符号键上报的是打出来的字符且不带 Shift，写成 `cmd-}`（⇧⌘]）、`cmd-+`，写 `cmd-shift-]` 永远触发不了。用户设置的、动态拼出的组合用 `KeyBinding::load(…, cx)`；解析按键用 `Keystroke::parse_with_os(…, os)`。桌面端 `keymap.rs` 的测试按三个系统注册全部快捷键、逐条解析并查冲突（CI 在 macOS 上只跑 clippy 与核心测试、不跑桌面端的测试，macOS 那张表靠它在 Windows 上测）。
 - 对话框（`open_dialog` 的 `child`）的内容区是 gpui-kit 的滚动区域：内容比窗口高时，gpui-kit 0.8 起滚轮只滚对话框本身，里面普通的 `overflow_y_scroll()` 区域滚不动。对话框内自己带滚动区域的，高度按窗口收（如设置、主机对话框的 `min(…, 窗口高 - 8rem)`），或者内层用 `overflow_y_scrollbar()`（指针下最里层的 gpui-kit 滚动区域独占滚轮）。对话框的宽度按 rem 给（`rems(…).to_pixels(window.rem_size())`），gpui-kit 的默认宽度写死像素、不随界面大小；确认框、提示框用 `crate::ui_scale::open_alert` 打开（`clippy.toml` 不许直接调 `open_alert_dialog`）；对话框标题用 `ui_scale::DialogTitleExt::titled`（给右上角的 × 让位，`clippy.toml` 禁了 `Dialog::title`）。
 - 对话框的底部按钮用 `crate::dialog_footer::DialogButtons`：“取消”在左、主按钮在最右，按文字宽、不等分；辅助操作（测试连接、另一种做法）放左边，结果与错误放在按钮上方。主按钮写结果（创建、保存、应用），不写“确定”；不可逆的操作用浅红的主按钮。取消经 Cancel 动作关闭（`on_cancel`、`on_close` 照常触发），不直接调 `window.close_dialog`。`clippy.toml` 不许直接用 gpui-kit 的 `DialogFooter`、`DialogClose`、`DialogAction`。
 - 滚动条一直显示（放不下时才画），所以：滚动区用 `crate::scrolling`（`overflow_y_scrollbar()`、要程序滚动的用 `tracked_y` / `tracked_x`），右端有按钮或右对齐数字的内容加 `scrollbar_gutter()` 让出轨道（轨道宽 16px、会接住点击）；下拉用 `crate::choice::select`，长菜单经 `crate::menu_fit`，二者都按窗口收高度。`clippy.toml` 禁了裸的 `overflow_*_scroll` 与 `Select::new`。
@@ -67,7 +68,7 @@ python scripts/brand-icons.py                      # 重新生成系统与品牌
 - 设置（`settings/`）新加的设置项要在 `settings/search.rs` 的 `ITEMS` 登记（分类、所在的节或页签、锚点、标题与说明的文案键），并在渲染处用 `Hits::mark` 标上锚点，否则设置搜索找不到它；测试 `every_item_is_drawn_where_it_says` 核对登记与界面一致。
 - 会换行的中文句子用 `crate::prose::prose(...)` 放进界面（`div().child(prose(t!("…")))`、对话框与表单字段的说明同样），不直接放字符串：GPUI 的换行没有避头尾规则，会把“。”等标点甩到行首。
 - 标题栏（`TitleBar`，在 `workspace/title_bar.rs`）整条是拖动窗口的区域：其中的按钮要放进 `workspace.rs` 的 `no_drag()`（`occlude`）容器，否则 Windows 上真实的鼠标点击会被当成拖动窗口。右边的按钮是可自定义的工具栏：新按钮加进 `toolbar.rs` 的 `ToolbarItem`（ID 发布后不能改），放不下时收进“更多”菜单。`scripts/post-input.ps1` 投递的点击绕过 WM_NCHITTEST，验证不了这一点；不要用真实的鼠标键盘输入测试（用户在用这台电脑）。
-- 文案在 `crates/termlet-desktop/locales/*.yml`（rust-i18n `_version: 2`，键的全名在最外层，下面 `zh-CN`、`en`、`zh-TW`、`ja`、`ko` 五种语言并排），代码用 `crate::t!`；中文（简体）是源语言，改中文时同一个键的其余语言一起改：繁体用台湾用语，按 `docs/rust/繁体中文用语.md`（引号用「」，人称照原文用“你”，指标签页的 Tab 译作“分頁”），日文、韩文按 `docs/rust/日文韩文用语.md`（日文です・ます体、引号用「」，韩文합니다체、半角标点，都不写人称）；键说用途，一句话一个键，不拼片段。`i18n.rs` 的 `locales_are_complete` 检查各语言的键、插值一致。gpui-kit 自己的文案没有日文、韩文，在 `locales/gpui_kit.yml` 中补（键以 `gpui_component.` 开头）。命令行工具 `termlet` 只有简体中文与英文。
+- 文案在 `crates/termlet-desktop/locales/*.yml`（rust-i18n `_version: 2`，键的全名在最外层，下面 `zh-CN`、`en`、`zh-TW`、`ja`、`ko` 五种语言并排），代码用 `crate::t!`；中文（简体）是源语言，改中文时同一个键的其余语言一起改：繁体用台湾用语，按 `docs/rust/繁体中文用语.md`（引号用「」，人称照原文用“你”，指标签页的 Tab 译作“分頁”），日文、韩文按 `docs/rust/日文韩文用语.md`（日文です・ます体、引号用「」，韩文합니다체、半角标点，都不写人称）；键说用途，一句话一个键，不拼片段。`i18n.rs` 的 `locales_are_complete` 检查各语言的键、插值一致。gpui-kit 自己的文案没有韩文，日文 0.10 起才有、用语与我们的不尽相同，两种都在 `locales/gpui_kit.yml` 中补（键以 `gpui_component.` 开头，先于 gpui-kit 自己的）。命令行工具 `termlet` 只有简体中文与英文。
 - 注释、文档、提交说明用简体中文；标识符用英文。
 - 提交说明要简洁：第一行一句话说清做了什么，约 50 字以内；确有必要时空一行，再写几行要点（行为的变化、不兼容之处、取舍的理由、改大上限的理由）。实现细节、测试清单、给用户看的完整说明分别写进代码注释、测试与更新日志，不在提交说明里复述。
 - 秘密不进日志、不进 `Debug` 输出、不以明文进数据库。

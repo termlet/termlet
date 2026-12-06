@@ -391,9 +391,15 @@ impl TabGroupRenderer for TermletTabGroup {
                 .on_click({
                     let group = group.clone();
                     let last_active_ix = self.last_active_ix.clone();
+                    // 点已经显示着的 Tab（例如分屏时另一格的）：select_tab 什么也不做，焦点由这里放进它的内容。
+                    // gpui-kit 0.11 起 Tab 按下时把焦点拿到自己身上，不再落到这一格
+                    let shown_panel = (Some(ix) == displayed_ix).then(|| panel.clone());
                     move |_, window, cx| {
                         last_active_ix.set(Some(ix));
                         group.select_tab(ix, window, cx);
+                        if let Some(panel) = &shown_panel {
+                            panel.focus_handle(cx).focus(window, cx);
+                        }
                     }
                 })
                 .when_some(drag, |this, drag| {

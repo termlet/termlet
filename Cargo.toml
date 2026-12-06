@@ -19,7 +19,7 @@ termlet-io = { path = "crates/termlet-io" }
 
 # 界面：gpui-kit 一个依赖带来 GPUI、gpui-base、gpui-component 与默认图标。
 # gpui-kit 每个版本都精确固定了 gpui-pre 快照，升级时整体一起升，不要单独 cargo update。
-gpui-kit = "=0.8.1"
+gpui-kit = "=0.12.0"
 # 与 gpui-kit 用同一个多语言库（版本一致才共用同一个全局语言设置）
 rust-i18n = "4.2"
 sys-locale = "0.3"
@@ -85,7 +85,7 @@ async-io = "2"
 parking_lot = "0.12"
 async-channel = "2"
 unicode-width = "0.2"
-# 终端里哪些字符默认按 emoji 显示（Emoji_Presentation）；锁文件中已有这个版本（rustybuzz 用），不引入新的包
+# 终端里哪些字符默认按 emoji 显示（Emoji_Presentation）；锁文件中已有这个版本（gpui-pre-web 用），不引入新的包
 unicode-properties = { version = "0.1.3", default-features = false, features = ["emoji"] }
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
@@ -112,7 +112,7 @@ gpui-component = { opt-level = 3 }
 gpui-kit = { opt-level = 3 }
 gpui-kit-assets = { opt-level = 3 }
 resvg = { opt-level = 3 }
-rustybuzz = { opt-level = 3 }
+harfrust = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }
 smol = { opt-level = 3 }
