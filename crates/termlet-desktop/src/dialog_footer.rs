@@ -41,6 +41,7 @@ pub struct DialogButtons {
     cancel: Option<Button>,
     commit: Option<Commit>,
     separator: bool,
+    focus_buttons: bool,
 }
 
 impl DialogButtons {
@@ -128,6 +129,13 @@ impl DialogButtons {
         self.separator = true;
         self
     }
+
+    /// 确认类的对话框：打开时焦点放在这一层（Enter 确认、Esc 取消），不落在正文的控件上（如“以后不再询问”的复选框，
+    /// 空格会勾上它）。有输入框的表单不用它，照 gpui-kit 的做法聚焦第一个输入框。
+    pub fn focus_buttons(mut self) -> Self {
+        self.focus_buttons = true;
+        self
+    }
 }
 
 impl RenderOnce for DialogButtons {
@@ -140,10 +148,12 @@ impl RenderOnce for DialogButtons {
             .clone();
         let first = window.use_keyed_state("dialog-buttons-first", cx, |_, _| Cell::new(true));
         if first.read(cx).replace(false) {
-            // 对话框把焦点移到第一个控件，是在它画出第一帧之后（排在这里之前）：落在这几个按钮上时改放在这一层
+            // 对话框把焦点移到第一个控件，是在它画出第一帧之后（排在这里之前）：落在这几个按钮上时改放在这一层；
+            // 确认类的（focus_buttons）落在正文的控件上也改放在这一层
             let focus = focus.clone();
+            let take = self.focus_buttons;
             window.defer(cx, move |window, cx| {
-                if focus.contains_focused(window, cx) && !focus.is_focused(window) {
+                if take || (focus.contains_focused(window, cx) && !focus.is_focused(window)) {
                     focus.focus(window, cx);
                 }
             });

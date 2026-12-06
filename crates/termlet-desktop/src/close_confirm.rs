@@ -259,11 +259,14 @@ impl Render for CloseForm {
                     })),
             )
             .child(
-                DialogButtons::new().cancel("close-cancel").commit_danger(
-                    Button::new("close-confirm")
-                        .label(self.confirm_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
-                ),
+                DialogButtons::new()
+                    .focus_buttons()
+                    .cancel("close-cancel")
+                    .commit_danger(
+                        Button::new("close-confirm")
+                            .label(self.confirm_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
+                    ),
             )
     }
 }

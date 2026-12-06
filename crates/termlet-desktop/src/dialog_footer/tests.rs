@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Context, IntoElement, Render, TestAppContext, Window, div, px};
 
@@ -202,4 +203,58 @@ fn opening_does_not_leave_focus_on_a_button(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(counts.ok.get(), 1, "Enter 确认");
     assert_eq!(discarded.get(), 0);
+}
+
+// 确认类的对话框（focus_buttons）：打开时焦点不落在正文的复选框上，空格不勾上它，Enter 照旧确认
+#[gpui_kit::test]
+fn confirmation_keeps_focus_off_the_body(cx: &mut TestAppContext) {
+    let handle = window(cx);
+    let counts = Rc::new(Counts::default());
+    let checked = Rc::new(Cell::new(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let (counts, checked) = (counts.clone(), checked.clone());
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (ok, toggle) = (counts.clone(), checked.clone());
+            dialog
+                .titled("关闭窗口")
+                .w(px(600.))
+                .child(
+                    Checkbox::new("t-dont-ask")
+                        .label("以后不再询问")
+                        .checked(checked.get())
+                        .on_click(move |value: &bool, _, _| toggle.set(*value)),
+                )
+                .footer(
+                    DialogButtons::new()
+                        .focus_buttons()
+                        .cancel("t-cancel")
+                        .confirm(Button::new("t-ok").label("关闭")),
+                )
+                .on_ok(move |_, _, _| {
+                    ok.ok.set(ok.ok.get() + 1);
+                    false
+                })
+        });
+    })
+    .unwrap();
+    for _ in 0..3 {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(handle, |_, window, cx| {
+        window.press("space", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!checked.get(), "空格没有勾上正文的复选框");
+    cx.update_window(handle, |_, window, cx| {
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(counts.ok.get(), 1, "Enter 确认");
 }
