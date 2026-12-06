@@ -6,9 +6,9 @@
 //! 相同，竖向的滚动换成横向）。
 //!
 //! 拖动按钮调整先后，改的就是侧边栏中的顺序（放在哪里见 [`super::drag::bar_move`]，写入同侧边栏的拖动）：按钮的左半
-//! 放在前面、右半放在后面，画插入线（跟着指针的名称画在栏的上面，不挡住它）；拖到栏外放下或按 Esc 取消。拖动与单击
-//! 在同一个按钮上，按住移动超过 GPUI 的拖动阈值才算拖动，之后松开不再算单击。拖到两端不自动滚动（同侧边栏），拖动中
-//! 照样可以用滚轮滚。
+//! 放在前面、右半放在后面，画插入线（跟着指针的名称画在栏的上面，不挡住它）；拖到栏外放下或按 Esc 取消
+//! （[`crate::drag_cancel`]）。拖动与单击在同一个按钮上，按住移动超过 GPUI 的拖动阈值才算拖动，之后松开不再算单击。
+//! 拖到两端不自动滚动（同侧边栏），拖动中照样可以用滚轮滚。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -16,10 +16,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableMask;
 use gpui_kit::component::{ActiveTheme as _, InteractiveElementExt as _, Sizable as _, h_flex};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, DragMoveEvent, Entity, EventEmitter,
-    InteractiveElement as _, IntoElement, KeystrokeEvent, ParentElement as _, Render, ScrollHandle,
-    SharedString, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    prelude::FluentBuilder as _, px, rems,
+    App, AppContext as _, Context, DragMoveEvent, Entity, EventEmitter, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString, Styled as _, Subscription,
+    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px, rems,
 };
 use termlet_core::id::SnippetId;
 use termlet_core::model::{Kind, Snippet};
@@ -28,6 +27,7 @@ use termlet_core::store::{Record, StoreEvent};
 
 use super::drag;
 use crate::app_state::AppState;
+use crate::drag_cancel::EscapeCancels;
 use crate::prose::prose;
 use crate::scrolling::TrackedScroll as _;
 use crate::sidebar::host_tree::DragPreview;
@@ -82,8 +82,6 @@ pub struct SnippetBar {
     dragging: bool,
     /// 拖动时放在哪个按钮的前后（`true` 为后面）
     drop_target: Option<(SnippetId, bool)>,
-    /// 拖动期间拦下 Esc 取消拖动
-    _escape: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -110,7 +108,6 @@ impl SnippetBar {
             scroll: ScrollHandle::new(),
             dragging: false,
             drop_target: None,
-            _escape: None,
             _subscriptions: subscriptions,
         };
         this.reload(cx);
@@ -153,35 +150,19 @@ impl SnippetBar {
 
     // ------------------------------------------------------------ 拖动
 
-    fn start_drag(&mut self, own: AnyWindowHandle, cx: &mut Context<Self>) {
+    fn start_drag(&mut self, cx: &mut Context<Self>) {
         self.dragging = true;
         self.drop_target = None;
-        // Esc 在快捷键分发之前拦下（焦点多半在终端里，不能让终端收到）；拦截是应用级的，只管这个窗口的按键
-        let this = cx.entity().downgrade();
-        self._escape = Some(
-            cx.intercept_keystrokes(move |event: &KeystrokeEvent, window, cx| {
-                if window.window_handle() != own
-                    || event.keystroke.key != "escape"
-                    || !cx.has_active_drag()
-                {
-                    return;
-                }
-                cx.stop_propagation();
-                cx.stop_active_drag(window);
-                let _ = this.update(cx, |this, cx| this.end_drag(cx));
-            }),
-        );
         cx.notify();
     }
 
     fn end_drag(&mut self, cx: &mut Context<Self>) {
         self.dragging = false;
         self.drop_target = None;
-        self._escape = None;
         cx.notify();
     }
 
-    /// 拖动结束而没有放在栏上（放到了栏外）。
+    /// 拖动结束而没有放在栏上（放到了栏外、按了 Esc）。
     fn finish_drag_if_cancelled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dragging && !cx.has_active_drag() {
             cx.defer_in(window, |this, _, cx| {
@@ -312,10 +293,10 @@ impl Render for SnippetBar {
                 button.interactivity().on_drag(BarDragged(id.clone()), {
                     let this = this.clone();
                     move |_, _, window, cx| {
-                        let own = window.window_handle();
-                        let _ = this.update(cx, |this, cx| this.start_drag(own, cx));
-                        let preview = cx.new(|_| DragPreview(name.clone()));
-                        cx.new(|_| BarDragPreview(preview))
+                        let _ = this.update(cx, |this, cx| this.start_drag(cx));
+                        let label = cx.new(|_| DragPreview(name.clone()));
+                        let preview = cx.new(|_| BarDragPreview(label));
+                        EscapeCancels::wrap(preview, window, cx)
                     }
                 });
                 let place = self

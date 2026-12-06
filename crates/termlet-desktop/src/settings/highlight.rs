@@ -2,7 +2,8 @@
 //!
 //! - 规则没有 ID，清单中每一行用一个递增的编号区分。一行是拖动柄、启用勾选、样式块（在终端配色的底色上写“Aa”，
 //!   文字颜色与背景色是终端里实际显示的样子）、名称（没起名时是预设名或关键词）与关键词摘要，行尾“⋯”中有编辑、
-//!   创建副本、上移、下移与删除。点一行打开编辑框；拖动调整先后（规则重叠时靠上的优先）。
+//!   创建副本、上移、下移与删除。点一行打开编辑框；拖动调整先后（规则重叠时靠上的优先），拖动中按 Esc 取消
+//!   （[`crate::drag_cancel`]）。
 //! - 指针停在一行上时，预览只显示这一条命中的地方（与终端一样按先后，被靠上的规则占了的不算），行尾写命中几处。
 //! - “添加预设规则”列出核心的 [`HIGHLIGHT_PRESETS`]：按预设的先后插入（不是加在最后），已在清单中的打勾、不能再加。
 //! - 改的是设置的草稿，靠设置底部的“保存”写入。关键词为空的规则保存时去掉；有无效的正则时不能保存。规则中这一页
@@ -31,6 +32,7 @@ use termlet_terminal::colors::to_hsla;
 
 use super::section;
 use crate::app_state::AppState;
+use crate::drag_cancel::EscapeCancels;
 use crate::prose::prose;
 use crate::schemes::hsla;
 use crate::sidebar::host_tree::DragPreview;
@@ -490,6 +492,8 @@ impl HighlightPage {
         let row = match self.drop_target.filter(|(target, _)| *target == key) {
             Some((_, after)) => {
                 let line = div()
+                    .id("highlight-drop-line")
+                    .test_support()
                     .absolute()
                     .left_0()
                     .right_0()
@@ -500,8 +504,9 @@ impl HighlightPage {
             None => row,
         };
         let label = name;
-        row.on_drag(DraggedRule(key), move |_, _, _, cx| {
-            cx.new(|_| DragPreview(label.clone()))
+        row.on_drag(DraggedRule(key), move |_, _, window, cx| {
+            let preview = cx.new(|_| DragPreview(label.clone()));
+            EscapeCancels::wrap(preview, window, cx)
         })
         .into_any_element()
     }

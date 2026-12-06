@@ -2,10 +2,10 @@
 //! 拖动中用滚轮滚到放不下的按钮。
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, InputEvent, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, TestAppContext, Window, point, px,
+    AnyWindowHandle, AppContext as _, MouseButton, Pixels, Point, SharedString, TestAppContext,
+    Window, point, px,
 };
 use termlet_core::id::SnippetId;
 use termlet_core::model::Snippet;
@@ -13,7 +13,7 @@ use termlet_core::snippet_order;
 use termlet_core::store::Position;
 
 use crate::app_state::AppState;
-use crate::testkit::open_workspace;
+use crate::testkit::{drag_and_hold, open_workspace};
 
 fn add(cx: &mut TestAppContext, group: &str, name: &str) -> SnippetId {
     cx.update(|cx| {
@@ -118,42 +118,6 @@ fn drag_in_bar(
     cx.run_until_parked();
 }
 
-/// 派发一个鼠标事件并画一帧（按下、移动、松开分开做，中间可以检查、按 Esc）。
-fn mouse(window: &mut Window, event: impl InputEvent, cx: &mut App) {
-    window.dispatch_event(event.to_platform_input(), cx);
-    window.render_frame(cx);
-}
-
-fn press_at(window: &mut Window, position: Point<Pixels>, cx: &mut App) {
-    let event = MouseDownEvent {
-        button: MouseButton::Left,
-        position,
-        modifiers: Modifiers::default(),
-        click_count: 1,
-        first_mouse: false,
-    };
-    mouse(window, event, cx);
-}
-
-fn move_to(window: &mut Window, position: Point<Pixels>, cx: &mut App) {
-    let event = MouseMoveEvent {
-        position,
-        pressed_button: Some(MouseButton::Left),
-        modifiers: Modifiers::default(),
-    };
-    mouse(window, event, cx);
-}
-
-fn release_at(window: &mut Window, position: Point<Pixels>, cx: &mut App) {
-    let event = MouseUpEvent {
-        button: MouseButton::Left,
-        position,
-        modifiers: Modifiers::default(),
-        click_count: 1,
-    };
-    mouse(window, event, cx);
-}
-
 // 组内拖到前面；拖到别组的快捷命令后面即移到那一组；分组交界的空隙挨着自己的分组时留在原组。侧边栏与栏都按新的顺序
 #[gpui_kit::test]
 fn dragging_in_the_bar_reorders_the_sidebar_too(cx: &mut TestAppContext) {
@@ -212,10 +176,10 @@ fn click_still_sends_and_a_drag_is_not_a_click(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let start = spot(window, &a1, 0.5);
-        press_at(window, start, cx);
-        move_to(window, start + point(px(4.), px(0.)), cx);
+        window.pointer_down(start, MouseButton::Left, cx);
+        window.pointer_move(start + point(px(4.), px(0.)), Some(MouseButton::Left), cx);
         assert!(cx.has_active_drag(), "移动超过阈值：开始拖动");
-        release_at(window, start + point(px(4.), px(0.)), cx);
+        window.pointer_up(start + point(px(4.), px(0.)), MouseButton::Left, cx);
         assert!(window.notifications(cx).is_empty(), "拖动后松开不发送");
     })
     .unwrap();
@@ -252,18 +216,15 @@ fn dragging_out_of_the_bar_or_pressing_escape_cancels(cx: &mut TestAppContext) {
         window.render_frame(cx);
         let start = spot(window, &a2, 0.5);
         let target = spot(window, &a1, 0.25);
-        press_at(window, start, cx);
-        // 第一次移动超过阈值时才开始拖动，放在哪里从下一次移动算起
-        move_to(window, start + point(px(4.), px(0.)), cx);
-        move_to(window, target, cx);
+        drag_and_hold(window, start, target, cx);
         assert!(window.try_find(line).is_some(), "在 a1 的左半：画插入线");
         let outside = point(
             target.x,
             window.find("snippet-bar").bounds().top() - px(200.),
         );
-        move_to(window, outside, cx);
+        window.pointer_move(outside, Some(MouseButton::Left), cx);
         assert!(window.try_find(line).is_none(), "拖到栏外：不画插入线");
-        release_at(window, outside, cx);
+        window.pointer_up(outside, MouseButton::Left, cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -273,16 +234,13 @@ fn dragging_out_of_the_bar_or_pressing_escape_cancels(cx: &mut TestAppContext) {
         window.render_frame(cx);
         let start = spot(window, &a2, 0.5);
         let target = spot(window, &a1, 0.25);
-        press_at(window, start, cx);
-        // 第一次移动超过阈值时才开始拖动，放在哪里从下一次移动算起
-        move_to(window, start + point(px(4.), px(0.)), cx);
-        move_to(window, target, cx);
+        drag_and_hold(window, start, target, cx);
         assert!(window.try_find(line).is_some(), "再拖一次：画插入线");
         window.press("escape", cx);
         assert!(!cx.has_active_drag(), "Esc 结束拖动");
         window.render_frame(cx);
         assert!(window.try_find(line).is_none(), "Esc 后不画插入线");
-        release_at(window, target, cx);
+        window.pointer_up(target, MouseButton::Left, cx);
         assert!(window.notifications(cx).is_empty(), "松开不算单击");
     })
     .unwrap();
@@ -307,8 +265,8 @@ fn wheel_scrolls_while_dragging(cx: &mut TestAppContext) {
             "放不下：最后一个在右边外面"
         );
         let start = spot(window, first, 0.5);
-        press_at(window, start, cx);
-        move_to(window, start + point(px(4.), px(0.)), cx);
+        window.pointer_down(start, MouseButton::Left, cx);
+        window.pointer_move(start + point(px(4.), px(0.)), Some(MouseButton::Left), cx);
         window.scroll(
             "snippet-bar-items",
             gpui_kit::ScrollDelta::Lines(point(0., -100.)),
@@ -321,8 +279,8 @@ fn wheel_scrolls_while_dragging(cx: &mut TestAppContext) {
             "拖动中滚到了最后：{end:?} / {strip:?}"
         );
         let target = spot(window, last, 0.75);
-        move_to(window, target, cx);
-        release_at(window, target, cx);
+        window.pointer_move(target, Some(MouseButton::Left), cx);
+        window.pointer_up(target, MouseButton::Left, cx);
     })
     .unwrap();
     cx.run_until_parked();

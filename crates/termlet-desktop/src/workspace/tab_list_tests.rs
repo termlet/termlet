@@ -1,7 +1,7 @@
 //! 竖排的 Tab 列表（[`super::tab_list`]）的测试：切换位置后的布局（横排的 Tab 栏换成列表与窗格顶上的细标题，切回顶部后
 //! 照旧），命令面板与设置切换位置；单个窗格不分组、几个窗格按窗格分组并用 ◀ 标出各窗格显示着的 Tab，焦点所在的高亮；
 //! 按主机分组的折叠（按主机记在界面状态中，新窗口照旧）；点击切换并获得焦点、中键关闭、右键菜单、悬停时的关闭按钮
-//! （列表要滚动时不压在滚动条下）；拖动排序、拖到另一窗格；窄栏（大一号的图标与图标角上的状态）与悬停浮出（在窄栏右边、
+//! （列表要滚动时不压在滚动条下）；拖动排序、拖到另一窗格、按 Esc 取消；窄栏（大一号的图标与图标角上的状态）与悬停浮出（在窄栏右边、
 //! 不改终端的宽度，右键菜单开着时不收起）；键盘操作（逐行移动、切换、关闭、折叠、键盘打开的菜单、回到终端，窄栏上浮出）；
 //! 宽度与收起状态记在界面状态中；窄窗口自动用窄栏；150% 界面大小下不溢出。
 
@@ -19,7 +19,7 @@ use super::{FocusTabList, Workspace, collect_tab_groups};
 use crate::app_state::AppState;
 use crate::i18n::{self, Language};
 use crate::t;
-use crate::testkit::{open_workspace_sized, poll_until};
+use crate::testkit::{drag_and_hold, open_workspace_sized, poll_until};
 
 fn open(cx: &mut TestAppContext, width: f32, height: f32) -> (AnyWindowHandle, Entity<Workspace>) {
     let handle = open_workspace_sized(cx, size(px(width), px(height)));
@@ -772,6 +772,52 @@ fn dragging_a_row_out_of_the_window_moves_the_tab(cx: &mut TestAppContext) {
         [gpui_kit::EntityId::from(ids[0].as_u64())]
     );
     assert_eq!(groups(cx, &workspace), [vec![ids[1]]]);
+}
+
+// 拖动 Tab 时按 Esc 取消：拖到窗口外时的提示收起，在窗口外松开也不新开窗口；拖回列表里同样，松开不改先后
+#[gpui_kit::test]
+fn escape_cancels_dragging_a_row(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx, 1024., 640.);
+    set_position(cx, TabPosition::Left);
+    let ids = open_terminals(cx, handle, &workspace, 2);
+    let out = point(px(-80.), px(150.));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let start = window.find(row(ids[0])).bounds().center();
+        drag_and_hold(window, start, out, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(shown(cx, handle, "tab-drag-out-hint"), "拖到窗口外时提示");
+    cx.update_window(handle, |_, window, cx| {
+        window.press("escape", cx);
+        assert!(!cx.has_active_drag(), "Esc 结束拖动");
+        window.pointer_up(out, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!shown(cx, handle, "tab-drag-out-hint"), "提示收起");
+    let windows = cx.update(|cx| super::move_tab::open_workspaces(cx));
+    assert_eq!(windows.len(), 1, "没有新开窗口");
+    assert_eq!(groups(cx, &workspace), [vec![ids[0], ids[1]]]);
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let start = window.find(row(ids[0])).bounds().center();
+        let target = window.find(row(ids[1])).bounds();
+        let end = point(target.center().x, target.top() + target.size.height * 0.75);
+        drag_and_hold(window, start, end, cx);
+        window.press("escape", cx);
+        assert!(!cx.has_active_drag(), "Esc 结束拖动");
+        window.pointer_up(end, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        groups(cx, &workspace),
+        [vec![ids[0], ids[1]]],
+        "松开不改先后"
+    );
 }
 
 // 收成窄栏：只显示图标，终端变宽；悬停时浮出展开的列表盖在终端上、终端宽度不变，可以点里面的行；右键菜单开着时

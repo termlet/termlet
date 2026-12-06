@@ -24,6 +24,7 @@ mod dialog_footer;
 mod dialog_token;
 pub mod dll_search;
 mod dock_skin;
+mod drag_cancel;
 mod editor;
 mod folder_menu;
 mod forward_dialog;

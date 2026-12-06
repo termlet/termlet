@@ -8,7 +8,8 @@
 //!
 //! Tab 上另加了鼠标中键单击关闭（与点它的 × 相同，经工作区找到这个 Tab 的面板，确认照旧）。Tab 放不下时在 Tab 栏上
 //! 滚动鼠标滚轮左右滚动 Tab 是 gpui-kit 的 `TabBar` 自带的（滚轮的竖向滚动换成横向，触控板的横向滚动照常）。
-//! 窗口里只有一个 Tab 时停靠区不让拖动它，这里换成只能拖到另一个窗口上的载体（见 `workspace/move_tab.rs`）。
+//! 窗口里只有一个 Tab 时停靠区不让拖动它，这里换成只能拖到另一个窗口上的载体（见 `workspace/move_tab.rs`）。拖动 Tab
+//! 时按 Esc 取消（[`crate::drag_cancel`]）。
 //!
 //! Tab 上的名称最宽 [`TAB_NAME_MAX`]，更长的截断（[`tab_name`]，全名补进 Tab 的悬停提示）。放不下时：当前的 Tab
 //! 在它变了、Tab 栏的宽度变了（窗口、侧边栏、分屏的宽度变了）时滚进视野，别的时候用户滚到哪就停在哪；两端还有 Tab
@@ -37,6 +38,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, rems, size,
 };
 
+use crate::drag_cancel::EscapeCancels;
 use crate::truncated::Clip;
 
 /// 拖动 Tab 时跟着指针的预览的大小（rem，告诉停靠面板，落点提示从这里飞过去）。
@@ -246,23 +248,25 @@ fn close_tab(panel: gpui_kit::component::dock::PanelId, window: &mut Window, cx:
 }
 
 /// 开始拖动 Tab（`on_drag` 的构造）：记下指针在 Tab 中的位置与预览的大小（停靠区的落点提示从预览处飞过去），
-/// 跟着指针的是 Tab 的标题。横排的 Tab、细标题与竖排的 Tab 列表共用。
+/// 跟着指针的是 Tab 的标题。横排的 Tab、细标题与竖排的 Tab 列表共用。拖动中（包括拖到窗口外时）按 Esc 取消。
 pub(crate) fn start_tab_drag(
     panel: Arc<dyn BasePanelView>,
-) -> impl Fn(&DragPanel, Point<Pixels>, &mut Window, &mut App) -> Entity<TabDragPreview> + 'static {
+) -> impl Fn(&DragPanel, Point<Pixels>, &mut Window, &mut App) -> Entity<EscapeCancels<TabDragPreview>>
++ 'static {
     move |drag, offset, window, cx| {
         cx.stop_propagation();
         drag.set_drag_offset(offset);
         let rem = window.rem_size();
         let (w, h) = DRAG_PREVIEW_SIZE;
         drag.set_preview_size(size(rems(w).to_pixels(rem), rems(h).to_pixels(rem)));
-        cx.new(|_| TabDragPreview {
+        let preview = cx.new(|_| TabDragPreview {
             panel: panel.clone(),
-        })
+        });
+        EscapeCancels::wrap(preview, window, cx)
     }
 }
 
-/// 开始拖动窗口里唯一的 Tab（只能拖到另一个窗口上，见 `workspace/move_tab.rs`）。
+/// 开始拖动窗口里唯一的 Tab（只能拖到另一个窗口上，见 `workspace/move_tab.rs`）。按 Esc 取消。
 pub(crate) fn start_sole_tab_drag(
     panel: Arc<dyn BasePanelView>,
 ) -> impl Fn(
@@ -270,13 +274,14 @@ pub(crate) fn start_sole_tab_drag(
     Point<Pixels>,
     &mut Window,
     &mut App,
-) -> Entity<TabDragPreview>
+) -> Entity<EscapeCancels<TabDragPreview>>
 + 'static {
-    move |_, _, _, cx| {
+    move |_, _, window, cx| {
         cx.stop_propagation();
-        cx.new(|_| TabDragPreview {
+        let preview = cx.new(|_| TabDragPreview {
             panel: panel.clone(),
-        })
+        });
+        EscapeCancels::wrap(preview, window, cx)
     }
 }
 

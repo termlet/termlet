@@ -1,9 +1,11 @@
-//! 快捷命令页的界面测试：拖动排序（组内、跨组、分组标题）、分组的重命名与整组删除、编辑时选已有分组、
+//! 快捷命令页的界面测试：拖动排序（组内、跨组、分组标题）与按 Esc 取消、分组的重命名与整组删除、编辑时选已有分组、
 //! 没填完时点“保存”写明缺什么。
 //! 文案按本线程的语言（默认简体中文）查找。
 
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, SharedString, TestAppContext, point};
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, MouseButton, SharedString, TestAppContext, point,
+};
 use termlet_core::id::SnippetId;
 use termlet_core::model::Snippet;
 use termlet_core::snippet_order;
@@ -11,7 +13,7 @@ use termlet_core::store::Position;
 
 use super::groups::collapsed_key;
 use crate::app_state::AppState;
-use crate::testkit::open_workspace;
+use crate::testkit::{drag_and_hold, open_workspace};
 
 fn add(cx: &mut TestAppContext, group: &str, name: &str) -> SnippetId {
     cx.update(|cx| {
@@ -140,6 +142,40 @@ fn drag_sorts_within_and_across_groups(cx: &mut TestAppContext) {
 
     drag_onto(cx, handle, row(&a2), header("b"), 0.5);
     assert_eq!(layout(cx), ["a: a3", "b: b1 a1 a2"], "放到标题上排到最后");
+}
+
+// 拖动中按 Esc 取消：拖动时多出的“放到这里移到未分组”收起，松开也不移动
+#[gpui_kit::test]
+fn escape_cancels_a_drag(cx: &mut TestAppContext) {
+    let handle = open_snippets(cx);
+    let a1 = add(cx, "a", "a1");
+    let a2 = add(cx, "a", "a2");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let start = window.find(row(&a2)).bounds().center();
+        let to = window.find(row(&a1)).bounds();
+        let end = point(to.center().x, to.top() + to.size.height * 0.25);
+        drag_and_hold(window, start, end, cx);
+        assert!(
+            window.try_find("snippet-drop-ungrouped").is_some(),
+            "拖动中：最下面多出“放到这里移到未分组”"
+        );
+        window.press("escape", cx);
+        assert!(!cx.has_active_drag(), "Esc 结束拖动");
+        window.pointer_up(end, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("snippet-drop-ungrouped").is_none(),
+            "拖动结束"
+        );
+    })
+    .unwrap();
+    assert_eq!(layout(cx), ["a: a1 a2"], "松开不移动");
 }
 
 // 拖动分组标题调整分组的先后，存进设置中的分组顺序；未分组固定在最前

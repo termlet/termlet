@@ -1,15 +1,15 @@
 //! 单元测试共用的辅助：打开主窗口、展开主机树、轮询等待后台的操作、用完删掉的临时目录、真实 sshd 的测试容器、
-//! 检查导航的分页名放不放得下、右键菜单（含一层子菜单）中按名称找项、点项。
+//! 检查导航的分页名放不放得下、右键菜单（含一层子菜单）中按名称找项、点项、拖动中途停住。
 //!
 //! 集成测试（`tests/ui.rs`）用不了只在 `cfg(test)` 中编译的库代码，那里另有自己的一份 `wait_until`、`test_server`。
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use gpui_kit::test::{ScopedWindow, TestWindowExt as _};
+use gpui_kit::test::{ScopedWindow, TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, ElementId, SharedString, TestAppContext, Window,
-    WindowBounds, WindowOptions, px, rems, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, ElementId, MouseButton, Pixels, Point,
+    SharedString, TestAppContext, Window, WindowBounds, WindowOptions, point, px, rems, size,
 };
 
 use crate::app_state::AppState;
@@ -318,4 +318,18 @@ pub(crate) fn click_menu_in(
     .unwrap();
     cx.run_until_parked();
     !close_menus(cx, handle)
+}
+
+/// 从 `from` 按住左键拖到 `to`，不松开（之后可以检查拖动中的样子、按 Esc，再 `pointer_up`）。第一次移动超过 GPUI 的
+/// 拖动阈值时才开始拖动，放在哪里从下一次移动算起，所以先挪一小步。
+pub(crate) fn drag_and_hold(
+    window: &mut Window,
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+    cx: &mut App,
+) {
+    window.pointer_move(from, None, cx);
+    window.pointer_down(from, MouseButton::Left, cx);
+    window.pointer_move(from + point(px(4.), px(0.)), Some(MouseButton::Left), cx);
+    window.pointer_move(to, Some(MouseButton::Left), cx);
 }

@@ -1,16 +1,17 @@
-//! 设置“关键词高亮”页的界面：规则清单（预设的名称、添加预设的位置、满了不能再加、“⋯”中的操作、拖动排序、指针停着
-//! 时的命中数）与编辑框（改名称、方式、颜色与背景色，添加时写明还缺什么，删除），以及保存后的内容。
+//! 设置“关键词高亮”页的界面：规则清单（预设的名称、添加预设的位置、满了不能再加、“⋯”中的操作、拖动排序与按 Esc
+//! 取消、指针停着时的命中数）与编辑框（改名称、方式、颜色与背景色，添加时写明还缺什么，删除），以及保存后的内容。
 
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, Pixels, ScrollDelta, TestAppContext, point, px, size,
+    AnyWindowHandle, AppContext as _, Bounds, MouseButton, Pixels, ScrollDelta, TestAppContext,
+    point, px, size,
 };
 use termlet_core::model::{HIGHLIGHT_PRESETS, HighlightRule, HighlightSettings};
 
 use crate::app_state::AppState;
 use crate::i18n::{Language, set_language};
 use crate::settings::Page;
-use crate::testkit::open_workspace_sized;
+use crate::testkit::{drag_and_hold, open_workspace_sized};
 
 /// 打开主窗口（1280 × 800，编辑框整个放得下）与设置的“关键词高亮”页。
 fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
@@ -338,6 +339,42 @@ fn rows_are_reordered_by_dragging(cx: &mut TestAppContext) {
     save(cx, handle);
     let patterns: Vec<String> = saved(cx).rules.into_iter().map(|r| r.pattern).collect();
     assert_eq!(patterns, ["c", "a", "b"]);
+}
+
+// 拖动中按 Esc 取消：插入线去掉，松开也不改先后
+#[gpui_kit::test]
+fn escape_cancels_a_drag(cx: &mut TestAppContext) {
+    let handle = open_workspace_sized(cx, size(px(1280.), px(800.)));
+    set_language(Language::ZhCn);
+    with_rules(
+        cx,
+        vec![rule("a", "red"), rule("b", "green"), rule("c", "blue")],
+    );
+    open_page(cx, handle);
+    let from = row_bounds(cx, handle, 2);
+    let to = row_bounds(cx, handle, 0);
+    let end = point(to.origin.x + px(120.), to.origin.y + to.size.height / 4.);
+    cx.update_window(handle, |_, window, cx| {
+        let start = point(from.origin.x + px(120.), from.center().y);
+        drag_and_hold(window, start, end, cx);
+        assert!(
+            window.try_find("highlight-drop-line").is_some(),
+            "拖动中有插入线"
+        );
+        window.press("escape", cx);
+        assert!(!cx.has_active_drag(), "Esc 结束拖动");
+        window.render_frame(cx);
+        assert!(
+            window.try_find("highlight-drop-line").is_none(),
+            "插入线去掉"
+        );
+        window.pointer_up(end, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    save(cx, handle);
+    let patterns: Vec<String> = saved(cx).rules.into_iter().map(|r| r.pattern).collect();
+    assert_eq!(patterns, ["a", "b", "c"], "松开不改先后");
 }
 
 // 指针停在一行上时行尾写示例文字中它命中几处（与终端一样，被靠上的规则占了的不算）

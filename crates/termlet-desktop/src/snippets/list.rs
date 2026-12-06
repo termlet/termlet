@@ -3,7 +3,8 @@
 //! - 只有未分组的快捷命令时不显示分组标题。分组的折叠状态记在本机的界面状态中（键为 `snippet-group:<分组名>`）。
 //! - 顺序见 [`termlet_core::snippet_order`]：未分组在前，分组按拖动排好的顺序（没排过的按名称），组内按拖动排好的顺序。
 //! - 拖动（[`super::drag`]）：快捷命令在组内、跨组拖动，跨组即改分组；分组标题拖动调整分组的先后，拖动时各组画成
-//!   折叠的、只剩标题。全都有分组时，拖动快捷命令期间最下面多出一行“放到这里移到未分组”。搜索时不能拖。
+//!   折叠的、只剩标题。全都有分组时，拖动快捷命令期间最下面多出一行“放到这里移到未分组”。搜索时不能拖。拖动中按 Esc
+//!   取消（[`crate::drag_cancel`]）。
 //! - 有名称的分组标题的右键菜单与悬停时的 ⋯：在这个分组中新建、重命名分组、删除分组（[`super::groups`]）。
 
 use gpui_kit::assets::IconName;
@@ -28,6 +29,7 @@ use super::drag::{self, Dragged, DropPlace, DropRow, DropTarget, Move};
 use super::groups::{self, collapsed_key};
 use super::{confirm_delete, editor};
 use crate::app_state::AppState;
+use crate::drag_cancel::EscapeCancels;
 use crate::i18n::LocalizedPlaceholder as _;
 use crate::prose::prose;
 use crate::scrolling::ScrollGutter as _;
@@ -260,9 +262,10 @@ impl SnippetList {
         cx: &Context<Self>,
     ) -> E {
         let this = cx.entity().downgrade();
-        el.on_drag(dragged, move |dragged, _, _, cx| {
+        el.on_drag(dragged, move |dragged, _, window, cx| {
             let _ = this.update(cx, |this, cx| this.start_drag(dragged.clone(), cx));
-            cx.new(|_| DragPreview(label.clone()))
+            let preview = cx.new(|_| DragPreview(label.clone()));
+            EscapeCancels::wrap(preview, window, cx)
         })
     }
 

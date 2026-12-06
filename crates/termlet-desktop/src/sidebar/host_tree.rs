@@ -5,8 +5,8 @@
 //! - 分组与"工作区""本机""收藏""主机"几节默认全部折叠（新建的、同步过来的分组也是），单击切换；本机的界面状态
 //!   记的是展开着的（`expanded_groups`），一操作就记下，重启后保持；删掉的分组在下次折叠、展开时从中清掉。
 //! - 拖动主机或分组调整顺序、放进别的分组（拖到"未分组"移出分组）；指向折叠的分组停留片刻自动展开，放进折叠的
-//!   分组后展开它。新建、编辑主机或分组后（主机对话框、分组对话框、复制主机）展开它所在的各级分组并选中它
-//!   （[`HostTree::reveal`]）。
+//!   分组后展开它；拖动中按 Esc 取消（[`crate::drag_cancel`]）。新建、编辑主机或分组后（主机对话框、分组对话框、
+//!   复制主机）展开它所在的各级分组并选中它（[`HostTree::reveal`]）。
 //! - 键盘：上下选择（折叠着的分组里的主机不在行中，选不到），左右折叠 / 展开（或到上级 / 第一个子项），Enter 打开，
 //!   空格切换折叠，F2 编辑，Delete 删除。
 //! - 搜索时平铺匹配的主机、列出匹配的工作区与本机的终端（不折叠），折叠状态不变，清空搜索后照旧；搜索时不能折叠。
@@ -47,6 +47,7 @@ use super::rows::{
 };
 use crate::app_state::AppState;
 use crate::brand_icons;
+use crate::drag_cancel::EscapeCancels;
 use crate::i18n::LocalizedPlaceholder as _;
 use crate::local_shell::LocalTarget;
 use crate::prose::prose;
@@ -1518,9 +1519,10 @@ impl HostTree {
                 .when(!searching, |el| {
                     el.on_drag(Dragged::Group(id.clone()), {
                         let this = cx.entity().downgrade();
-                        move |_, _, _, cx| {
+                        move |_, _, window, cx| {
                             let _ = this.update(cx, |this, cx| this.start_drag(cx));
-                            cx.new(|_| DragPreview(drag_label.clone()))
+                            let preview = cx.new(|_| DragPreview(drag_label.clone()));
+                            EscapeCancels::wrap(preview, window, cx)
                         }
                     })
                 })
@@ -1646,9 +1648,10 @@ impl HostTree {
                 .when(!searching, |el| {
                     el.on_drag(Dragged::Host(id.clone()), {
                         let this = this.clone();
-                        move |_, _, _, cx| {
+                        move |_, _, window, cx| {
                             let _ = this.update(cx, |this, cx| this.start_drag(cx));
-                            cx.new(|_| DragPreview(drag_label.clone()))
+                            let preview = cx.new(|_| DragPreview(drag_label.clone()));
+                            EscapeCancels::wrap(preview, window, cx)
                         }
                     })
                 })
@@ -2019,9 +2022,10 @@ fn copy_name(name: &str, taken: &std::collections::HashSet<String>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
     use gpui_kit::{
-        AnyWindowHandle, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, Bounds, MouseButton, TestAppContext, WindowBounds, WindowOptions, point,
+        px, size,
     };
     use termlet_core::model::SecretField;
     use termlet_core::secret::SecretString;
@@ -2638,5 +2642,48 @@ mod tests {
         .unwrap();
         cx.run_until_parked();
         check(cx);
+    }
+
+    // 拖动中按 Esc 取消：不再画放置的位置，松开也不移动
+    #[gpui_kit::test]
+    fn escape_cancels_a_drag(cx: &mut TestAppContext) {
+        setup(cx);
+        let alpha = add_host(cx, "alpha", None);
+        let beta = add_host(cx, "beta", None);
+        crate::testkit::expand_host_tree(cx);
+        let tree = open_tree(cx);
+        let window = cx.update(|cx| cx.windows()[0]);
+        let hosts = |cx: &mut TestAppContext| -> Vec<RowKey> {
+            rows(&tree, cx)
+                .into_iter()
+                .map(|row| row.key)
+                .filter(|key| matches!(key, RowKey::Host { .. }))
+                .collect()
+        };
+        assert_eq!(hosts(cx), [host_key(&alpha), host_key(&beta)]);
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let start = window.find(format!("row-host-{alpha}")).bounds().center();
+            let to = window.find(format!("row-host-{beta}")).bounds();
+            let end = point(to.center().x, to.top() + to.size.height * 0.75);
+            crate::testkit::drag_and_hold(window, start, end, cx);
+            assert!(
+                tree.read(cx).drop_target.is_some(),
+                "拖到 beta 的下半：有放置的位置"
+            );
+            window.press("escape", cx);
+            assert!(!cx.has_active_drag(), "Esc 结束拖动");
+            window.pointer_up(end, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let tree = tree.read(cx);
+            assert!(
+                !tree.dragging && tree.drop_target.is_none(),
+                "不再画放置的位置"
+            );
+        });
+        assert_eq!(hosts(cx), [host_key(&alpha), host_key(&beta)], "松开不移动");
     }
 }

@@ -25,7 +25,8 @@
 //!   （列表中按 Esc 也是）。全选、连续选择、拖动、下载、删除都只作用于显示着的项。换目录时清空，刷新、上传后保留；
 //!   新建、改名的项被筛掉时清空筛选再选中它。远程栏跟随着终端时框中有“在终端中查找”
 //!   （见 [`FileListEvent::FindInTerminal`]）。
-//! - 拖放：拖出所选的项；放在目录行上为放进这个目录，放在“..”上为放进上一级，放在别处为放进当前目录。
+//! - 拖放：拖出所选的项；放在目录行上为放进这个目录，放在“..”上为放进上一级，放在别处为放进当前目录。拖动中按 Esc
+//!   取消（[`crate::drag_cancel`]）。
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -58,6 +59,7 @@ use termlet_core::ui_state::SftpColumns;
 use super::file_icons::{self, IconKind};
 use super::list_model::{self, ClickMods, KeyMove, NameFilter, Selection};
 use crate::app_state::AppState;
+use crate::drag_cancel::EscapeCancels;
 use crate::i18n::LocalizedPlaceholder as _;
 use crate::prose::prose;
 use crate::t;
@@ -1430,7 +1432,7 @@ impl FileList {
             .on_drag(payload, {
                 let entity = entity.clone();
                 let name = row.name.clone();
-                move |_, _, _, cx| {
+                move |_, _, window, cx| {
                     // 拖动没有选中的行：只选它
                     let _ = entity.update(cx, |this, cx| {
                         if !this.selection.contains(&name) {
@@ -1438,7 +1440,8 @@ impl FileList {
                             cx.notify();
                         }
                     });
-                    cx.new(|_| DragPreview(drag_label.clone()))
+                    let preview = cx.new(|_| DragPreview(drag_label.clone()));
+                    EscapeCancels::wrap(preview, window, cx)
                 }
             });
         // 目录行可以作为放置的目标
