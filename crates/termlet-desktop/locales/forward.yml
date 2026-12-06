@@ -300,9 +300,9 @@ forward.target_failed:
   ja: 直近の転送先への接続に失敗しました：%{message}
   ko: "최근 대상 연결에 실패했습니다: %{message}"
 forward.confirm_delete:
-  zh-CN: 确定删除端口转发“%{name}”吗？
+  zh-CN: 删除端口转发“%{name}”？
   en: Delete the port forward “%{name}”?
-  zh-TW: 確定要刪除連接埠轉送「%{name}」嗎？
+  zh-TW: 刪除連接埠轉送「%{name}」？
   ja: ポート転送「%{name}」を削除しますか？
   ko: "'%{name}' 포트 포워딩을 삭제하시겠습니까?"
 forward.label_remote:

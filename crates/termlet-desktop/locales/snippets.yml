@@ -54,9 +54,9 @@ snippets.delete:
   ja: 削除
   ko: 삭제
 snippets.delete_title:
-  zh-CN: 确定删除快捷命令“%{name}”吗？
+  zh-CN: 删除快捷命令“%{name}”？
   en: Delete the snippet “%{name}”?
-  zh-TW: 確定要刪除快速指令「%{name}」嗎？
+  zh-TW: 刪除快速指令「%{name}」？
   ja: スニペット「%{name}」を削除しますか？
   ko: "'%{name}' 스니펫을 삭제하시겠습니까?"
 snippets.name:
@@ -312,9 +312,9 @@ history.clear:
   ja: このホストのコマンド履歴を消去
   ko: 이 호스트의 명령 기록 지우기
 history.clear_confirm:
-  zh-CN: 确定清空 %{host} 的全部命令历史吗？
+  zh-CN: 清空 %{host} 的全部命令历史？
   en: Clear all command history of %{host}?
-  zh-TW: 確定要清除 %{host} 的全部指令歷史記錄嗎？
+  zh-TW: 清除 %{host} 的全部指令歷史記錄？
   ja: "%{host} のコマンド履歴をすべて消去しますか？"
   ko: "%{host}의 명령 기록을 모두 지우시겠습니까?"
 history.save_as_snippet:

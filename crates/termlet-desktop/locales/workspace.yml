@@ -84,9 +84,9 @@ workspace.hosts_gone:
   ja: ワークスペース内のホストはすべて削除されています。
   ko: 작업 영역의 호스트가 모두 삭제되었습니다.
 workspace.delete_title:
-  zh-CN: 确定删除工作区“%{name}”吗？
+  zh-CN: 删除工作区“%{name}”？
   en: Delete the workspace “%{name}”?
-  zh-TW: 確定要刪除工作區「%{name}」嗎？
+  zh-TW: 刪除工作區「%{name}」？
   ja: ワークスペース「%{name}」を削除しますか？
   ko: "'%{name}' 작업 영역을 삭제하시겠습니까?"
 workspace.delete_description:

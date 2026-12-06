@@ -72,9 +72,9 @@ keys.import:
   ja: 秘密鍵をインポート
   ko: 개인 키 가져오기
 keys.delete_title:
-  zh-CN: 确定删除密钥“%{name}”吗？
+  zh-CN: 删除密钥“%{name}”？
   en: Delete the key “%{name}”?
-  zh-TW: 確定要刪除金鑰「%{name}」嗎？
+  zh-TW: 刪除金鑰「%{name}」？
   ja: 鍵「%{name}」を削除しますか？
   ko: "'%{name}' 키를 삭제하시겠습니까?"
 keys.delete_description:

@@ -822,9 +822,9 @@ settings.clear_history:
   ja: すべてのコマンド履歴を消去…
   ko: 모든 명령 기록 지우기…
 settings.clear_history_confirm:
-  zh-CN: 确定清空所有主机的命令历史吗？
+  zh-CN: 清空所有主机的命令历史？
   en: Clear the command history of every host?
-  zh-TW: 確定要清除所有主機的指令歷史記錄嗎？
+  zh-TW: 清除所有主機的指令歷史記錄？
   ja: すべてのホストのコマンド履歴を消去しますか？
   ko: 모든 호스트의 명령 기록을 지우시겠습니까?
 settings.clear_history_ok:

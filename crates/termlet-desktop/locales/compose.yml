@@ -48,9 +48,9 @@ compose.send:
   ja: 送信
   ko: 보내기
 compose.danger_title:
-  zh-CN: 确定把这条命令发送到 %{count} 个终端吗？
+  zh-CN: 把这条命令发送到 %{count} 个终端？
   en: Send this command to %{count} terminals?
-  zh-TW: 確定要把這條指令傳送到 %{count} 個終端機嗎？
+  zh-TW: 把這條指令傳送到 %{count} 個終端機？
   ja: このコマンドを %{count} 個のターミナルに送信しますか？
   ko: 이 명령을 터미널 %{count}개에 보내시겠습니까?
 compose.danger_hint:

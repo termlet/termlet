@@ -846,9 +846,9 @@ sftp.download_to:
   ja: ダウンロード先
   ko: 다운로드 위치
 sftp.confirm_delete:
-  zh-CN: 确定删除 %{names} 吗？
+  zh-CN: 删除 %{names}？
   en: Delete %{names}?
-  zh-TW: 確定要刪除 %{names} 嗎？
+  zh-TW: 刪除 %{names}？
   ja: "%{names} を削除しますか？"
   ko: "%{names}을(를) 삭제하시겠습니까?"
 sftp.confirm_delete_detail:

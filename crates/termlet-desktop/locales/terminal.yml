@@ -372,9 +372,9 @@ terminal.paste_image.failed:
   ja: スクリーンショットを貼り付けできませんでした：%{error}
   ko: "스크린샷을 붙여넣지 못했습니다: %{error}"
 close.tab_title:
-  zh-CN: 确定关闭“%{name}”吗？
+  zh-CN: 关闭“%{name}”？
   en: Close “%{name}”?
-  zh-TW: 確定要關閉「%{name}」嗎？
+  zh-TW: 關閉「%{name}」？
   ja: 「%{name}」を閉じますか？
   ko: "'%{name}'을(를) 닫으시겠습니까?"
 close.tab_description:
@@ -390,9 +390,9 @@ close.tab_description_local:
   ja: ターミナルで実行中のプログラムは終了します。
   ko: 터미널에서 실행 중인 프로그램이 종료됩니다.
 close.window_title:
-  zh-CN: 确定关闭此窗口吗？
+  zh-CN: 关闭此窗口？
   en: Close this window?
-  zh-TW: 確定要關閉此視窗嗎？
+  zh-TW: 關閉此視窗？
   ja: このウィンドウを閉じますか？
   ko: 이 창을 닫으시겠습니까?
 close.window_description:
@@ -408,9 +408,9 @@ close.window_description_local:
   ja: このウィンドウには開いているローカルターミナルがあります。閉じるとその中で実行中のプログラムは終了します。
   ko: 이 창에 열려 있는 로컬 터미널이 있습니다. 닫으면 그 안에서 실행 중인 프로그램이 종료됩니다.
 close.tabs_title:
-  zh-CN: 确定关闭这 %{count} 个 Tab 吗？
+  zh-CN: 关闭这 %{count} 个 Tab？
   en: Close %{count} tabs?
-  zh-TW: 確定要關閉這 %{count} 個分頁嗎？
+  zh-TW: 關閉這 %{count} 個分頁？
   ja: "%{count} 個のタブを閉じますか？"
   ko: 탭 %{count}개를 닫으시겠습니까?
 close.tabs_description:
@@ -444,9 +444,9 @@ close.confirm:
   ja: 閉じる
   ko: 닫기
 close.quit_title:
-  zh-CN: 确定退出 Termlet 吗？
+  zh-CN: 退出 Termlet？
   en: Quit Termlet?
-  zh-TW: 確定要結束 Termlet 嗎？
+  zh-TW: 結束 Termlet？
   ja: Termlet を終了しますか？
   ko: Termlet을 종료하시겠습니까?
 close.quit_description:

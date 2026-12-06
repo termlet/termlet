@@ -13,6 +13,7 @@ This file lists the changes you will notice in each version, newest first. Versi
 ### Changed
 
 - Buttons on the snippet bar can be dragged to reorder them (issue #5). This changes the order on the Snippets page in the sidebar, which sync carries to your other computers; as there, dropping one next to a snippet in another group moves it into that group. Release outside the bar or press Esc to cancel; clicking still sends the snippet.
+- Confirmation titles in the Chinese interfaces now ask about the action directly (for example “关闭此窗口？”) instead of starting with “确定……”.
 
 ### Fixed
 

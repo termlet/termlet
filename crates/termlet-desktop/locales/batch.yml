@@ -132,15 +132,15 @@ batch.empty:
   ja: 対象を選んでコマンドを入力し、実行してください。結果は出力ごとにまとめてここに表示されます。
   ko: 대상을 고르고 명령을 입력한 후 실행하세요. 결과는 출력별로 묶여 여기에 표시됩니다.
 batch.danger_hosts:
-  zh-CN: 确定在 %{count} 台主机上执行这条命令吗？
+  zh-CN: 在 %{count} 台主机上执行这条命令？
   en: Run this command on %{count} hosts?
-  zh-TW: 確定要在 %{count} 台主機上執行這條指令嗎？
+  zh-TW: 在 %{count} 台主機上執行這條指令？
   ja: このコマンドをホスト %{count} 台で実行しますか？
   ko: 이 명령을 호스트 %{count}대에서 실행하시겠습니까?
 batch.danger_terminals:
-  zh-CN: 确定在 %{count} 个终端中执行这条命令吗？
+  zh-CN: 在 %{count} 个终端中执行这条命令？
   en: Run this command in %{count} terminals?
-  zh-TW: 確定要在 %{count} 個終端機中執行這條指令嗎？
+  zh-TW: 在 %{count} 個終端機中執行這條指令？
   ja: このコマンドをターミナル %{count} 個で実行しますか？
   ko: 이 명령을 터미널 %{count}개에서 실행하시겠습니까?
 batch.close_running:
