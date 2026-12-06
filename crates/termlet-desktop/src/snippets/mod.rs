@@ -5,6 +5,8 @@
 //! （见 [`termlet_core::snippet_params`]）。
 
 pub(crate) mod bar;
+#[cfg(test)]
+mod bar_tests;
 mod drag;
 pub(crate) mod editor;
 mod groups;

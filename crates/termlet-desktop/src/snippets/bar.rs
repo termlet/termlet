@@ -4,6 +4,11 @@
 //! 默认不显示；命令面板的“显示快捷命令栏”、快捷命令页的按钮或栏上的 × 切换，开关与选中的分组记在本机的
 //! 界面状态中。有分组时最前面是分组的选择（全部、未分组、各分组）。按钮太多时横向滚动，鼠标滚轮也能左右滚（与 Tab 栏
 //! 相同，竖向的滚动换成横向）。
+//!
+//! 拖动按钮调整先后，改的就是侧边栏中的顺序（放在哪里见 [`super::drag::bar_move`]，写入同侧边栏的拖动）：按钮的左半
+//! 放在前面、右半放在后面，画插入线（跟着指针的名称画在栏的上面，不挡住它）；拖到栏外放下或按 Esc 取消。拖动与单击
+//! 在同一个按钮上，按住移动超过 GPUI 的拖动阈值才算拖动，之后松开不再算单击。拖到两端不自动滚动（同侧边栏），拖动中
+//! 照样可以用滚轮滚。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -11,19 +16,22 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableMask;
 use gpui_kit::component::{ActiveTheme as _, InteractiveElementExt as _, Sizable as _, h_flex};
 use gpui_kit::{
-    App, Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    ScrollHandle, SharedString, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    prelude::FluentBuilder as _, rems,
+    AnyWindowHandle, App, AppContext as _, Context, DragMoveEvent, Entity, EventEmitter,
+    InteractiveElement as _, IntoElement, KeystrokeEvent, ParentElement as _, Render, ScrollHandle,
+    SharedString, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    prelude::FluentBuilder as _, px, rems,
 };
 use termlet_core::id::SnippetId;
 use termlet_core::model::{Kind, Snippet};
 use termlet_core::snippet_order;
 use termlet_core::store::{Record, StoreEvent};
 
+use super::drag;
 use crate::app_state::AppState;
 use crate::prose::prose;
 use crate::scrolling::TrackedScroll as _;
-use crate::t;
+use crate::sidebar::host_tree::DragPreview;
+use crate::{store_errors, t};
 
 /// 快捷命令栏发给工作区的请求。
 pub enum SnippetBarEvent {
@@ -45,6 +53,24 @@ pub fn toggle(cx: &mut App) {
     AppState::ui(cx).update(cx, |ui, cx| ui.update(|s| s.snippet_bar_open = open, cx));
 }
 
+/// 栏的高度（rem）。
+const BAR_HEIGHT: f32 = 2.25;
+
+/// 栏上正在拖动的快捷命令（与侧边栏的拖动分开：拖到侧边栏上不接）。
+struct BarDragged(SnippetId);
+
+/// 拖动时跟着指针的名称：抬高一个栏高，画在栏的上面，不挡住栏上的按钮与插入线。
+struct BarDragPreview(Entity<DragPreview>);
+
+impl Render for BarDragPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .relative()
+            .bottom(rems(BAR_HEIGHT))
+            .child(self.0.clone())
+    }
+}
+
 pub struct SnippetBar {
     /// 按显示顺序
     snippets: Vec<Record<Snippet>>,
@@ -52,6 +78,12 @@ pub struct SnippetBar {
     group_order: Vec<String>,
     /// 按钮那一条的横向滚动
     scroll: ScrollHandle,
+    /// 正在拖动（拖动开始到放下或取消）
+    dragging: bool,
+    /// 拖动时放在哪个按钮的前后（`true` 为后面）
+    drop_target: Option<(SnippetId, bool)>,
+    /// 拖动期间拦下 Esc 取消拖动
+    _escape: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -76,6 +108,9 @@ impl SnippetBar {
             snippets: Vec::new(),
             group_order: Vec::new(),
             scroll: ScrollHandle::new(),
+            dragging: false,
+            drop_target: None,
+            _escape: None,
             _subscriptions: subscriptions,
         };
         this.reload(cx);
@@ -104,6 +139,106 @@ impl SnippetBar {
     /// 分组名，与侧边栏的顺序相同（未分组在前）。
     fn groups(&self) -> Vec<String> {
         snippet_order::group_names(&self.snippets, &self.group_order)
+    }
+
+    /// 栏上显示的快捷命令：选了分组时只有这一组的。
+    fn shown<'a>(
+        &'a self,
+        group: Option<&'a String>,
+    ) -> impl Iterator<Item = &'a Record<Snippet>> + 'a {
+        self.snippets
+            .iter()
+            .filter(move |s| group.is_none_or(|g| &s.doc.group == g))
+    }
+
+    // ------------------------------------------------------------ 拖动
+
+    fn start_drag(&mut self, own: AnyWindowHandle, cx: &mut Context<Self>) {
+        self.dragging = true;
+        self.drop_target = None;
+        // Esc 在快捷键分发之前拦下（焦点多半在终端里，不能让终端收到）；拦截是应用级的，只管这个窗口的按键
+        let this = cx.entity().downgrade();
+        self._escape = Some(
+            cx.intercept_keystrokes(move |event: &KeystrokeEvent, window, cx| {
+                if window.window_handle() != own
+                    || event.keystroke.key != "escape"
+                    || !cx.has_active_drag()
+                {
+                    return;
+                }
+                cx.stop_propagation();
+                cx.stop_active_drag(window);
+                let _ = this.update(cx, |this, cx| this.end_drag(cx));
+            }),
+        );
+        cx.notify();
+    }
+
+    fn end_drag(&mut self, cx: &mut Context<Self>) {
+        self.dragging = false;
+        self.drop_target = None;
+        self._escape = None;
+        cx.notify();
+    }
+
+    /// 拖动结束而没有放在栏上（放到了栏外）。
+    fn finish_drag_if_cancelled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dragging && !cx.has_active_drag() {
+            cx.defer_in(window, |this, _, cx| {
+                if this.dragging && !cx.has_active_drag() {
+                    this.end_drag(cx);
+                }
+            });
+        }
+    }
+
+    /// 指针在按钮 `id` 上：左半放在前面、右半放在后面。被滚出可见部分的按钮不算。
+    fn on_button_drag_move(
+        &mut self,
+        id: &SnippetId,
+        event: &DragMoveEvent<BarDragged>,
+        cx: &mut Context<Self>,
+    ) {
+        let position = event.event.position;
+        if !event.bounds.contains(&position) || !self.scroll.bounds().contains(&position) {
+            return;
+        }
+        let width = f32::from(event.bounds.size.width).max(1.);
+        let after = f32::from(position.x - event.bounds.origin.x) / width >= 0.5;
+        let target = (&event.drag(cx).0 != id).then(|| (id.clone(), after));
+        if target != self.drop_target {
+            self.drop_target = target;
+            cx.notify();
+        }
+    }
+
+    /// 指针离开按钮那一条：不画插入线，放下也不动。
+    fn on_strip_drag_move(&mut self, event: &DragMoveEvent<BarDragged>, cx: &mut Context<Self>) {
+        if self.drop_target.is_some() && !self.scroll.bounds().contains(&event.event.position) {
+            self.drop_target = None;
+            cx.notify();
+        }
+    }
+
+    fn on_drop(&mut self, dragged: &BarDragged, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.drop_target.take();
+        self.end_drag(cx);
+        let Some((beside, after)) = target else {
+            return;
+        };
+        let group = self.group(cx);
+        let shown: Vec<(SnippetId, String)> = self
+            .shown(group.as_ref())
+            .map(|s| (s.id.clone(), s.doc.group.clone()))
+            .collect();
+        let Some((group, position)) = drag::bar_move(&dragged.0, &beside, after, &shown) else {
+            return;
+        };
+        tracing::info!(snippet = %dragged.0, "在快捷命令栏中拖动快捷命令");
+        let store = AppState::store(cx);
+        if let Err(e) = store.move_snippet(&dragged.0, &group, position) {
+            crate::notify::error(store_errors::describe(&e), window, cx);
+        }
     }
 
     fn render_group_menu(&self, groups: Vec<String>, current: Option<String>) -> impl IntoElement {
@@ -148,27 +283,70 @@ impl SnippetBar {
 }
 
 impl Render for SnippetBar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.finish_drag_if_cancelled(window, cx);
         let theme = cx.theme();
         let (border, background, muted) = (theme.border, theme.secondary, theme.muted_foreground);
+        let drag_border = theme.drag_border;
         let groups = self.groups();
         let current = self.group(cx);
+        let this = cx.entity().downgrade();
+        let drag_active = cx.has_active_drag();
         let items = self
-            .snippets
-            .iter()
-            .filter(|s| current.as_ref().is_none_or(|g| &s.doc.group == g))
+            .shown(current.as_ref())
             .map(|snippet| {
                 let id = snippet.id.clone();
+                let name: SharedString = snippet.doc.name.clone().into();
                 let preview: SharedString = snippet.doc.content.trim_end().to_string().into();
-                Button::new(SharedString::from(format!("snippet-bar-{}", snippet.id)))
-                    .outline()
-                    .xsmall()
+                let mut button =
+                    Button::new(SharedString::from(format!("snippet-bar-{}", snippet.id)))
+                        .outline()
+                        .xsmall()
+                        .label(name.clone())
+                        .tooltip(preview)
+                        .on_click(cx.listener({
+                            let id = id.clone();
+                            move |_, _, _, cx| cx.emit(SnippetBarEvent::Send(id.clone()))
+                        }));
+                // 拖动挂在按钮自己身上（与单击同一个元素）：拖动开始后 GPUI 不再把松开算作单击
+                button.interactivity().on_drag(BarDragged(id.clone()), {
+                    let this = this.clone();
+                    move |_, _, window, cx| {
+                        let own = window.window_handle();
+                        let _ = this.update(cx, |this, cx| this.start_drag(own, cx));
+                        let preview = cx.new(|_| DragPreview(name.clone()));
+                        cx.new(|_| BarDragPreview(preview))
+                    }
+                });
+                let place = self
+                    .drop_target
+                    .as_ref()
+                    .filter(|(target, _)| *target == id && drag_active)
+                    .map(|(_, after)| *after);
+                div()
+                    .relative()
                     .flex_none()
-                    .label(snippet.doc.name.clone())
-                    .tooltip(preview)
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| cx.emit(SnippetBarEvent::Send(id.clone()))),
-                    )
+                    .child(button)
+                    .on_drag_move::<BarDragged>(cx.listener(
+                        move |this, event: &DragMoveEvent<BarDragged>, _, cx| {
+                            this.on_button_drag_move(&id, event, cx)
+                        },
+                    ))
+                    .on_drop(cx.listener(|this, dragged: &BarDragged, window, cx| {
+                        this.on_drop(dragged, window, cx)
+                    }))
+                    // 插入线（2 像素的指示线是物理边界）
+                    .when_some(place, |el, after| {
+                        let line = div()
+                            .id("snippet-bar-drop-line")
+                            .test_support()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .w(px(2.))
+                            .bg(drag_border);
+                        el.child(if after { line.right_0() } else { line.left_0() })
+                    })
             })
             .collect::<Vec<_>>();
         let empty = self.snippets.is_empty();
@@ -177,7 +355,7 @@ impl Render for SnippetBar {
             .test_support()
             .flex_none()
             .w_full()
-            .h(rems(2.25))
+            .h(rems(BAR_HEIGHT))
             .px_2()
             .gap_1()
             .border_t_1()
@@ -201,6 +379,15 @@ impl Render for SnippetBar {
                             .test_support()
                             .size_full()
                             .gap_1()
+                            .on_drag_move::<BarDragged>(cx.listener(
+                                |this, event: &DragMoveEvent<BarDragged>, _, cx| {
+                                    this.on_strip_drag_move(event, cx)
+                                },
+                            ))
+                            // 放在两个按钮之间的空隙里、最后一个按钮之后：照拖动时指着的位置放
+                            .on_drop(cx.listener(|this, dragged: &BarDragged, window, cx| {
+                                this.on_drop(dragged, window, cx)
+                            }))
                             .when(empty, |this| {
                                 this.child(
                                     div()
@@ -239,8 +426,7 @@ impl Render for SnippetBar {
 mod tests {
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{
-        AppContext as _, Bounds, ScrollDelta, TestAppContext, WindowBounds, WindowOptions, point,
-        px, size,
+        Bounds, ScrollDelta, TestAppContext, WindowBounds, WindowOptions, point, px, size,
     };
     use termlet_core::store::Position;
 

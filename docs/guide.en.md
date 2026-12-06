@@ -662,6 +662,7 @@ Default shortcuts:
 - **Snippet bar**: you can also show a snippet bar below the terminal (the button on the Snippets page or "Show Snippet Bar" in the command palette; off by default).
   - Click a button to send it to the current terminal.
   - Pick a group to show only its snippets.
+  - Drag buttons to reorder them; this changes the order on the Snippets page. As there, dropping one next to a snippet in another group moves it into that group (except at the boundary between two groups, where dropping it on the side of its own group keeps its group). Release outside the bar or press Esc to cancel; when the buttons don't fit, scroll with the wheel while you drag.
 
 ### Command history
 

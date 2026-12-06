@@ -117,6 +117,42 @@ pub fn plan_move(dragged: &Dragged, target: &DropTarget, groups: &[String]) -> O
     }
 }
 
+/// 快捷命令栏上把 `dragged` 放在按钮 `beside` 的前面（`after` 为假）或后面：返回移到的分组与位置，放回原处时为 `None`。
+/// `shown` 是栏上按显示顺序排列的按钮（快捷命令与它的分组）。
+///
+/// 栏上的按钮就是侧边栏的顺序排成一行，所以同侧边栏：放在别的分组的快捷命令旁边即移到那个分组。栏上看不出分组的交界，
+/// 交界处的同一个空隙挨着自己分组的一边优先，放到自己分组的最前、最后不会被改了分组。
+pub fn bar_move(
+    dragged: &SnippetId,
+    beside: &SnippetId,
+    after: bool,
+    shown: &[(SnippetId, String)],
+) -> Option<(String, Position<SnippetId>)> {
+    let from = shown.iter().position(|(id, _)| id == dragged)?;
+    let own = &shown[from].1;
+    let rest: Vec<&(SnippetId, String)> = shown.iter().filter(|(id, _)| id != dragged).collect();
+    let beside_at = rest.iter().position(|(id, _)| id == beside)?;
+    // 拿掉被拖的之后，放进第几个空隙；放回原来的空隙时先后不变
+    let at = beside_at + usize::from(after);
+    if at == from {
+        return None;
+    }
+    let left = at.checked_sub(1).map(|i| rest[i]);
+    let right = rest.get(at).copied();
+    if let Some((id, _)) = left.filter(|(_, group)| group == own) {
+        return Some((own.clone(), Position::After(id.clone())));
+    }
+    if let Some((id, _)) = right.filter(|(_, group)| group == own) {
+        return Some((own.clone(), Position::Before(id.clone())));
+    }
+    let position = if after {
+        Position::After(beside.clone())
+    } else {
+        Position::Before(beside.clone())
+    };
+    Some((rest[beside_at].1.clone(), position))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +277,68 @@ mod tests {
         );
         assert_eq!(plan("a", "b", 0.2), None, "放回原处");
         assert_eq!(plan("b", "a", 0.8), None, "放回原处");
+    }
+
+    // 快捷命令栏：组内调整先后；放在别组的快捷命令旁边即移到那一组；分组交界的空隙挨着自己分组的一边优先；放回原处不写
+    #[test]
+    fn bar_moves() {
+        // 栏上的顺序：n1（未分组） a1 a2（分组 a） b1 b2（分组 b）
+        let shown: Vec<(SnippetId, String)> = [
+            ("n1", ""),
+            ("a1", "a"),
+            ("a2", "a"),
+            ("b1", "b"),
+            ("b2", "b"),
+        ]
+        .iter()
+        .map(|(raw, group)| (id(raw), group.to_string()))
+        .collect();
+        let plan = |moving: &str, beside: &str, after: bool| {
+            bar_move(&id(moving), &id(beside), after, &shown)
+        };
+        let to = |group: &str, position: Position<SnippetId>| Some((group.to_string(), position));
+        assert_eq!(
+            plan("a2", "a1", false),
+            to("a", Position::Before(id("a1"))),
+            "组内放到前面"
+        );
+        assert_eq!(
+            plan("b1", "b2", true),
+            to("b", Position::After(id("b2"))),
+            "组内放到后面"
+        );
+        assert_eq!(
+            plan("n1", "b1", true),
+            to("b", Position::After(id("b1"))),
+            "放到别组的中间：移到那一组"
+        );
+        assert_eq!(
+            plan("b2", "a1", true),
+            to("a", Position::After(id("a1"))),
+            "放到别组的中间：移到那一组"
+        );
+        assert_eq!(
+            plan("a1", "b1", false),
+            to("a", Position::After(id("a2"))),
+            "b1 前面的空隙挨着 a2：留在分组 a，排到最后"
+        );
+        assert_eq!(
+            plan("b2", "a2", true),
+            to("b", Position::Before(id("b1"))),
+            "a2 后面的空隙挨着 b1：留在分组 b，排到最前"
+        );
+        assert_eq!(
+            plan("b1", "n1", false),
+            to("", Position::Before(id("n1"))),
+            "两边都不是自己的分组：按指着的按钮"
+        );
+        assert_eq!(plan("a1", "a2", false), None, "放回原处");
+        assert_eq!(plan("a1", "n1", true), None, "放回原处");
+        assert_eq!(
+            plan("n1", "a1", false),
+            None,
+            "放回原处：不因挨着别组而改分组"
+        );
+        assert_eq!(plan("a1", "a1", true), None, "放在自己身上");
     }
 }
