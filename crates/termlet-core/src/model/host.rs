@@ -428,6 +428,12 @@ impl Host {
         self.protocol == Protocol::Ssh
     }
 
+    /// 命令行与 MCP 能用这台主机：勾选了“允许 AI 工具与脚本使用这台主机”的 SSH 主机。`termlet ls` 只列这些，
+    /// 批量执行按分组、标签、全部选主机时也只在这些里选。
+    pub fn cli_usable(&self) -> bool {
+        self.cli.allowed && self.is_ssh()
+    }
+
     /// 显示用的名称：没填名称时（对话框中还没保存的主机）用地址，与保存时的规则相同。
     pub fn display_name(&self) -> &str {
         match self.name.trim() {

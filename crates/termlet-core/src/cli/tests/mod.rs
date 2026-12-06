@@ -334,7 +334,7 @@ fn disabled_cli_rejects_everything() {
 fn blocked_and_rejected_calls_are_audited() {
     let f = Fixture::new();
     let web = f.add_dead_host("web", true);
-    f.add_dead_host("db", false);
+    let db = f.add_dead_host("db", false);
 
     let (code, message) = err(f.call(Request::Exec(ExecRequest {
         host: "web".into(),
@@ -345,8 +345,15 @@ fn blocked_and_rejected_calls_are_audited() {
     })));
     assert_eq!(code, "command_blocked", "没有窗口可以询问：拦截");
     assert!(message.contains("rm-root"), "{message}");
-    assert_eq!(code_of(f.exec("db", "uptime")), "host_not_allowed");
-    assert_eq!(code_of(f.exec("nope", "uptime")), "host_not_found");
+    // 没允许的主机与不存在的一样（说明是调用方写的名称）；审计日志中记下是哪一台、未允许
+    assert_eq!(
+        err(f.exec("db", "uptime")),
+        ("host_not_found".to_string(), "db".to_string())
+    );
+    assert_eq!(
+        err(f.exec("nope", "uptime")),
+        ("host_not_found".to_string(), "nope".to_string())
+    );
     assert_eq!(
         code_of(f.call(Request::Upload(TransferRequest {
             host: "web".into(),
@@ -366,8 +373,18 @@ fn blocked_and_rejected_calls_are_audited() {
     assert_eq!(blocked.host_name, "web");
     assert_eq!(blocked.detail, "sudo rm -rf /");
     assert_eq!(blocked.caller, "bash < claude");
-    assert_eq!(list[2].error_code, "host_not_allowed");
-    assert_eq!(list[1].host_name, "nope");
+    assert_eq!(
+        (
+            list[2].host_id.as_str(),
+            list[2].host_name.as_str(),
+            list[2].error_code.as_str()
+        ),
+        (db.as_str(), "db", "host_not_allowed")
+    );
+    assert_eq!(
+        (list[1].host_name.as_str(), list[1].error_code.as_str()),
+        ("nope", "host_not_found")
+    );
     assert_eq!(list[0].action, AuditAction::Upload);
     assert_eq!(list[0].error_code, "bad_request");
 
@@ -880,7 +897,8 @@ fn list_hosts() {
     assert!(list("nothing").is_empty());
 }
 
-// 按名称找主机：重名时只有一台允许就用它，有多台允许时报错并列出 ID
+// 按名称找主机：只在允许的里面找，重名时只有一台允许就用它，有多台允许时报错并列出它们的 ID（不提没允许的）；
+// 按 ID 找没允许的与不存在的一样
 #[test]
 fn hosts_are_found_by_id_or_unique_name() {
     let f = Fixture::new();
@@ -890,15 +908,24 @@ fn hosts_are_found_by_id_or_unique_name() {
     let b = f.add_dead_host("same", true);
     assert_eq!(exec_ok(f.exec_in_terminal("same", "ls")).stdout, b.as_str());
     assert_eq!(
-        code_of(f.exec_in_terminal(a.as_str(), "ls")),
-        "host_not_allowed"
+        err(f.exec_in_terminal(a.as_str(), "ls")),
+        ("host_not_found".to_string(), a.to_string())
     );
     let c = f.add_dead_host("same", true);
     let (code, message) = err(f.exec_in_terminal("same", "ls"));
     assert_eq!(code, "bad_request");
     assert!(
-        message.contains(b.as_str()) && message.contains(c.as_str()),
+        message.contains(b.as_str())
+            && message.contains(c.as_str())
+            && !message.contains(a.as_str()),
         "{message}"
+    );
+    // 只有没允许的同名主机：与不存在的一样
+    f.add_dead_host("only-hidden", false);
+    f.add_dead_host("only-hidden", false);
+    assert_eq!(
+        err(f.exec_in_terminal("only-hidden", "ls")),
+        ("host_not_found".to_string(), "only-hidden".to_string())
     );
 }
 
@@ -1179,8 +1206,8 @@ fn all_hosts() -> termlet_proto::Selector {
     }
 }
 
-// 批量执行：流式时先回答要执行与跳过的主机，再逐台开始与结束，最后是汇总；危险命令整批只问一次（带上全部主机）；
-// 审计每台一条（开始了的），带同一批的 ID；不流式时一个响应带全部结果
+// 批量执行：流式时先回答要执行的主机，再逐台开始与结束，最后是汇总；危险命令整批只问一次（带上全部主机）；
+// 审计每台一条（开始了的），带同一批的 ID；不流式时一个响应带全部结果。没允许的主机与不存在的一样
 #[test]
 fn batch_streams_results_and_asks_once() {
     let f = Fixture::new();
@@ -1206,7 +1233,7 @@ fn batch_streams_results_and_asks_once() {
         panic!("先回答要执行的主机：{frames:?}");
     };
     assert_eq!(start.hosts.len(), 2);
-    assert_eq!(start.skipped.len(), 1);
+    assert!(start.skipped.is_empty(), "全部只选允许的：{start:?}");
     assert!(start.batch.starts_with("b_"));
     let started = frames
         .iter()
@@ -1230,7 +1257,7 @@ fn batch_streams_results_and_asks_once() {
     };
     assert!(report.hosts.is_empty(), "流式时已逐台发过");
     assert_eq!(report.summary.unreachable, 2);
-    assert_eq!(report.summary.skipped, 1);
+    assert_eq!(report.summary.skipped, 0);
     assert_eq!(report.batch, start.batch);
     assert!(report.approval_wait_ms.is_some());
     assert_eq!(f.desktop.asked(), ["power"], "整批只问一次");
@@ -1248,23 +1275,59 @@ fn batch_streams_results_and_asks_once() {
         && e.approval_wait_ms.is_some()
         && e.caller == "bash"));
 
-    // 不流式：一个响应，含跳过的
+    // 不流式：一个响应，含全部结果
     match f.call(batch_request(all_hosts(), "uptime", false)) {
         Response::BatchDone(report) => {
-            assert_eq!(report.hosts.len(), 3);
-            assert_eq!(report.hosts[2].status, termlet_proto::BatchStatus::Skipped);
+            let names: Vec<&str> = report.hosts.iter().map(|h| h.name.as_str()).collect();
+            assert_eq!(names, ["a", "b"]);
         }
         other => panic!("{other:?}"),
     }
 
-    // 只列出
+    // 只列出：不含没允许的
     match f.call(Request::ResolveHosts(all_hosts())) {
         Response::Resolved(resolution) => {
             assert_eq!(resolution.hosts.len(), 2);
+            assert!(resolution.skipped.is_empty());
             assert!(resolution.batch.is_empty());
         }
         other => panic!("{other:?}"),
     }
+    // 点名、排除没允许的：与不存在的一样；一台都没有时不列主机名
+    for key in ["c", "nope"] {
+        for selector in [
+            termlet_proto::Selector {
+                hosts: vec![key.into()],
+                all: true,
+                ..Default::default()
+            },
+            termlet_proto::Selector {
+                exclude: vec![key.into()],
+                all: true,
+                ..Default::default()
+            },
+        ] {
+            let expected = ("host_not_found".to_string(), key.to_string());
+            assert_eq!(
+                err(f.call(batch_request(selector.clone(), "uptime", true))),
+                expected
+            );
+            assert_eq!(err(f.call(Request::ResolveHosts(selector))), expected);
+        }
+    }
+    let (code, message) = err(f.call(batch_request(
+        termlet_proto::Selector {
+            all: true,
+            exclude: vec!["a".into(), "b".into()],
+            ..Default::default()
+        },
+        "uptime",
+        true,
+    )));
+    assert_eq!(
+        (code.as_str(), message.as_str()),
+        ("host_not_found", "没有符合条件的主机")
+    );
 
     // 拒绝：整批不执行，每台一条“已拒绝”
     f.desktop.set_approve(Approve::No);

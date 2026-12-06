@@ -1,8 +1,8 @@
 //! 处理请求：列出主机、执行命令（新建连接或在已打开的终端中）、上传下载、批量执行、启动参数。
 //!
 //! 每次执行、传输都写入审计日志，含被拦截、失败的调用（缺少参数的请求除外：不知道要做什么）；运行日志中不记命令内容。
-//! 检查的顺序：锁定 → 外部命令行开关 → 主机是否存在、是否允许 → `--terminal` 与专用凭据 → 保险库 → 危险命令规则
-//! （需要时请用户批准）→ 执行。
+//! 检查的顺序：锁定 → 外部命令行开关 → 主机（只找允许 AI 工具与脚本使用的 SSH 主机，其余的与不存在的一样）→
+//! `--terminal` 与专用凭据 → 保险库 → 危险命令规则（需要时请用户批准）→ 执行。
 //!
 //! 批量执行（[`crate::batch`]）：开关 → 展开主机 → 保险库 → 危险命令规则（整批只问一次，批准框写明台数）→ 逐台执行；
 //! 审计每台一条（开始了的），带同一批的 ID。流式时先回答要执行与跳过的主机，再逐台回答开始与结果，最后是汇总。
@@ -116,6 +116,8 @@ struct Call {
     started: Instant,
     /// 等待用户批准危险命令的时长（询问过用户的才有）：不算进用时
     approval_wait: Option<Duration>,
+    /// 审计日志中的错误码与返回给调用方的不同时（没允许的主机对调用方说找不到，审计日志中写明未允许）
+    audit_error: Option<ErrorCode>,
     entry: AuditEntry,
 }
 
@@ -124,6 +126,7 @@ impl Call {
         Self {
             started: Instant::now(),
             approval_wait: None,
+            audit_error: None,
             entry: AuditEntry {
                 host_name: host_key.to_string(),
                 action,
@@ -152,7 +155,7 @@ impl Call {
         self.entry.duration_ms = self.elapsed_ms() as i64;
         self.entry.approval_wait_ms = self.approval_wait_ms().map(|ms| ms as i64);
         if let Some(error) = error {
-            self.entry.error_code = error.code.as_str().to_string();
+            self.entry.error_code = self.audit_error.unwrap_or(error.code).as_str().to_string();
         }
         write_audit(shared, self.entry).await;
     }
@@ -235,16 +238,29 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// 检查锁定与开关、找到主机并检查是否允许命令行访问。外部命令行关闭时同样记入审计日志（便于发现有程序在尝试调用）。
+    /// 检查锁定与开关、找到主机。外部命令行关闭时同样记入审计日志（便于发现有程序在尝试调用）。
+    /// 只找命令行能用的主机（[`find_host`]）：没允许的、不是 SSH 的主机对调用方与不存在的一样；审计日志只在 Termlet
+    /// 界面中看，照旧记下是哪一台、错误码 `host_not_allowed`。
     fn access(&self, call: &mut Call) -> Result<Record<Host>, Failure> {
         self.gate()?;
-        let record = find_host(&self.shared.store, &call.entry.host_name, self.lang)?;
-        call.entry.host_id = record.id.to_string();
-        call.entry.host_name = record.doc.name.clone();
-        if !record.doc.cli.allowed || !record.doc.is_ssh() {
-            return Err(CliError::code(ErrorCode::HostNotAllowed).into());
+        let store = &self.shared.store;
+        let key = call.entry.host_name.clone();
+        let error = match find_host(store, &key, self.lang) {
+            Ok(record) => {
+                call.entry.host_id = record.id.to_string();
+                call.entry.host_name = record.doc.name.clone();
+                return Ok(record);
+            }
+            Err(error) => error,
+        };
+        if error.code == ErrorCode::HostNotFound
+            && let Some(hidden) = hidden_host(store, &key)
+        {
+            call.entry.host_id = hidden.id.to_string();
+            call.entry.host_name = hidden.doc.name.clone();
+            call.audit_error = Some(ErrorCode::HostNotAllowed);
         }
-        Ok(record)
+        Err(error.into())
     }
 
     fn check_vault(&self) -> Result<(), CliError> {
@@ -265,7 +281,7 @@ impl Ctx<'_> {
         let mut hosts: Vec<HostSummary> = store
             .list::<Host>()
             .into_iter()
-            .filter(|r| r.doc.cli.allowed && r.doc.is_ssh())
+            .filter(|r| r.doc.cli_usable())
             .filter(|r| {
                 query.is_empty()
                     || r.doc.matches(&query)
@@ -694,7 +710,7 @@ impl Ctx<'_> {
 
     // ---------------------------------------------------------------- 批量执行
 
-    /// `--list`：展开选择条件，列出会选中、会跳过的主机，不执行。
+    /// `--list`：展开选择条件，列出会选中的主机，不执行。
     fn resolve_hosts(&self, selector: &Selector) -> Response {
         if let Err(e) = self.gate() {
             return Response::Error(e.body());
@@ -721,15 +737,8 @@ impl Ctx<'_> {
             Err(e) => return Response::Error(e.body()),
         };
         let store = self.shared.store.clone();
+        // 一台都不能执行时 resolve 已经报错
         let resolved = match batch::resolve(&store, &request.selector, Access::Cli, self.lang) {
-            Ok(resolved) if resolved.run.is_empty() => {
-                let names: Vec<&str> = resolved
-                    .skipped
-                    .iter()
-                    .map(|(h, _)| h.doc.name.as_str())
-                    .collect();
-                return error(ErrorCode::HostNotAllowed, names.join(", "));
-            }
             Ok(resolved) => resolved,
             Err(e) => return error(e.code, e.message),
         };
@@ -1153,27 +1162,25 @@ fn rule_text(lang: Lang, rule: &Rule) -> String {
     }
 }
 
-/// 按 ID 或名称找主机。名称相同的有多台时：只有一台允许命令行访问就用它；都不允许时用第一台（随后报"未允许"）；
-/// 有多台允许时报错，请改用 ID。
+/// 按 ID 或名称找命令行能用的主机（[`Host::cli_usable`]），其余的主机当作不存在：找不到时的错误码与说明对存在与
+/// 不存在的主机都一样（说明就是调用方给的 ID 或名称）。名称相同的有多台能用的时报错，请改用 ID（只列能用的）。
 fn find_host(store: &Store, key: &str, lang: Lang) -> Result<Record<Host>, CliError> {
-    if let Some(record) = store.get::<Host>(&HostId::from_raw(key)) {
+    if let Some(record) = store
+        .get::<Host>(&HostId::from_raw(key))
+        .filter(|r| r.doc.cli_usable())
+    {
         return Ok(record);
     }
     let mut same: Vec<Record<Host>> = store
         .list::<Host>()
         .into_iter()
-        .filter(|r| r.doc.name == key)
+        .filter(|r| r.doc.name == key && r.doc.cli_usable())
         .collect();
     same.sort_by(|a, b| a.id.cmp(&b.id));
-    let allowed: Vec<&Record<Host>> = same
-        .iter()
-        .filter(|r| r.doc.cli.allowed && r.doc.is_ssh())
-        .collect();
-    match (same.first(), allowed.as_slice()) {
-        (None, _) => Err(CliError::code(ErrorCode::HostNotFound)),
-        (Some(first), []) => Ok(first.clone()),
-        (_, [only]) => Ok((*only).clone()),
-        (_, many) => {
+    match same.as_slice() {
+        [] => Err(CliError::new(ErrorCode::HostNotFound, key)),
+        [only] => Ok(only.clone()),
+        many => {
             let ids: Vec<&str> = many.iter().map(|r| r.id.as_str()).collect();
             Err(CliError::new(
                 ErrorCode::BadRequest,
@@ -1190,6 +1197,19 @@ fn find_host(store: &Store, key: &str, lang: Lang) -> Result<Record<Host>, CliEr
             ))
         }
     }
+}
+
+/// 调用方给的 ID 或名称对应的、命令行不能用的主机（[`find_host`] 找不到时，只为在审计日志中记下是哪一台）。
+fn hidden_host(store: &Store, key: &str) -> Option<Record<Host>> {
+    store.get::<Host>(&HostId::from_raw(key)).or_else(|| {
+        let mut same: Vec<Record<Host>> = store
+            .list::<Host>()
+            .into_iter()
+            .filter(|r| r.doc.name == key)
+            .collect();
+        same.sort_by(|a, b| a.id.cmp(&b.id));
+        same.into_iter().next()
+    })
 }
 
 /// 命令行登录用的用户名：CLI 专用凭据的用户名，否则与连接时相同（主机 → 凭据档案 → 分组默认值 → 本机用户名）。

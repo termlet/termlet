@@ -40,7 +40,7 @@ pub const USAGE: Msg = Msg {
   -H <主机,…>        主机的 ID 或名称，逗号分隔；-H @文件 从文件读（每行一个）
   --all              全部允许的主机
   -x <主机,…>        排除
-  --list             只列出会选中、会跳过的主机，不执行
+  --list             只列出会选中的主机，不执行
   -j <数量>          同时执行的主机数（默认 10，最多 64）
   --timeout <秒>     每台命令的时限（不含连接），超时发送 SIGTERM
   --max-fail <数量>  失败达到这么多台后不再开始新的主机
@@ -56,8 +56,7 @@ pub const USAGE: Msg = Msg {
 退出码:
   0  成功
   1  用法错误
-  2  主机不存在
-  3  主机未允许 CLI 访问
+  2  主机不存在（没有允许 AI 工具与脚本使用的主机也算不存在）
   4  命令命中危险命令规则被拦截
   5  连接或执行失败
   6  凭据已锁定
@@ -98,7 +97,7 @@ Batch runs (exec, upload and download take these options instead of <host>; a ne
   -H <host,...>      Host IDs or names, comma-separated; -H @file reads them from a file (one per line)
   --all              Every allowed host
   -x <host,...>      Exclude hosts
-  --list             Only list the hosts that would run or be skipped
+  --list             Only list the hosts that would run
   -j <count>         Hosts at a time (default 10, at most 64)
   --timeout <sec>    Time limit per host (connection not included); SIGTERM when exceeded
   --max-fail <count> Stop starting new hosts after this many failures
@@ -116,8 +115,7 @@ Output: human-readable text when stdout is a terminal, JSON when piped or captur
 Exit codes:
   0  success
   1  usage error
-  2  host not found
-  3  host does not allow CLI access
+  2  host not found (hosts not allowed for AI tools and scripts count as not found)
   4  command blocked by a dangerous-command rule
   5  connection or execution failed
   6  credentials are locked

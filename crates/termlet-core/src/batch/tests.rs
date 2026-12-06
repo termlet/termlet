@@ -96,11 +96,10 @@ fn selection() {
     host(&store, "lab", 22, true, None, &[]);
     let resolve = |s: &Selector, access| resolve(&store, s, access, Lang::Zh);
 
-    // 分组含子分组，按名称排序；不允许的列为跳过
+    // 分组含子分组，按名称排序；没允许的不选、也不列为跳过
     let r = resolve(&select(&[], &["生产"], &[], &[]), Access::Cli).unwrap();
     assert_eq!(names(&r.run), ["db-1", "web-1", "web-2"]);
-    assert_eq!(r.skipped.len(), 1);
-    assert_eq!(r.skipped[0].1.error_code(), Some(ErrorCode::HostNotAllowed));
+    assert!(r.skipped.is_empty(), "{:?}", r.skipped);
     // 界面上的批量执行不要求允许 AI 工具与脚本使用
     let r = resolve(&select(&[], &["生产"], &[], &[]), Access::User).unwrap();
     assert_eq!(r.run.len(), 4);
@@ -133,7 +132,7 @@ fn selection() {
         ["db-1", "web-1", "web-2"]
     );
 
-    // 错误：没有选择、找不到的主机或分组、一台也没有、都不能执行
+    // 错误：没有选择、找不到的主机或分组、一台也没有；没允许的与不存在的一样
     let err = |s: Selector| resolve(&s, Access::Cli).unwrap_err().code;
     assert_eq!(err(Selector::default()), ErrorCode::BadRequest);
     assert_eq!(
@@ -154,8 +153,116 @@ fn selection() {
     );
     assert_eq!(
         err(select(&["db-2"], &[], &[], &[])),
-        ErrorCode::HostNotAllowed
+        ErrorCode::HostNotFound
     );
+}
+
+// 命令行与 MCP 只看得见允许的 SSH 主机：没允许的、不是 SSH 的与不存在的一模一样（点名、排除、只含这些主机的分组），
+// 结果与报错中都不出现；同名的只选允许的。界面上的照旧
+#[test]
+fn cli_selection_hides_hosts_not_allowed() {
+    let store = memory_store();
+    let ops = group(&store, "运维", None);
+    let hidden = group(&store, "隐藏", None);
+    host(&store, "web", 22, true, Some(&ops), &["app"]);
+    host(&store, "web", 22, false, Some(&ops), &["app"]);
+    host(&store, "secret-db", 22, false, Some(&hidden), &["db"]);
+    host(&store, "cache", 22, true, None, &[]);
+    store
+        .create(
+            Host {
+                name: "switch".into(),
+                protocol: Protocol::Telnet,
+                address: "10.0.0.1".into(),
+                cli: CliAccess {
+                    allowed: true,
+                    credential: None,
+                },
+                ..Default::default()
+            },
+            Some(ops.clone()),
+            Position::Last,
+        )
+        .unwrap();
+    let resolve = |s: &Selector, access| resolve(&store, s, access, Lang::Zh);
+    let all = Selector {
+        all: true,
+        ..Default::default()
+    };
+    let shown = |r: &Resolved| -> Vec<String> {
+        r.run
+            .iter()
+            .chain(r.skipped.iter().map(|(h, _)| h))
+            .map(|h| h.doc.name.clone())
+            .collect()
+    };
+
+    let r = resolve(&all, Access::Cli).unwrap();
+    assert_eq!(names(&r.run), ["cache", "web"]);
+    assert!(r.run.iter().all(|h| h.doc.cli.allowed));
+    assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+    for selector in [
+        select(&[], &["运维"], &[], &[]),
+        select(&[], &[], &["app"], &[]),
+    ] {
+        let r = resolve(&selector, Access::Cli).unwrap();
+        assert_eq!(shown(&r), ["web"], "{selector:?}");
+        assert!(r.run[0].doc.cli.allowed);
+    }
+    // 同名的：只选允许的那台，不提另一台
+    let r = resolve(&select(&["web"], &[], &[], &[]), Access::Cli).unwrap();
+    assert_eq!(shown(&r), ["web"]);
+    assert!(r.run[0].doc.cli.allowed);
+
+    // 点名、排除没允许的（名称或 ID）、不是 SSH 的：与不存在的一样，报错中只有调用方写的
+    let secret_id = store
+        .list::<Host>()
+        .into_iter()
+        .find(|h| h.doc.name == "secret-db")
+        .unwrap()
+        .id
+        .to_string();
+    let failure = |s: Selector| {
+        let e = resolve(&s, Access::Cli).unwrap_err();
+        (e.code, e.message)
+    };
+    for key in ["secret-db", secret_id.as_str(), "switch", "nope"] {
+        let not_found = (ErrorCode::HostNotFound, key.to_string());
+        assert_eq!(failure(select(&[key], &[], &[], &[])), not_found);
+        assert_eq!(failure(select(&[key], &["运维"], &[], &[])), not_found);
+        assert_eq!(
+            failure(Selector {
+                all: true,
+                exclude: vec![key.into()],
+                ..Default::default()
+            }),
+            not_found
+        );
+    }
+    // 里面只有没允许的主机的分组与不存在的分组一样；只有没允许的主机带的标签与没人用的标签一样
+    for path in ["隐藏", "不存在"] {
+        assert_eq!(
+            failure(select(&[], &[path], &[], &[])),
+            (ErrorCode::HostNotFound, format!("分组 {path}"))
+        );
+    }
+    for selector in [
+        select(&[], &[], &["db"], &[]),
+        select(&[], &[], &["redis"], &[]),
+        select(&[], &["运维"], &[], &["web"]),
+    ] {
+        assert_eq!(
+            failure(selector),
+            (ErrorCode::HostNotFound, "没有符合条件的主机".to_string())
+        );
+    }
+
+    // 界面上的批量执行照旧：没允许的 SSH 主机执行，不是 SSH 的列为跳过
+    let r = resolve(&all, Access::User).unwrap();
+    assert_eq!(names(&r.run), ["cache", "secret-db", "web", "web"]);
+    assert_eq!(shown(&r)[4..], ["switch"]);
+    let r = resolve(&select(&[], &["隐藏"], &[], &[]), Access::User).unwrap();
+    assert_eq!(names(&r.run), ["secret-db"]);
 }
 
 #[test]

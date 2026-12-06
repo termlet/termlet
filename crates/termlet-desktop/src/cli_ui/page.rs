@@ -115,7 +115,7 @@ fn count_allowed_hosts(cx: &App) -> usize {
     AppState::store(cx)
         .list::<Host>()
         .iter()
-        .filter(|record| record.doc.cli.allowed && record.doc.is_ssh())
+        .filter(|record| record.doc.cli_usable())
         .count()
 }
 

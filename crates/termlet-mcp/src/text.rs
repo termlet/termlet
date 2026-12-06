@@ -148,8 +148,8 @@ msg!(
 );
 msg!(
     MCP_HOST_NOT_FOUND,
-    "主机不存在，请先调用 list_hosts 查看可用的主机",
-    "host not found; call list_hosts to see the available hosts"
+    "找不到主机（只能使用允许 AI 工具与脚本使用的 SSH 主机），请先调用 list_hosts 查看可用的主机",
+    "host not found (only SSH hosts allowed for AI tools and scripts can be used); call list_hosts to see the available hosts"
 );
 // 局域网中的客户端传文件：一次性传输链接，用 curl 收发
 msg!(
@@ -240,10 +240,12 @@ msg!(
 pub fn human(code: &str) -> Option<Msg> {
     use ErrorCode::*;
     let (zh, en) = match ErrorCode::parse(code)? {
+        // 没允许的主机与不存在的一样（0.3.8 起），说明对两者相同
         HostNotFound => (
-            "主机不存在，请先运行 termlet ls 查看可用主机",
-            "host not found; run termlet ls to see available hosts",
+            "找不到主机（只能使用允许 AI 工具与脚本使用的 SSH 主机），请先运行 termlet ls 查看可用主机",
+            "host not found (only SSH hosts allowed for AI tools and scripts can be used); run termlet ls to see available hosts",
         ),
+        // 0.3.8 起的 Termlet 不再返回，较早的版本仍会
         HostNotAllowed => (
             "该主机未允许 CLI 访问，请在 Termlet 中编辑这台主机，勾选“允许 AI 工具与脚本使用这台主机”",
             "this host does not allow CLI access; edit it in Termlet and turn on “Allow AI tools and scripts to use this host”",

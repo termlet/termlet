@@ -11,8 +11,11 @@ pub enum ErrorCode {
     BadRequest,
     /// 要找的记录不存在（审计记录等）
     NotFound,
+    /// 主机不存在。命令行与 MCP 中没有允许 AI 工具与脚本使用的、不是 SSH 的主机也是它（0.3.8 起），调用方分不出
+    /// 这些主机存不存在
     HostNotFound,
-    /// 主机没有允许命令行访问
+    /// 主机没有允许命令行访问。0.3.8 起命令行与 MCP 不再返回（改为 [`ErrorCode::HostNotFound`]），只用在审计日志、
+    /// 界面上的批量执行（不是 SSH 主机）中；较早版本的 Termlet 仍会返回，命令行工具照旧认得
     HostNotAllowed,
     /// 连接或执行失败（网络、服务器拒绝执行命令等）
     ConnectFailed,
@@ -141,9 +144,9 @@ pub enum ExitCode {
     Success = 0,
     /// 用法错误
     Usage = 1,
-    /// 主机不存在
+    /// 主机不存在（含没有允许 AI 工具与脚本使用的主机）
     HostNotFound = 2,
-    /// 主机没有允许命令行访问
+    /// 主机没有允许命令行访问（0.3.8 起的 Termlet 不再返回，较早的版本仍会）
     HostNotAllowed = 3,
     /// 命中危险命令规则被拦截，或没有获得批准
     Blocked = 4,

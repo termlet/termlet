@@ -1787,6 +1787,8 @@ termlet version
 
 - Access from AI tools and scripts is off by default; tick "Allow access from AI tools and scripts" under Settings → AI & automation (it covers both the termlet command and the MCP server). While it is off, every request returns `cli_disabled` (exit code 7).
 - Each host also needs "Allow AI tools and scripts to use this host" when editing it (in the AI & automation section of the Other page).
+  - To the termlet command and MCP, hosts without it, and Telnet and serial hosts, are the same as hosts that don't exist: they aren't listed, and using one by name or ID reports host not found (`host_not_found`, exit code 2), so the results don't reveal whether they exist.
+  - The audit log still records which host it was, with the error code `host_not_allowed`, so you can see that a program tried to use it.
 - You can additionally tick "Use a separate credential for AI tools and scripts" to give the CLI its own user and password / key. A low-privilege account on the server is recommended; the real permission boundary is on the server.
 - If Termlet is not running, `termlet` starts it in the background by default (no window; it quits after 10 minutes without requests).
 - Untick "Also works when Termlet isn't open" under Settings → AI & automation to use the CLI only while Termlet is open. It then returns `app_not_running` (exit code 7) and asks you to open Termlet first.
@@ -1921,8 +1923,8 @@ termlet version
 |---|---|
 | 0 | success |
 | 1 | usage error |
-| 2 | host not found |
-| 3 | CLI access not allowed for the host |
+| 2 | host not found (also for hosts not allowed for AI tools and scripts) |
+| 3 | CLI access not allowed for the host: only returned by Termlet before 0.3.8, which now reports host not found instead |
 | 4 | the command matched a dangerous command rule and was blocked or not approved |
 | 5 | connection or execution failed |
 | 6 | credentials or Termlet are locked |
@@ -1940,15 +1942,15 @@ termlet exec -g prod "systemctl is-active nginx"         # a group (subgroups in
 termlet exec -g prod -t nginx "nginx -t"                 # group and tag must both match; repeating an option adds to it
 termlet exec -H web-1,web-2 "df -h /"                    # list hosts (IDs or names); -H @retry.txt reads them from a file
 termlet exec --all -x db-1 "uptime"                      # every allowed host except db-1
-termlet exec -g prod --list                              # only list the hosts that would run or be skipped
+termlet exec -g prod --list                              # only list the hosts that would run
 termlet exec -g prod --script ./deploy.sh -- v1.4.2      # a local script with arguments (see the next section)
 termlet upload -g prod ./app.tar.gz /tmp/                # upload to each host
 termlet download -g prod /var/log/nginx/error.log ./logs # download from each host: ./logs/<host>/error.log
 ```
 
 - Picking hosts: those listed with `-H`, plus those in any `-g` group that also have any `-t` tag, minus those in `-x`; `--all` replaces `-g` and `-t`. All hosts with a given name are picked.
-  - Only SSH hosts allowed for AI tools and scripts are used; others in the group, and Telnet and serial hosts, are listed as "not run" with the reason (none are silently left out).
-  - A misspelled host or group name is an error (exit code 2); if none of the hosts can run, the exit code is 3.
+  - Hosts are picked only from those `termlet ls` lists (SSH hosts allowed for AI tools and scripts), and other hosts are the same as hosts that don't exist: naming one with `-H` or `-x` reports host not found, a group with only such hosts counts as not found too, and they don't appear in the results or errors.
+  - A host or group that isn't found is an error (exit code 2); a selection that ends up with no hosts reports "no hosts match the selection" (also exit code 2, without listing any hosts).
   - Even a single matching host gets batch output: whether it's a batch depends on how you write the command.
 - Concurrency and time limits:
   - `-j <count>` hosts at a time, 10 by default (with sshd's default `MaxStartups`, too many unauthenticated connections through one jump host get dropped), at most 64;

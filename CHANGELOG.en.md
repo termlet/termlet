@@ -4,6 +4,12 @@
 
 This file lists the changes you will notice in each version, newest first. Versions follow [Semantic Versioning](https://semver.org/): before 1.0, a minor version bump (0.x) may bring incompatible changes, which are noted in that version. Each version's heading gives the version number and release date (changes not yet released go into a section marked "unreleased" at the top, which gets its date on release), and its changes are grouped into Added, Changed, Fixed and Security (empty groups are left out; the first version is summarized by area instead). Any change to the anonymous usage statistics collected is noted in the version that makes it. For downloading and installing, see [Installation](README.en.md#installation) in the README.
 
+## 0.3.8 (unreleased)
+
+### Fixed
+
+- The termlet command and MCP no longer reveal hosts that aren't allowed: hosts without "Allow AI tools and scripts to use this host", and Telnet and serial hosts, are now the same as hosts that don't exist. Using one by name or ID (`exec`, `upload`, `download`, `--terminal` and every MCP tool) reports host not found (`host_not_found`, exit code 2), so callers can't tell whether it exists. Before, it reported `host_not_allowed` (exit code 3), and `--all`, `-g` and `-t` in batch runs listed their names and IDs as "not run". Batch runs pick only from the hosts `termlet ls` lists: naming any other host with `-H` or `-x` reports host not found, and a group with only such hosts counts as not found too; with several hosts of the same name, only the allowed ones count. The audit log still records which host it was, with the error code `host_not_allowed`. Incompatible: scripts that check for exit code 3 need to check for 2 instead.
+
 ## 0.3.7 (2026-11-30)
 
 ### Added

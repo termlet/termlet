@@ -511,7 +511,7 @@ fn failures_are_tool_errors() {
     // 提到命令行用法的说明换成对应的工具
     assert_eq!(
         text_of(&reply(&out, 4)["result"]),
-        "[host_not_found] host not found; call list_hosts to see the available hosts"
+        "[host_not_found] host not found (only SSH hosts allowed for AI tools and scripts can be used); call list_hosts to see the available hosts"
     );
     let not_running = &reply(&out, 2)["result"];
     assert_eq!(not_running["isError"], true);

@@ -64,7 +64,7 @@ termlet download web-1 /var/log/nginx/access.log .
 {"error": "host_not_found", "message": "..."}
 ```
 
-`error` 是稳定的错误码，可据此判断；`message` 是给人看的说明（跟随系统语言，命中的规则、路径等也在其中），仅供排查。常见错误码：`cli_disabled`、`app_not_running`、`host_not_found`、`host_not_allowed`、`command_blocked`、`command_denied`、`app_locked`、`hostkey_unknown`、`proxy_command_unconfirmed`、`auth_failed`、`auth_interaction_required`、`credential_missing`、`path_not_found`、`permission_denied`、`connect_failed`、`vault_locked`、`terminal_not_open`、`terminal_busy`。
+`error` 是稳定的错误码，可据此判断；`message` 是给人看的说明（跟随系统语言，命中的规则、路径等也在其中），仅供排查。常见错误码：`cli_disabled`、`app_not_running`、`host_not_found`、`command_blocked`、`command_denied`、`app_locked`、`hostkey_unknown`、`proxy_command_unconfirmed`、`auth_failed`、`auth_interaction_required`、`credential_missing`、`path_not_found`、`permission_denied`、`connect_failed`、`vault_locked`、`terminal_not_open`、`terminal_busy`。
 
 ## 退出码
 
@@ -72,8 +72,7 @@ termlet download web-1 /var/log/nginx/access.log .
 |---|---|
 | 0 | 成功 |
 | 1 | 用法错误（参数不对、本地文件不存在等） |
-| 2 | 主机不存在 |
-| 3 | 主机未允许 CLI 访问 |
+| 2 | 主机不存在（用户没有允许 AI 工具与脚本使用的主机也是这样） |
 | 4 | 命令命中危险命令规则：被拦截（`command_blocked`），或在 Termlet 中未获批准（`command_denied`，用户拒绝或等待超时） |
 | 5 | 连接或执行失败（网络、认证、指纹、SFTP 等） |
 | 6 | Termlet 已锁定（应用锁 `app_locked`，或凭据保险库 `vault_locked`），需要用户在 Termlet 中解锁 |
@@ -154,7 +153,7 @@ EOF
 同一条命令要在多台主机上执行时，不要逐台调用 `termlet exec`，把 `<主机>` 换成选主机的选项，一次执行完：
 
 ```bash
-termlet exec -g web --list                     # 先看会选中哪些主机（以及哪些会跳过、为什么）
+termlet exec -g web --list                     # 先看会选中哪些主机
 termlet exec -g web "systemctl is-active nginx" # 分组（含子分组，同名分组写路径 生产/web）
 termlet exec -t prod -g web "df -h /"          # 标签与分组取交集
 termlet exec -H web-1,web-2 --timeout 30 "uptime"
@@ -163,7 +162,7 @@ termlet upload -g web ./app.conf /etc/app/     # 批量上传；批量下载时�
 ```
 
 - 同时最多 10 台（`-j` 可改，最多 64）；`--timeout <秒>` 给每台命令限时（不含连接），`--max-fail <数量>` 失败达到台数后不再开始新的主机。
-- JSON 输出：`{"batch": "...", "hosts": [...], "summary": {...}}`。`hosts` 中每台有 `id`、`name`、`status`，执行的还有 `exitCode`、`stdout`、`stderr`，没成功的有 `error`（错误码与单台相同）。`status` 是 `ok`、`failed`（执行了但退出码不是 0，或连上后出错）、`unreachable`（没连上、没登录）、`timeout`、`canceled`、`skipped`（没执行：主机未允许、不是 SSH 主机、达到 `--max-fail` 等）之一。
+- JSON 输出：`{"batch": "...", "hosts": [...], "summary": {...}}`。`hosts` 中每台有 `id`、`name`、`status`，执行的还有 `exitCode`、`stdout`、`stderr`，没成功的有 `error`（错误码与单台相同）。`status` 是 `ok`、`failed`（执行了但退出码不是 0，或连上后出错）、`unreachable`（没连上、没登录）、`timeout`、`canceled`、`skipped`（没执行：达到 `--max-fail` 或已取消）之一。
 - 有主机没成功时退出码是 **8**；全部成功是 0。远程命令自身的退出码在各台的 `exitCode` 中。
 - 命中危险命令规则时整批只请用户批准一次；只选允许 AI 工具与脚本使用的 SSH 主机。
 
@@ -199,8 +198,7 @@ WSL 中没有 `termlet` 命令时用 `termlet.exe`（Windows 上的同一个程�
 |---|---|
 | `cli_disabled`（7） | 用户没有开启外部 CLI（默认关闭）。请用户在 Termlet 设置中的「AI 与自动化」中勾选"允许 AI 工具与脚本访问"，不要尝试其他方式连接 |
 | `app_not_running`（7） | Termlet 没有运行，且用户设置了不自动启动。请用户先打开 Termlet，不要尝试自己启动它或用其他方式连接 |
-| `host_not_found`（2） | 主机名写错。运行 `termlet ls` 查看可用主机 |
-| `host_not_allowed`（3） | 该主机没有开启 CLI 访问。请用户在 Termlet 中编辑主机，勾选"允许 AI 工具与脚本使用这台主机"，不要尝试其他方式连接 |
+| `host_not_found`（2） | 主机名写错，或用户没有允许 AI 工具与脚本使用这台主机（两种情况的结果相同）。运行 `termlet ls` 查看可用主机；要用的主机不在其中时，请用户在 Termlet 中编辑主机，勾选"允许 AI 工具与脚本使用这台主机"，不要尝试其他方式连接 |
 | `command_blocked`（4） | 命中危险命令规则。不要绕过，请用户在终端中手动执行 |
 | `hostkey_unknown`（5） | 首次连接该主机需要确认指纹，CLI 无法弹窗。请用户先在 Termlet 桌面端连接一次并确认指纹 |
 | `proxy_command_unconfirmed`（5） | 主机经代理命令（ProxyCommand）连接，这条命令还没有在这台电脑上确认过，CLI 不能替用户允许执行本机程序。请用户先在 Termlet 桌面端连接一次该主机并允许 |

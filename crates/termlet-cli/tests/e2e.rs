@@ -328,7 +328,8 @@ fn hosts_errors_and_exit_codes() {
         value["message"].as_str().unwrap().contains("power"),
         "{value}"
     );
-    assert_eq!(env.json(&["exec", "db", "uptime"]).0, 3);
+    // 没允许的主机与不存在的一样（0.3.8 之前是 3）
+    assert_eq!(env.json(&["exec", "db", "uptime"]).0, 2);
     assert_eq!(env.json(&["exec", "nope", "uptime"]).0, 2);
     let (code, value) = env.json(&["exec", "web-1", "uptime"]);
     assert_eq!(code, 5);
@@ -853,9 +854,13 @@ fn mcp_goes_through_the_cli_service() {
     assert_eq!(hosts.len(), 1, "只列出允许命令行访问的主机");
     assert_eq!(hosts[0]["name"], "web-1");
 
-    let (error, _, structured) = mcp.call("run_command", json!({ "host": "db", "command": "ls" }));
+    // 没允许的主机与不存在的一样
+    let (error, text, structured) =
+        mcp.call("run_command", json!({ "host": "db", "command": "ls" }));
     assert!(error);
-    assert_eq!(structured["error"], "host_not_allowed");
+    assert_eq!(structured["error"], "host_not_found");
+    let (_, nope_text, _) = mcp.call("run_command", json!({ "host": "nope", "command": "ls" }));
+    assert_eq!(text.replace("db", "nope"), nope_text);
     // 没有窗口可以询问：拦截
     let (error, text, structured) = mcp.call(
         "run_command",
@@ -912,12 +917,24 @@ fn mcp_goes_through_the_cli_service() {
         statuses,
         [
             (AuditAction::Exec, AuditStatus::Failed),
+            (AuditAction::Exec, AuditStatus::Failed),
             (AuditAction::Exec, AuditStatus::Blocked),
             (AuditAction::Terminal, AuditStatus::Denied),
             (AuditAction::Terminal, AuditStatus::Approved),
             (AuditAction::Exec, AuditStatus::Failed),
             (AuditAction::Exec, AuditStatus::Blocked),
         ]
+    );
+    // 审计日志（只在 Termlet 界面中看）写明是没允许的主机
+    let first: Vec<(&str, &str)> = entries
+        .iter()
+        .rev()
+        .take(2)
+        .map(|e| (e.host_name.as_str(), e.error_code.as_str()))
+        .collect();
+    assert_eq!(
+        first,
+        [("db", "host_not_allowed"), ("nope", "host_not_found")]
     );
     // 最新的一条是新版本的请求（客户端名在 _meta 中）
     assert!(
@@ -1134,7 +1151,7 @@ fn names_of(value: &Value) -> Vec<String> {
 }
 
 // 选主机（分组含子分组、标签取交集、列表、排除）、--list、选不出主机与整批拦截的退出码、连不上的计数与退出码 8、
-// 审计每台一条带同一批的 ID
+// 审计每台一条带同一批的 ID；没允许的主机与不存在的一样（不出现在结果中，点名、排除时报主机不存在）
 #[test]
 fn batch_selection_and_errors() {
     let env = Env::new();
@@ -1154,8 +1171,11 @@ fn batch_selection_and_errors() {
         ["db-1", "web-1", "web-2"],
         "含子分组"
     );
-    assert_eq!(names_of(&value["skipped"]), ["db-2"]);
-    assert_eq!(value["skipped"][0]["error"]["code"], "host_not_allowed");
+    assert!(names_of(&value["skipped"]).is_empty(), "{value}");
+    assert!(
+        !value.to_string().contains("db-2"),
+        "没允许的不出现：{value}"
+    );
     let (_, value) = env.json(&["exec", "-g", "生产", "-t", "NGINX", "--list"]);
     assert_eq!(
         names_of(&value["hosts"]),
@@ -1179,15 +1199,43 @@ fn batch_selection_and_errors() {
     );
     let (_, value) = env.json(&["exec", "--all", "--list"]);
     assert_eq!(names_of(&value["hosts"]).len(), 3);
+    assert!(!value.to_string().contains("db-2"), "{value}");
 
-    // 选不出主机：找不到的分组为 2，选中的都不允许为 3；单台不能用批量的选项为 1
+    // 选不出主机：找不到的分组、只剩没允许的为 2（不列主机名）；点名、排除没允许的与不存在的一样；
+    // 单台不能用批量的选项为 1
     let (code, value) = env.json(&["exec", "-g", "测试", "uptime"]);
     assert_eq!((code, value["error"].as_str()), (2, Some("host_not_found")));
-    let (code, value) = env.json(&["exec", "-H", "db-2", "uptime"]);
-    assert_eq!(
-        (code, value["error"].as_str()),
-        (3, Some("host_not_allowed"))
-    );
+    let (code, value) = env.json(&["exec", "-t", "mysql", "-x", "db-1", "uptime"]);
+    assert_eq!((code, value["error"].as_str()), (2, Some("host_not_found")));
+    assert!(!value.to_string().contains("db-2"), "{value}");
+    for (hidden, missing) in [
+        (
+            vec!["exec", "-H", "db-2", "uptime"],
+            vec!["exec", "-H", "nope", "uptime"],
+        ),
+        (
+            vec!["exec", "-H", "db-2", "--list"],
+            vec!["exec", "-H", "nope", "--list"],
+        ),
+        (
+            vec!["exec", "--all", "-x", "db-2", "uptime"],
+            vec!["exec", "--all", "-x", "nope", "uptime"],
+        ),
+        (
+            vec!["exec", "db-2", "uptime"],
+            vec!["exec", "nope", "uptime"],
+        ),
+    ] {
+        let (code, value) = env.json(&hidden);
+        assert_eq!((code, value["error"].as_str()), (2, Some("host_not_found")));
+        let (missing_code, missing_value) = env.json(&missing);
+        assert_eq!(code, missing_code);
+        assert_eq!(
+            value.to_string().replace("db-2", "nope"),
+            missing_value.to_string(),
+            "没允许的与不存在的结果相同"
+        );
+    }
     assert_eq!(
         env.json(&["exec", "web-1", "--timeout", "5", "uptime"]).0,
         1
@@ -1200,35 +1248,36 @@ fn batch_selection_and_errors() {
         (4, Some("command_blocked"))
     );
 
-    // 全部连不上：退出码 8，连不上与未允许分开计数
+    // 全部连不上：退出码 8；没允许的 db-2 不在结果中
     let (code, value) = env.json(&["exec", "-g", "生产", "-j", "2", "uptime"]);
     assert_eq!(code, 8, "{value}");
-    assert_eq!(value["summary"]["total"], 4);
+    assert_eq!(value["summary"]["total"], 3);
     assert_eq!(value["summary"]["unreachable"], 3);
-    assert_eq!(value["summary"]["skipped"], 1);
+    assert_eq!(value["summary"]["skipped"], 0);
+    assert_eq!(names_of(&value["hosts"]), ["db-1", "web-1", "web-2"]);
+    assert!(!value.to_string().contains("db-2"), "{value}");
     let statuses: Vec<&str> = value["hosts"]
         .as_array()
         .unwrap()
         .iter()
         .map(|h| h["status"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        statuses,
-        ["unreachable", "skipped", "unreachable", "unreachable"]
-    );
+    assert_eq!(statuses, ["unreachable", "unreachable", "unreachable"]);
     assert_eq!(value["hosts"][0]["error"]["code"], "connect_failed");
     let batch = value["batch"].as_str().unwrap().to_string();
     assert!(batch.starts_with("b_"));
 
-    // --json-lines：每台一行，最后一行是汇总
-    let (code, stdout, _) = env.run(&["exec", "-g", "生产/web", "--json-lines", "uptime"], None);
+    // --json-lines：每台一行，最后一行是汇总；没允许的不出现
+    let (code, stdout, _) = env.run(&["exec", "-g", "生产", "--json-lines", "uptime"], None);
     assert_eq!(code, 8);
+    assert!(!stdout.contains("db-2"), "{stdout}");
     let lines: Vec<Value> = stdout
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(lines.len(), 3);
-    assert_eq!(lines[2]["summary"]["unreachable"], 2);
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[3]["summary"]["unreachable"], 3);
+    assert_eq!(lines[3]["summary"]["skipped"], 0);
 
     let entries = env
         .audit
@@ -1397,11 +1446,21 @@ fn mcp_run_command_on_hosts() {
         json!({ "groups": ["生产"], "command": "uptime", "timeout_seconds": 5 }),
     );
     assert!(!error, "整批执行了就不是工具错误：{text}");
-    assert!(
-        text.starts_with("2 台主机：成功 0，连不上 1，未执行 1"),
-        "{text}"
-    );
+    assert!(text.starts_with("1 台主机：成功 0，连不上 1"), "{text}");
     assert!(text.contains("web-1：连不上（"), "{text}");
+    assert!(!text.contains("web-2"), "没允许的不出现：{text}");
+    // 点名没允许的：与不存在的一样
+    let mut named = |host: &str| {
+        mcp.call(
+            "run_command_on_hosts",
+            json!({ "groups": ["生产"], "hosts": [host], "command": "uptime" }),
+        )
+    };
+    let (error, text, structured) = named("web-2");
+    assert!(error);
+    assert_eq!(structured["error"], "host_not_found");
+    assert!(text.contains("list_hosts"), "{text}");
+    assert_eq!(text.replace("web-2", "nope"), named("nope").1);
     let (error, _, structured) = mcp.call(
         "run_command_on_hosts",
         json!({ "hosts": ["web-1"], "command": "sudo reboot" }),

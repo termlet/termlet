@@ -2,7 +2,7 @@
 //!
 //! 命令行服务（`termlet exec -g …`、MCP 的 `run_command_on_hosts`）与界面上的批量执行共用这里：
 //! - [`resolve`]：按 [`Selector`] 展开主机（主机的 ID 或名称、分组含子分组、标签、全部，再减去排除的），
-//!   不能执行的（未允许 AI 工具与脚本使用、不是 SSH 主机）列为跳过；
+//!   不是 SSH 的主机列为跳过；命令行与 MCP 只看得见允许 AI 工具与脚本使用的 SSH 主机，其余的与不存在的一样；
 //! - [`run`]：逐台连接、执行或传输，并发最多 [`Options::parallel`] 台，达到 [`Options::max_fail`] 台失败后不再开始新的，
 //!   每台的命令超过 [`Options::timeout`] 时发送 SIGTERM；开始与结束经 [`Event`] 送出，最后返回按主机顺序的结果；
 //! - 各台的状态（[`BatchStatus`]）在这里判定：连接或登录失败为 `unreachable`，连上之后出错与退出码不是 0 为 `failed`，
@@ -50,7 +50,7 @@ impl Access {
 #[derive(Clone, Debug, Default)]
 pub struct Resolved {
     pub run: Vec<Record<Host>>,
-    /// 跳过的主机与原因（`host_not_allowed`）
+    /// 跳过的主机与原因（`host_not_allowed`，不是 SSH 主机）；命令行与 MCP 中总是空的
     pub skipped: Vec<(Record<Host>, ErrorBody)>,
 }
 
@@ -68,7 +68,10 @@ impl SelectError {
 }
 
 /// 按选择条件展开主机。名称相同的主机都选上（批量的语义是“叫这个名字的”）。找不到的主机名、分组，或者展开后一台
-/// 也没有时为错误；选中的都不能执行时同样为错误（`host_not_allowed`，命令行据此返回退出码 3）。
+/// 也没有时为错误；选中的都不能执行时同样为错误（`host_not_allowed`）。
+///
+/// 命令行与 MCP（[`Access::Cli`]）只看得见 [`Host::cli_usable`] 的主机，其余的主机与不存在的一样：点名、排除时报
+/// 找不到，里面（含子分组）只有这些主机的分组也当作不存在，结果与报错中都不出现，调用方凭结果分不出它们存不存在。
 pub fn resolve(
     store: &Store,
     selector: &Selector,
@@ -85,7 +88,11 @@ pub fn resolve(
             ),
         ));
     }
-    let hosts = store.list::<Host>();
+    let hosts: Vec<Record<Host>> = store
+        .list::<Host>()
+        .into_iter()
+        .filter(|h| access == Access::User || h.doc.cli_usable())
+        .collect();
     let groups = store.list::<Group>();
     let by_key = |key: &str| -> Vec<&Record<Host>> {
         hosts
@@ -118,15 +125,25 @@ pub fn resolve(
         if !selector.groups.is_empty() {
             let mut set = std::collections::HashSet::new();
             for path in &selector.groups {
-                let found = groups_by_path(&groups, path);
-                if found.is_empty() {
+                let subtrees: Vec<Vec<String>> = groups_by_path(&groups, path)
+                    .iter()
+                    .map(|id| with_subgroups(&groups, id))
+                    // 命令行与 MCP：里面没有看得见的主机的分组也当作不存在，免得借分组探出没允许的主机
+                    .filter(|tree| {
+                        access == Access::User
+                            || hosts
+                                .iter()
+                                .any(|h| h.parent.as_ref().is_some_and(|p| tree.contains(p)))
+                    })
+                    .collect();
+                if subtrees.is_empty() {
                     missing.push(match lang {
                         Lang::Zh => format!("分组 {path}"),
                         Lang::En => format!("group {path}"),
                     });
                 }
-                for id in found {
-                    set.extend(with_subgroups(&groups, &id));
+                for tree in subtrees {
+                    set.extend(tree);
                 }
             }
             inside = Some(set);
@@ -190,7 +207,7 @@ pub fn resolve(
     });
     let mut resolved = Resolved::default();
     for host in picked {
-        match skip_reason(&host.doc, access, lang) {
+        match skip_reason(&host.doc, lang) {
             Some(reason) => resolved.skipped.push((host.clone(), reason)),
             None => resolved.run.push(host.clone()),
         }
@@ -209,22 +226,18 @@ pub fn resolve(
     Ok(resolved)
 }
 
-/// 不能执行的原因：不是 SSH 主机；命令行与 MCP 另要“允许 AI 工具与脚本使用”。
-fn skip_reason(host: &Host, access: Access, lang: Lang) -> Option<ErrorBody> {
-    if !host.is_ssh() {
-        return Some(ErrorBody::new(
+/// 不能执行的原因：不是 SSH 主机（命令行与 MCP 看不见这些主机，只有界面上会遇到）。
+fn skip_reason(host: &Host, lang: Lang) -> Option<ErrorBody> {
+    (!host.is_ssh()).then(|| {
+        ErrorBody::new(
             ErrorCode::HostNotAllowed,
             tr(
                 lang,
                 "不是 SSH 主机（Telnet、串口不能批量执行）",
                 "not an SSH host (Telnet and serial hosts can't run batches)",
             ),
-        ));
-    }
-    if access == Access::Cli && !host.cli.allowed {
-        return Some(ErrorBody::new(ErrorCode::HostNotAllowed, String::new()));
-    }
-    None
+        )
+    })
 }
 
 /// 按名称或路径（`生产/web`，从最外层写起，也可以只写最后几级）找分组；同名的都算。

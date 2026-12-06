@@ -1386,11 +1386,16 @@ fn lan_transfer_links_are_checked_before_they_are_given() {
         json!({ "host": "closed", "remote_path": "/tmp/a.txt" }),
     );
     assert!(
-        result_text(&result).starts_with("[host_not_allowed]"),
-        "{result}"
+        result_text(&result).starts_with("[host_not_found]"),
+        "没允许的与不存在的一样：{result}"
     );
     let entry = f.entries()[0].clone();
     assert_eq!(entry.action, AuditAction::Upload);
+    assert_eq!(
+        (entry.host_name.as_str(), entry.error_code.as_str()),
+        ("closed", "host_not_allowed"),
+        "审计日志中写明未允许"
+    );
     assert_eq!(entry.detail, "192.168.1.23 → /tmp/a.txt");
 
     let audited = f.entries().len();
