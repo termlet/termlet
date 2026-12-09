@@ -4,7 +4,7 @@
 //! 严格的 mpint 校验还会拒绝一部分正常文件），不校验私钥与公钥是否一致，不限制 Argon2 参数，
 //! 也不区分"私钥密码错误"与"文件损坏"。
 
-use ssh_key::encoding::{Decode, Encode, Mpint};
+use ssh_key::encoding::{Decode, Decoder, Encode, Mpint};
 use ssh_key::private::{
     EcdsaKeypair, EcdsaPrivateKey, Ed25519Keypair, Ed25519PrivateKey, KeypairData, RsaKeypair,
     RsaPrivateKey,
@@ -336,8 +336,8 @@ impl Argon2Params {
 
 /// 结合公钥与明文私钥数据还原私钥。私钥数据末尾可能有随机填充，读完需要的字段后忽略剩余部分。
 fn private_key(file: &PpkFile, public: PublicKey, plain: &[u8]) -> Result<PrivateKey, KeyError> {
-    let mut r = plain;
     let corrupted = |_| Malformed::Corrupted;
+    let mut r = Decoder::new(plain).map_err(corrupted)?;
     let data = match public.key_data() {
         KeyData::Rsa(rsa) => {
             // mpint d、mpint p、mpint q、mpint iqmp；e、n 在公钥里
@@ -367,8 +367,7 @@ fn private_key(file: &PpkFile, public: PublicKey, plain: &[u8]) -> Result<Privat
         KeyData::Ecdsa(ec) => {
             // mpint 私钥标量；公钥点在公钥里。私钥与公钥是否一致在 finish 中用签名验证
             let d = Mpint::decode(&mut r).map_err(corrupted)?;
-            let d = d.as_positive_bytes().ok_or(Malformed::Corrupted)?;
-            let d = &d[d.iter().take_while(|&&b| b == 0).count()..];
+            let d = d.as_bytes();
             if d.is_empty() {
                 return Err(Malformed::Corrupted.into());
             }
@@ -1001,7 +1000,8 @@ mod tests {
         let public = PublicKey::from(KeyData::Ecdsa(EcdsaPublicKey::from(&a)));
         let scalar = |pair: &EcdsaKeypair| {
             let mut out = Vec::new();
-            Mpint::from_positive_bytes(pair.private_key_bytes())
+            Mpint::from_bytes(pair.private_key_bytes())
+                .unwrap()
                 .encode(&mut out)
                 .unwrap();
             out
@@ -1018,7 +1018,8 @@ mod tests {
             Malformed::Corrupted.into()
         );
         let mut long = Vec::new();
-        Mpint::from_positive_bytes(&[0x7f; 33])
+        Mpint::from_bytes(&[0x7f; 33])
+            .unwrap()
             .encode(&mut long)
             .unwrap();
         assert_eq!(
@@ -1028,15 +1029,15 @@ mod tests {
 
         // RSA：d 换成另一把密钥的
         let file = PpkFile::read(&testdata("kayrus/rsa2048-v3.ppk")).unwrap();
-        let mut r = &file.private[..];
+        let mut r = Decoder::new(&file.private[..]).unwrap();
         let d = Mpint::decode(&mut r).unwrap();
         let p = Mpint::decode(&mut r).unwrap();
         let q = Mpint::decode(&mut r).unwrap();
         let iqmp = Mpint::decode(&mut r).unwrap();
-        let mut bad_d = d.as_positive_bytes().unwrap().to_vec();
+        let mut bad_d = d.as_bytes().to_vec();
         bad_d[10] ^= 1;
         let mut private = Vec::new();
-        for m in [&Mpint::from_positive_bytes(&bad_d), &p, &q, &iqmp] {
+        for m in [&Mpint::from_bytes(&bad_d).unwrap(), &p, &q, &iqmp] {
             m.encode(&mut private).unwrap();
         }
         let public = PublicKey::from_bytes(&file.public).unwrap();

@@ -843,7 +843,7 @@ async fn serve_agent<S>(mut stream: S, identities: Arc<Vec<(Vec<u8>, Arc<Private
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    use russh::keys::ssh_encoding::{Decode as _, Encode as _};
+    use russh::keys::ssh_encoding::{Decode as _, Decoder, Encode as _};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     loop {
         let mut len = [0u8; 4];
@@ -866,7 +866,8 @@ where
                 }
             }
             // SIGN_REQUEST → SIGN_RESPONSE
-            Some((&13, mut rest)) => {
+            Some((&13, rest)) => {
+                let mut rest = Decoder::new(rest).unwrap();
                 let blob = Vec::<u8>::decode(&mut rest).unwrap();
                 let data = Vec::<u8>::decode(&mut rest).unwrap();
                 let flags = u32::decode(&mut rest).unwrap();

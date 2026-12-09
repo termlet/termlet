@@ -4,6 +4,12 @@
 
 This file lists the changes you will notice in each version, newest first. Versions follow [Semantic Versioning](https://semver.org/): before 1.0, a minor version bump (0.x) may bring incompatible changes, which are noted in that version. Each version's heading gives the version number and release date (changes not yet released go into a section marked "unreleased" at the top, which gets its date on release), and its changes are grouped into Added, Changed, Fixed and Security (empty groups are left out; the first version is summarized by area instead). Any change to the anonymous usage statistics collected is noted in the version that makes it. For downloading and installing, see [Installation](README.en.md#installation) in the README.
 
+## 0.3.9 (unreleased)
+
+### Security
+
+- Fixed a timing side-channel issue in RSA private-key signatures when logging in with a locally stored RSA key (Marvin attack, CVE-2023-49092 / RUSTSEC-2023-0071), brought in by updating the SSH libraries (russh 0.66.1, ssh-key 0.7.0-rc.13, rsa 0.10.0). Previously this only affected signing with RSA private keys saved in Termlet; logging in through SSH Agent or Pageant and using Ed25519 or ECDSA keys were unaffected. The default bcrypt round count when exporting a passphrase-protected OpenSSH private key also rises from 16 to 32 upstream, matching current `ssh-keygen`.
+
 ## 0.3.8 (2026-12-06)
 
 ### Added

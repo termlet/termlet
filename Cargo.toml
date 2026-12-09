@@ -54,11 +54,28 @@ tempfile = "3"
 # 测试中解析 Codex 的 MCP 配置片段（config.toml）；锁文件中已有这个版本（embed-resource 用），不引入新的包
 toml = "1.1"
 
-# SSH：用 ring 作加密后端（aws-lc-rs 在 Windows 上构建需要 NASM）；des 提供 3des-cbc（兼容旧设备）
-russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa", "des", "dsa"] }
+# SSH：用 ring 作加密后端（aws-lc-rs 在 Windows 上构建需要 NASM）；0.66 起拆出细粒度默认特性，
+# 显式列出与 0.65 一致的加密/密钥交换/密钥特性（暂不开新增的 key-mldsa），cipher-3des 与 key-dsa 用于兼容旧设备
+russh = { version = "0.66", default-features = false, features = [
+    "ring",
+    "flate2",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "cipher-3des",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "kex-mlkem-nistp",
+    "key-ecdsa",
+    "key-rsa",
+    "key-dsa",
+    "key-encryption",
+    "hash-sha1",
+] }
 russh-sftp = "3"
 # 与 russh 精确一致的版本（russh 重导出它的类型）；getrandom 用于生成密钥
-ssh-key = { version = "=0.7.0-rc.11", features = ["getrandom", "encryption", "ed25519", "rsa", "p256", "p384", "p521", "ppk"] }
+ssh-key = { version = "=0.7.0-rc.13", features = ["getrandom", "encryption", "ed25519", "rsa", "p256", "p384", "p521", "ppk"] }
 # 旧格式私钥（ppk、传统加密 PEM）与 Termora 导入的解密；都与 ssh-key / russh 用的版本一致
 sha1 = { version = "0.11", default-features = false }
 hmac = "0.13"

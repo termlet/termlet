@@ -1,14 +1,14 @@
 //! OpenSSH 私钥（`openssh-key-v1`）。解析与解密由 ssh-key 完成；这里先读外层结构，
 //! 把不支持的算法、加密方式在要私钥密码之前就区分出来，并把 ssh-key 的错误归到 [`KeyError`]。
 
-use ssh_key::encoding::{Decode, Reader};
+use ssh_key::encoding::{Decode, Decoder};
 use ssh_key::{Cipher, Error as SshKeyError, PrivateKey};
 
 use super::{KeyError, Malformed, Unsupported, check_algorithm_name, check_public_key};
 
 const MAGIC: &[u8] = b"openssh-key-v1\0";
 
-/// bcrypt 轮数上限。ssh-keygen 默认 16 轮，`-a 100` 已算很高；限制轮数避免恶意文件长时间占用 CPU（1024 轮约十秒）。
+/// bcrypt 轮数上限。ssh-keygen 旧版默认 16 轮、新版 32 轮，`-a 100` 已算很高；限制轮数避免恶意文件长时间占用 CPU（1024 轮约十秒）。
 const MAX_BCRYPT_ROUNDS: u32 = 1 << 10;
 
 /// 解析 OpenSSH 私钥的二进制内容（PEM 解码之后），加密的用 `passphrase` 解密。
@@ -61,13 +61,14 @@ struct Header {
 }
 
 fn read_header(bin: &[u8]) -> Option<Header> {
-    let mut r = bin.strip_prefix(MAGIC)?;
+    let mut r = Decoder::new(bin.strip_prefix(MAGIC)?).ok()?;
     let cipher = String::decode(&mut r).ok()?;
     let kdf = String::decode(&mut r).ok()?;
     let kdf_options = Vec::<u8>::decode(&mut r).ok()?;
     let keys = u32::decode(&mut r).ok()?;
     let public = Vec::<u8>::decode(&mut r).ok()?;
-    let algorithm = String::decode(&mut public.as_slice()).ok()?;
+    let mut public_reader = Decoder::new(public.as_slice()).ok()?;
+    let algorithm = String::decode(&mut public_reader).ok()?;
     Some(Header {
         cipher,
         kdf,
@@ -79,7 +80,7 @@ fn read_header(bin: &[u8]) -> Option<Header> {
 
 /// bcrypt 的参数：string salt、uint32 rounds。
 fn bcrypt_rounds(options: &[u8]) -> Option<u32> {
-    let mut r = options;
+    let mut r = Decoder::new(options).ok()?;
     Vec::<u8>::decode(&mut r).ok()?;
     let rounds = u32::decode(&mut r).ok()?;
     r.is_finished().then_some(rounds)

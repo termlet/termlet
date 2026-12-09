@@ -310,7 +310,7 @@ impl Key {
     }
 
     /// 导出为 OpenSSH 格式（保留注释）。提供 `passphrase`（非空）时用它加密，
-    /// 与 ssh-keygen 相同（aes256-ctr + bcrypt 16 轮）。
+    /// 与新版 ssh-keygen 相同（aes256-ctr + bcrypt 32 轮）。
     pub fn export_openssh(
         &self,
         passphrase: Option<&SecretString>,
@@ -406,7 +406,7 @@ fn check_public_key(public: &PublicKey) -> Result<(), KeyError> {
     match public.key_data() {
         KeyData::Ed25519(_) | KeyData::Ecdsa(_) => Ok(()),
         KeyData::Rsa(rsa) => {
-            let bits = positive_bits(rsa.n().as_positive_bytes().unwrap_or_default());
+            let bits = positive_bits(rsa.n().as_bytes());
             if bits < MIN_RSA_BITS {
                 Err(Unsupported::RsaTooSmall { bits }.into())
             } else {
@@ -436,7 +436,7 @@ fn check_usable(key: &PrivateKey) -> Result<(), KeyError> {
 
 /// RSA 模长（位）。
 fn rsa_bits(pair: &RsaKeypair) -> u32 {
-    positive_bits(pair.public().n().as_positive_bytes().unwrap_or_default())
+    positive_bits(pair.public().n().as_bytes())
 }
 
 /// 大端无符号整数的位数。

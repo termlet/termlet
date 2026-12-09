@@ -51,13 +51,7 @@ allow-wildcard-paths = true
 # 只报漏洞，维护状态由人判断
 unmaintained = "none"
 # 有意忽略的公告：写明理由；上游有了修复版就升级并删掉这一条（cargo deny 会提示不再命中的忽略项）
-ignore = [
-    # rsa 的私钥运算不是固定耗时（Marvin 攻击），上游至今没有修复版（rsa 0.9.10、0.10.0-rc.18 都受影响）。
-    # rsa 由 russh 与 ssh-key 带进来；只有用 Termlet 自己保存的 RSA 私钥登录时，服务器能看到签名的耗时，
-    # 每次登录只签一次，隔着网络抖动极难利用。生成、导入、转换 RSA 密钥都在本机；校验 RSA 主机密钥只用公钥；
-    # 经 SSH Agent / Pageant 登录时签名在 agent 中完成；默认生成的是 Ed25519。2026-10-28 决定忽略。
-    { id = "RUSTSEC-2023-0071", reason = "rsa 的 Marvin 时间侧信道，上游无修复版；只影响用本地 RSA 私钥登录时的签名，极难利用" },
-]
+ignore = []
 
 [sources]
 unknown-registry = "deny"

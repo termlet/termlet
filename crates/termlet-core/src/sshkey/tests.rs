@@ -75,7 +75,7 @@ fn with_comment(key: &PrivateKey, comment: &str) -> PrivateKey {
     key
 }
 
-/// 用较少的 bcrypt 轮数加密 OpenSSH 私钥（ssh-keygen 默认 16 轮，测试里用 2 轮节省时间）。
+/// 用较少的 bcrypt 轮数加密 OpenSSH 私钥（导出时默认 32 轮，测试里用 2 轮节省时间）。
 fn encrypt_openssh(key: &PrivateKey, cipher: Cipher, passphrase: &str) -> String {
     let kdf = Kdf::Bcrypt {
         salt: vec![7; 16],
@@ -1128,10 +1128,10 @@ fn export_with_passphrase() {
         (back.fingerprint(), back.comment()),
         (key.fingerprint(), "export")
     );
-    // 与 ssh-keygen 相同：aes256-ctr + bcrypt 16 轮
+    // 与新版 ssh-keygen 相同：aes256-ctr + bcrypt 32 轮（ssh-key 0.7.0-rc.13 跟进 OpenSSH 默认值）
     let raw = PrivateKey::from_openssh(text).unwrap();
     assert_eq!(raw.cipher(), Cipher::Aes256Ctr);
-    assert!(matches!(raw.kdf(), Kdf::Bcrypt { rounds: 16, .. }));
+    assert!(matches!(raw.kdf(), Kdf::Bcrypt { rounds: 32, .. }));
 
     for passphrase in [None, Some(pass(""))] {
         let plain = key.export_openssh(passphrase.as_ref()).unwrap();
