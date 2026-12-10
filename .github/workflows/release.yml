@@ -156,7 +156,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # arm64 的核心测试（与 arm64.yml 相同；x64 的由 windows.yml 测过）：预编译的 cargo-nextest，与 ci.yml 的版本相同
       - if: matrix.arch == 'arm64'
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest@0.9.150
           fallback: none
@@ -271,7 +271,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev nodejs
       # arm64 的核心测试（与 arm64.yml 相同；x64 的由 ci.yml 测过）。install-action 在容器中缺 jq 时自己用 apt 装上
       - if: matrix.arch == 'arm64'
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest@0.9.150
           fallback: none
