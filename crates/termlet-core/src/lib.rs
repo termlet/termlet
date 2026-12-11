@@ -80,3 +80,12 @@ pub const SESSION_ENV: &str = "LC_TERMLET_SESSION";
 
 /// 应用版本，取自 workspace 的版本号。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 构造 HTTP 客户端：reqwest 0.13 开了 `rustls-no-provider`（不用 aws-lc-rs），建客户端前先装好 ring 加密后端。
+pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
+    });
+    reqwest::Client::builder()
+}

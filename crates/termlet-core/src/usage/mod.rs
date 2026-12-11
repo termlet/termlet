@@ -735,7 +735,7 @@ fn skill_installed_here() -> bool {
 /// HTTP 客户端：走系统与环境变量中的代理（与检查更新相同），本机回环地址不走代理；不跟随重定向。
 fn client(url: &Url) -> Option<&'static reqwest::Client> {
     fn build(direct: bool) -> Option<reqwest::Client> {
-        let mut builder = reqwest::Client::builder()
+        let mut builder = crate::http_client_builder()
             .user_agent(format!("Termlet/{}", crate::VERSION))
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(SEND_TIMEOUT);

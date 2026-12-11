@@ -948,7 +948,7 @@ fn parse_retry_after(value: &str, now: chrono::DateTime<chrono::Utc>) -> Option<
 fn client(url: &Url) -> Option<&'static reqwest::Client> {
     fn build(direct: bool) -> Option<reqwest::Client> {
         let mut builder =
-            reqwest::Client::builder().user_agent(format!("Termlet/{}", crate::VERSION));
+            crate::http_client_builder().user_agent(format!("Termlet/{}", crate::VERSION));
         if direct {
             builder = builder.no_proxy();
         }

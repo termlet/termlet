@@ -6,6 +6,10 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 ## 0.3.9 (unreleased)
 
+### Changed
+
+- HTTPS connections for cloud sync, updates and remote config, crash reports and usage statistics now verify server certificates through the operating system's own verifier on Windows and macOS (brought in by updating the HTTP library to reqwest 0.13, using `rustls-platform-verifier`; Linux still verifies against the system root store), improving compatibility with corporate root CAs and system trust policies. Certificate verification for SSH and Telnet connections through an HTTPS proxy is unchanged.
+
 ### Security
 
 - Fixed a timing side-channel issue in RSA private-key signatures when logging in with a locally stored RSA key (Marvin attack, CVE-2023-49092 / RUSTSEC-2023-0071), brought in by updating the SSH libraries (russh 0.66.1, ssh-key 0.7.0-rc.13, rsa 0.10.0). Previously this only affected signing with RSA private keys saved in Termlet; logging in through SSH Agent or Pageant and using Ed25519 or ECDSA keys were unaffected. The default bcrypt round count when exporting a passphrase-protected OpenSSH private key also rises from 16 to 32 upstream, matching current `ssh-keygen`.

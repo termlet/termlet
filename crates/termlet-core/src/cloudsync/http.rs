@@ -18,7 +18,7 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub(crate) fn client(redirect: reqwest::redirect::Policy) -> Result<Client, SyncError> {
-    let mut builder = Client::builder()
+    let mut builder = crate::http_client_builder()
         .timeout(TIMEOUT)
         .connect_timeout(CONNECT_TIMEOUT)
         .user_agent(format!("Termlet/{}", crate::VERSION))

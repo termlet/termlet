@@ -6,6 +6,10 @@
 
 ## 0.3.9（未发布）
 
+### 改进
+
+- 云同步、自动更新与远程配置、崩溃上报与使用统计的 HTTPS 连接，在 Windows 与 macOS 上改为直接交由系统的证书校验机制验证服务器证书（随 HTTP 库升级到 reqwest 0.13 带来，改用 `rustls-platform-verifier`；Linux 仍使用系统根证书校验），对企业内网根证书与系统信任策略的兼容性更好。经 HTTPS 代理建立 SSH / Telnet 连接时的证书校验不变。
+
 ### 安全
 
 - 用本地 RSA 私钥登录时签名的时间侧信道问题已修复（Marvin 攻击，CVE-2023-49092 / RUSTSEC-2023-0071）：随 SSH 库升级带来（russh 0.66.1、ssh-key 0.7.0-rc.13、rsa 0.10.0）。此前只涉及用 Termlet 自己保存的 RSA 私钥登录时的签名，经 SSH Agent / Pageant 登录以及 Ed25519、ECDSA 密钥不受影响；带密码导出 OpenSSH 私钥的默认 bcrypt 轮数也随上游与新版 ssh-keygen 一致，从 16 轮提高到 32 轮。

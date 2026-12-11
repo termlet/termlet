@@ -84,7 +84,7 @@ impl Env {
             .unwrap();
         wait_status(&f, &listening(port));
         let token = token_of(&f);
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = crate::http_client_builder().no_proxy().build().unwrap();
         Self {
             f,
             port,
@@ -888,7 +888,7 @@ fn locked_vault_keeps_serving() {
         TokenView::Missing
     );
     assert!(f.service.regenerate_http_token(TokenKind::Local).is_err());
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let client = crate::http_client_builder().no_proxy().build().unwrap();
     let status = block_on(async {
         client
             .post(format!("http://127.0.0.1:{port}/mcp"))
@@ -958,7 +958,7 @@ fn fake_lan_sources() -> bool {
 
 /// 以 `source` 为源地址、不复用连接的客户端（换了监听范围后旧连接会被关闭）。
 fn client_from(source: [u8; 4]) -> reqwest::Client {
-    reqwest::Client::builder()
+    crate::http_client_builder()
         .no_proxy()
         .local_address(IpAddr::from(source))
         .pool_max_idle_per_host(0)
@@ -1232,7 +1232,7 @@ fn lan_scope_listens_on_all_ipv4_interfaces() {
         eprintln!("没有私有网段的网卡，跳过经局域网地址的连接");
         return;
     };
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let client = crate::http_client_builder().no_proxy().build().unwrap();
     let send = |token: &str| {
         block_on(async {
             client

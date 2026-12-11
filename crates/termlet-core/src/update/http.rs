@@ -15,7 +15,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn build(direct: bool) -> Option<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
+    let mut builder = crate::http_client_builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
         .user_agent(format!("Termlet/{}", crate::VERSION));
