@@ -10,8 +10,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant};
 use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::dock::{
-    DockArea, DockLayout, DockPlacement, DockSkin, InsertTarget, PaneNode, PaneRef, PanelId,
-    PanelStyle, panel_handle,
+    DockArea, DockEvent, DockLayout, DockPlacement, DockSkin, InsertTarget, PaneNode, PaneRef,
+    PanelId, PanelStyle, panel_handle,
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Placement, h_flex, v_flex};
@@ -131,6 +131,9 @@ mod replay_tabs;
 #[cfg(test)]
 mod settings_tab_tests;
 mod settings_tabs;
+mod sftp_place;
+#[cfg(test)]
+mod sftp_place_tests;
 mod startup;
 mod tab_list;
 #[cfg(test)]
@@ -285,6 +288,8 @@ pub struct Workspace {
     /// 按打开的先后
     sftps: Vec<WeakEntity<SftpPanel>>,
     sftp_watch: HashMap<EntityId, [Subscription; 2]>,
+    /// 各个 SFTP 面板上次所在的位置（见 [`sftp_place`]）：对照出用户把哪一个挪到了别处
+    sftp_places: HashMap<EntityId, sftp_place::Place>,
     /// 在线编辑器，按打开的先后
     editors: Vec<WeakEntity<EditorPanel>>,
     editor_watch: HashMap<EntityId, [Subscription; 2]>,
@@ -479,6 +484,12 @@ impl Workspace {
                 }
             }),
             cx.observe(&dock_area, |_, _, cx| cx.notify()),
+            // 拖动 Tab、调分隔条之后：记下 SFTP 停靠的位置
+            cx.subscribe(&dock_area, |this, _, event: &DockEvent, cx| {
+                if matches!(event, DockEvent::LayoutChanged) {
+                    this.note_sftp_places(cx);
+                }
+            }),
             cx.observe(&ui, |_, _, cx| cx.notify()),
             // 标题栏的“N 个转发”
             crate::forwards::observe(cx, |_, _, cx| cx.notify()),
@@ -531,6 +542,7 @@ impl Workspace {
             terminal_watch: HashMap::new(),
             sftps: Vec::new(),
             sftp_watch: HashMap::new(),
+            sftp_places: HashMap::new(),
             editors: Vec::new(),
             editor_watch: HashMap::new(),
             logs: Vec::new(),
@@ -2061,7 +2073,14 @@ impl Workspace {
             beside_terminal = terminal.is_some(),
             "打开 SFTP"
         );
-        let panel = SftpPanel::open(name, target, terminal, self.prompter.clone(), window, cx);
+        let panel = SftpPanel::open(
+            name,
+            target,
+            terminal.clone(),
+            self.prompter.clone(),
+            window,
+            cx,
+        );
         self.watch_sftp(&panel, window, cx);
         self.set_sync_away(true, cx);
         self.dock_area.update(cx, |dock, cx| {
@@ -2073,6 +2092,7 @@ impl Workspace {
                 cx,
             )
         });
+        self.place_new_sftp(&panel, terminal.as_ref(), window, cx);
         cx.notify();
         Some(panel)
     }

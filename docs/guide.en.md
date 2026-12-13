@@ -916,7 +916,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 - Ways to open SFTP:
   - the SFTP button when hovering over a host, or "Open SFTP" in its context menu;
   - the "SFTP" button in the title bar, or "Open SFTP File Manager for This Host" in the command palette (for the current terminal's host).
-- To put it next to the terminal, drag the SFTP tab onto one side of the terminal's content to split the pane.
+- To put it next to the terminal, drag the SFTP tab onto one side of the terminal's content to split the pane. After that, SFTP opened from a terminal goes to the side where you last docked it, at the same size; drag it back into the terminal's tab group and it opens as a tab again (remembered on this computer). SFTP opened from the host list still opens as a tab.
 - Opened from a terminal, it shares the terminal's connection (no new login) and follows its folder; opened from the host list, it uses a new connection.
 - It closes with the window, and after a disconnect "Reconnect" returns to the same folder.
 

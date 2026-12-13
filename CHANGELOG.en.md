@@ -8,6 +8,7 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 ### Changed
 
+- SFTP opened from a terminal remembers where it was docked and how big it was (issue #13): after you drag the SFTP tab to one side of the terminal (right, below and so on) and adjust the divider, opening SFTP from a terminal puts it on that side at the same size; drag it back into the terminal's tab group and it opens as a tab again. Remembered on this computer, with no new setting; SFTP opened from the host list still opens as a tab.
 - HTTPS connections for cloud sync, updates and remote config, crash reports and usage statistics now verify server certificates through the operating system's own verifier on Windows and macOS (brought in by updating the HTTP library to reqwest 0.13, using `rustls-platform-verifier`; Linux still verifies against the system root store), improving compatibility with corporate root CAs and system trust policies. Certificate verification for SSH and Telnet connections through an HTTPS proxy is unchanged.
 
 ### Security

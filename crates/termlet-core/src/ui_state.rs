@@ -42,6 +42,8 @@ pub struct UiState {
     pub sftp_local_hide_hidden: bool,
     /// SFTP：文件列表显示哪些次要的列（远程栏、本机栏共用）；默认都显示，宽度不够时按权限、大小、修改时间的顺序让位
     pub sftp_columns: SftpColumns,
+    /// SFTP：上次停在终端旁边的哪一侧、占多大；从终端打开时照着放。`None` 为作为 Tab 打开（上次在 Tab 组中，或没有拖过）
+    pub sftp_beside: Option<SftpBeside>,
     /// 终端中的文件传输（sz、tsz）上次保存到的目录
     pub terminal_transfer_dir: Option<PathBuf>,
     /// 终端区域下方显示快捷命令栏
@@ -100,6 +102,16 @@ impl Default for OverviewWindow {
             pinned: true,
         }
     }
+}
+
+/// SFTP 停在终端旁边的位置。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SftpBeside {
+    /// 在哪一侧：`left`、`right`、`top`、`bottom`；不认识的当作没有记
+    pub side: String,
+    /// 占所在那一行（列）的比例（0.15–0.85）；`None` 为平分
+    pub ratio: Option<f32>,
 }
 
 /// 一台主机上次在主机工具面板中看的页。
@@ -359,6 +371,31 @@ mod tests {
         let text = std::fs::read_to_string(file.path()).unwrap();
         assert!(text.contains("\"sftpColumns\""), "{text}");
         assert_eq!(file.load().sftp_columns, state.sftp_columns);
+    }
+
+    // SFTP 停在终端旁边的位置：没记过为 None；能存下、读回；比例可以缺
+    #[test]
+    fn sftp_beside_round_trips() {
+        assert_eq!(UiState::default().sftp_beside, None);
+        let dir = tempfile::tempdir().unwrap();
+        let file = UiStateFile::new(dir.path().join("ui-state.json"));
+        std::fs::write(file.path(), br#"{"sftpBeside":{"side":"bottom"}}"#).unwrap();
+        let mut state = file.load();
+        assert_eq!(
+            state.sftp_beside,
+            Some(SftpBeside {
+                side: "bottom".into(),
+                ratio: None
+            })
+        );
+        state.sftp_beside = Some(SftpBeside {
+            side: "right".into(),
+            ratio: Some(0.3),
+        });
+        file.save(&state).unwrap();
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        assert!(text.contains("\"sftpBeside\""), "{text}");
+        assert_eq!(file.load().sftp_beside, state.sftp_beside);
     }
 
     /// 主机工具在各台主机上次看的页：再记一次移到最前面，超过上限时丢掉最久的；能存下、读回。
