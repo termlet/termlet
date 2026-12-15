@@ -4,6 +4,7 @@
 pub(crate) mod forwards;
 pub(crate) mod host_tree;
 pub(crate) mod keys;
+mod move_hosts;
 pub(crate) mod profiles;
 pub(crate) mod rows;
 

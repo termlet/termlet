@@ -33,8 +33,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
-    Styled as _, Subscription, Task, TestSupportExt as _, Window, div, prelude::FluentBuilder as _,
-    rems,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
+    div, prelude::FluentBuilder as _, rems,
 };
 use termlet_core::id::{GroupId, HostId, ProfileId};
 use termlet_core::inherit::{self, Inherited};
@@ -148,6 +148,89 @@ pub fn confirm_delete(id: HostId, window: &mut Window, cx: &mut App) {
             .on_ok(move |_, window, cx| {
                 tracing::info!(id = %id, "删除主机");
                 if let Err(e) = store.delete::<Host>(&id) {
+                    crate::notify::error(store_errors::describe(&e), window, cx);
+                }
+                true
+            })
+    });
+}
+
+/// 批量删除确认框中列出的主机名：最多 5 台全部列出，超过 5 台写前 5 台与“等 N 台”。
+pub(crate) fn format_delete_names(names: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let sep = t!("hosts.name_separator");
+    let head = names
+        .iter()
+        .take(SHOWN)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(sep.as_ref());
+    if names.len() > SHOWN {
+        t!(
+            "hosts.delete_many.names_more",
+            names = head,
+            count = names.len()
+        )
+        .to_string()
+    } else {
+        head
+    }
+}
+
+/// 确认后批量删除多台主机（连同它们保存的凭据与端口转发规则）；有失败的提示一次。
+pub fn confirm_delete_many(ids: Vec<HostId>, window: &mut Window, cx: &mut App) {
+    let store = AppState::store(cx);
+    let hosts: Vec<_> = ids
+        .into_iter()
+        .filter_map(|id| store.get::<Host>(&id))
+        .collect();
+    match hosts.as_slice() {
+        [] => return,
+        [one] => {
+            confirm_delete(one.id.clone(), window, cx);
+            return;
+        }
+        _ => {}
+    }
+    let count = hosts.len();
+    let names: Vec<String> = hosts.iter().map(|h| h.doc.name.clone()).collect();
+    let ids: Vec<HostId> = hosts.into_iter().map(|h| h.id).collect();
+    let names_line = SharedString::from(format_delete_names(&names));
+    crate::ui_scale::open_alert(window, cx, move |alert: AlertDialog, _, cx| {
+        let store = store.clone();
+        let ids = ids.clone();
+        let names_line = names_line.clone();
+        alert
+            .confirm()
+            .title(t!("hosts.delete_many.title", count = count))
+            .description(
+                v_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("delete-hosts-names")
+                            .test_support()
+                            .aria_label(names_line.clone())
+                            .text_color(cx.theme().foreground)
+                            .child(prose(names_line)),
+                    )
+                    .child(prose(t!("hosts.delete_many.description"))),
+            )
+            .ok_text(t!("common.delete"))
+            .ok_variant(ButtonVariant::Danger)
+            .cancel_text(t!("common.cancel"))
+            .on_ok(move |_, window, cx| {
+                let mut first_error = None;
+                for id in &ids {
+                    tracing::info!(id = %id, "批量删除主机");
+                    if let Err(e) = store.delete::<Host>(id) {
+                        tracing::warn!(id = %id, "批量删除主机失败：{e}");
+                        if first_error.is_none() {
+                            first_error = Some(e);
+                        }
+                    }
+                }
+                if let Some(e) = first_error {
                     crate::notify::error(store_errors::describe(&e), window, cx);
                 }
                 true
@@ -2828,7 +2911,7 @@ fn totp_error(reason: &str) -> SharedString {
 }
 
 /// 分组的选项：第一项"不分组"，之后按树的先序，每深一层前面多一个全角空格。
-fn group_choices(store: &Store) -> Vec<Choice<Option<GroupId>>> {
+pub(crate) fn group_choices(store: &Store) -> Vec<Choice<Option<GroupId>>> {
     let groups = store.list::<Group>();
     let ids: std::collections::HashSet<&str> = groups.iter().map(|g| g.id.as_str()).collect();
     let mut choices = vec![Choice::new(t!("host.field.no_group"), None)];

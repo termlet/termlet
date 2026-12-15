@@ -189,6 +189,11 @@ Notes:
   - Drag hosts or groups to reorder them or move them into another group.
   - To take them out of groups, drop them next to a top-level host, on the "Hosts" heading, or on "Drop here to move out of groups" at the bottom of the list while dragging.
   - Hovering over a collapsed group expands it, and dropping into one expands it.
+- Multi-selection:
+  - Applies only to hosts (not groups, workspaces or local terminals): Ctrl-click (⌘-click on macOS) toggles a host, and Shift-click selects a contiguous range in the currently shown order (across expanded groups; hosts in collapsed groups are skipped).
+  - A plain click, arrow keys, Esc or clicking empty space clears the multi-selection; hosts that are deleted or filtered out by search are removed from it.
+  - Dragging any selected host moves all selected hosts together to the drop target in their original order (dropping onto a selected host does nothing).
+  - Right-clicking a selected host opens a short menu with "Move to group…" (including top level), "Export…" and "Delete N hosts…"; Delete (⌘⌫ on macOS) also opens the batch delete confirmation. Right-clicking an unselected row clears the multi-selection and opens the single-item menu.
 - Icons:
   - The icon at the start of each row is the system's logo for SSH hosts whose remote system has been identified (see [Identifying the remote system](#identifying-the-remote-system)).
   - Otherwise it shows the protocol: a server for SSH, a network for Telnet, a cable for serial, a terminal for local terminals and WSL.

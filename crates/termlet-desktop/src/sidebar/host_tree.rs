@@ -4,11 +4,15 @@
 //! - 双击工作区打开其中的全部会话；双击本机的终端打开它。
 //! - 分组与"工作区""本机""收藏""主机"几节默认全部折叠（新建的、同步过来的分组也是），单击切换；本机的界面状态
 //!   记的是展开着的（`expanded_groups`），一操作就记下，重启后保持；删掉的分组在下次折叠、展开时从中清掉。
-//! - 拖动主机或分组调整顺序、放进别的分组（拖到"未分组"移出分组）；指向折叠的分组停留片刻自动展开，放进折叠的
-//!   分组后展开它；拖动中按 Esc 取消（[`crate::drag_cancel`]）。新建、编辑主机或分组后（主机对话框、分组对话框、
-//!   复制主机）展开它所在的各级分组并选中它（[`HostTree::reveal`]）。
+//! - 拖动主机或分组调整顺序、放进别的分组（拖到"未分组"移出分组）；多选主机后拖动其中任意一台，所有选中的主机
+//!   保持原来的先后一起移动；指向折叠的分组停留片刻自动展开，放进折叠的分组后展开它；拖动中按 Esc 取消
+//!   （[`crate::drag_cancel`]）。新建、编辑主机或分组后（主机对话框、分组对话框、复制主机）展开它所在的各级分组并
+//!   选中它（[`HostTree::reveal`]）。
+//! - 多选（只选主机，不选分组、工作区、本机等别的行）：Ctrl（macOS ⌘）点击加选 / 取消，Shift 点击按树中现在显示的
+//!   顺序连续选（跨分组也可以，折叠着的分组里的不算）；单击、方向键、Esc 与点空白处清掉多选。多选时右键是短菜单
+//!   （移到分组、导出、删除 N 台主机），按 Delete（macOS ⌘⌫）批量删除。
 //! - 键盘：上下选择（折叠着的分组里的主机不在行中，选不到），左右折叠 / 展开（或到上级 / 第一个子项），Enter 打开，
-//!   空格切换折叠，F2 编辑，Delete 删除。
+//!   空格切换折叠，F2 编辑，Delete 删除，Esc 清掉多选。
 //! - 搜索时平铺匹配的主机、列出匹配的工作区与本机的终端（不折叠），折叠状态不变，清空搜索后照旧；搜索时不能折叠。
 //! - 搜索框中按 Enter：能认出地址时作为临时连接打开；Esc 清空。
 
@@ -38,8 +42,9 @@ use termlet_core::id::{GroupId, HostId, WorkspaceId};
 use termlet_core::localshell::Profile;
 use termlet_core::model::{Group, Host, IconStyle, Kind, Protocol, RemoteOs, Workspace};
 use termlet_core::quick::{self, QuickTarget};
-use termlet_core::store::{Record, Store, StoreEvent};
+use termlet_core::store::{Position, Record, Store, StoreEvent};
 
+use super::move_hosts;
 use super::rows::{
     Dragged, DropPlace, DropTarget, FAVORITES_SECTION, HOSTS_SECTION, LOCAL_SECTION, LocalEntry,
     Move, Row, RowKey, RowKind, RowOptions, SECTION_PREFIX, WORKSPACES_SECTION, build_rows,
@@ -72,6 +77,8 @@ actions!(
         ToggleGroup,
         EditSelected,
         DeleteSelected,
+        /// 清除多选与当前选中
+        ClearSelection,
     ]
 );
 
@@ -95,6 +102,7 @@ pub(crate) fn key_bindings(os: gpui_kit::OperatingSystem) -> Vec<KeyBinding> {
         KeyBinding::new("space", ToggleGroup, context),
         KeyBinding::new("f2", EditSelected, context),
         KeyBinding::new("delete", DeleteSelected, context),
+        KeyBinding::new("escape", ClearSelection, context),
     ];
     if os == gpui_kit::OperatingSystem::Mac {
         bindings.push(KeyBinding::new("cmd-backspace", DeleteSelected, context));
@@ -149,6 +157,12 @@ pub struct HostTree {
     /// 生成行时用的展开集合（本机界面状态中的 `expanded_groups`）：界面状态变了而它没变时不用重新生成
     expanded: BTreeSet<String>,
     selected: Option<RowKey>,
+    /// 多选中的主机（只选主机，至少 2 台时非空；单选时为空，由 `selected` 表示）
+    multi: HashSet<HostId>,
+    /// Shift 连续选择的起点行（主机行）
+    anchor: Option<RowKey>,
+    /// 本次左键按下落在某一行上：冒泡到 `#host-tree` 时不清空选择（不用 `stop_propagation`，免得拦掉输入框失焦等）
+    row_mouse_down: bool,
     focus: FocusHandle,
     scroll: VirtualListScrollHandle,
     statuses: HashMap<HostId, HostStatus>,
@@ -241,6 +255,9 @@ impl HostTree {
             rows: Vec::new(),
             expanded: BTreeSet::new(),
             selected: None,
+            multi: HashSet::new(),
+            anchor: None,
+            row_mouse_down: false,
             focus: cx.focus_handle(),
             scroll: VirtualListScrollHandle::new(),
             statuses: HashMap::new(),
@@ -328,10 +345,33 @@ impl HostTree {
                 dragging: self.dragging,
             },
         );
+        if !self.multi.is_empty() {
+            let visible: HashSet<&HostId> = self
+                .rows
+                .iter()
+                .filter_map(|r| match &r.key {
+                    RowKey::Host { id, .. } => Some(id),
+                    _ => None,
+                })
+                .collect();
+            self.multi.retain(|id| visible.contains(id));
+            self.normalize_multi();
+        }
         if let Some(selected) = &self.selected
             && !self.rows.iter().any(|r| &r.key == selected)
         {
-            self.selected = None;
+            self.selected = if !self.multi.is_empty() {
+                self.selected_multi_hosts()
+                    .last()
+                    .and_then(|id| self.host_row_key(id))
+            } else {
+                None
+            };
+        }
+        if let Some(anchor) = &self.anchor
+            && !self.rows.iter().any(|r| &r.key == anchor)
+        {
+            self.anchor = None;
         }
         cx.notify();
     }
@@ -346,12 +386,227 @@ impl HostTree {
             .and_then(|key| self.rows.iter().find(|r| &r.key == key))
     }
 
+    /// 某台主机在当前可见行中的键（优先主机树中的那一行，折叠着时退回收藏区里的）。
+    fn host_row_key(&self, id: &HostId) -> Option<RowKey> {
+        let tree_key = RowKey::Host {
+            id: id.clone(),
+            favorite: false,
+        };
+        if self.rows.iter().any(|r| r.key == tree_key) {
+            return Some(tree_key);
+        }
+        let fav_key = RowKey::Host {
+            id: id.clone(),
+            favorite: true,
+        };
+        self.rows
+            .iter()
+            .any(|r| r.key == fav_key)
+            .then_some(fav_key)
+    }
+
+    /// 这行是否画成选中底色：多选时只看 `multi`，单选时看 `selected`。
+    fn is_row_selected(&self, key: &RowKey) -> bool {
+        if !self.multi.is_empty() {
+            matches!(key, RowKey::Host { id, .. } if self.multi.contains(id))
+        } else {
+            self.selected.as_ref() == Some(key)
+        }
+    }
+
+    /// 当前选中的主机集合（多选时是 `multi`，单选主机时是那一台，否则为空）。
+    fn current_selected_hosts(&self) -> HashSet<HostId> {
+        if !self.multi.is_empty() {
+            self.multi.clone()
+        } else if let Some(RowKey::Host { id, .. }) = &self.selected {
+            HashSet::from([id.clone()])
+        } else {
+            HashSet::new()
+        }
+    }
+
+    /// 多选中的主机，按树中现在显示的先后去重（优先主机树中的顺序，折叠时补上收藏区里的）；不在多选状态时为空。
+    fn selected_multi_hosts(&self) -> Vec<HostId> {
+        if self.multi.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(self.multi.len());
+        let mut seen = HashSet::with_capacity(self.multi.len());
+        for favorite in [false, true] {
+            for row in &self.rows {
+                if let RowKey::Host {
+                    id,
+                    favorite: row_fav,
+                } = &row.key
+                    && *row_fav == favorite
+                    && self.multi.contains(id)
+                    && seen.insert(id.clone())
+                {
+                    out.push(id.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// 多选只剩 1 台时退回单选，保证 `multi` 要么为空要么至少 2 台。
+    fn normalize_multi(&mut self) {
+        if self.multi.len() == 1 {
+            let only = self.multi.drain().next().unwrap();
+            let keep = matches!(&self.selected, Some(RowKey::Host { id, .. }) if id == &only)
+                && self
+                    .selected
+                    .as_ref()
+                    .is_some_and(|k| self.rows.iter().any(|r| &r.key == k));
+            if !keep {
+                self.selected = self.host_row_key(&only);
+            }
+            self.anchor = self.selected.clone();
+        }
+    }
+
+    fn select_single(&mut self, key: RowKey, cx: &mut Context<Self>) {
+        self.multi.clear();
+        self.anchor = matches!(key, RowKey::Host { .. }).then(|| key.clone());
+        self.selected = Some(key);
+        cx.notify();
+    }
+
+    fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if self.multi.is_empty() && self.selected.is_none() && self.anchor.is_none() {
+            return;
+        }
+        self.multi.clear();
+        self.selected = None;
+        self.anchor = None;
+        cx.notify();
+    }
+
     fn select(&mut self, key: RowKey, cx: &mut Context<Self>) {
         if let Some(ix) = self.row_index(&key) {
             self.scroll.scroll_to_item(ix, ScrollStrategy::Center);
         }
-        self.selected = Some(key);
-        cx.notify();
+        self.select_single(key, cx);
+    }
+
+    fn on_host_click(
+        &mut self,
+        key: RowKey,
+        id: HostId,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus.focus(window, cx);
+        let modifiers = event.modifiers();
+        let toggle = modifiers.secondary(cx);
+        let shift = modifiers.shift;
+
+        if !toggle && !shift && event.click_count() >= 2 {
+            self.select_single(key, cx);
+            cx.emit(HostTreeEvent::OpenHost(id));
+            return;
+        }
+
+        if shift {
+            let start = self
+                .anchor
+                .as_ref()
+                .filter(|k| matches!(k, RowKey::Host { .. }))
+                .and_then(|k| self.row_index(k))
+                .or_else(|| {
+                    self.selected
+                        .as_ref()
+                        .filter(|k| matches!(k, RowKey::Host { .. }))
+                        .and_then(|k| self.row_index(k))
+                });
+            if let (Some(i), Some(j)) = (start, self.row_index(&key)) {
+                let (from, to) = (i.min(j), i.max(j));
+                let range_hosts = self.rows[from..=to].iter().filter_map(|r| match &r.key {
+                    RowKey::Host { id, .. } => Some(id.clone()),
+                    _ => None,
+                });
+                let mut next = if toggle {
+                    self.current_selected_hosts()
+                } else {
+                    HashSet::new()
+                };
+                next.extend(range_hosts);
+                if self.anchor.is_none() {
+                    self.anchor = Some(self.rows[i].key.clone());
+                }
+                self.selected = Some(key);
+                if next.len() >= 2 {
+                    self.multi = next;
+                } else {
+                    self.multi.clear();
+                }
+                cx.notify();
+                return;
+            }
+            self.select_single(key, cx);
+            return;
+        }
+
+        if toggle {
+            let mut next = self.current_selected_hosts();
+            let added = if next.remove(&id) {
+                false
+            } else {
+                next.insert(id);
+                true
+            };
+            match next.len() {
+                0 => {
+                    self.multi.clear();
+                    self.selected = None;
+                    self.anchor = None;
+                }
+                1 => {
+                    let only = next.into_iter().next().unwrap();
+                    self.multi.clear();
+                    if added {
+                        self.selected = Some(key.clone());
+                        self.anchor = Some(key);
+                    } else {
+                        self.selected = self.host_row_key(&only);
+                        self.anchor = self.selected.clone();
+                    }
+                }
+                _ => {
+                    self.multi = next;
+                    if added {
+                        self.selected = Some(key.clone());
+                    } else if self.selected.as_ref() == Some(&key) {
+                        self.selected = self
+                            .selected_multi_hosts()
+                            .last()
+                            .and_then(|h| self.host_row_key(h));
+                    }
+                    self.anchor = Some(key);
+                }
+            }
+            cx.notify();
+            return;
+        }
+
+        self.select_single(key, cx);
+    }
+
+    /// 右键落在多选中的主机上时保留多选，落在未选中的行或其他类型的行上时清掉多选并单选它。
+    fn on_row_right_down(&mut self, key: RowKey, cx: &mut Context<Self>) {
+        if let RowKey::Host { id, .. } = &key
+            && self.multi.contains(id)
+        {
+            if self.selected.as_ref() != Some(&key) {
+                self.selected = Some(key);
+                cx.notify();
+            }
+            return;
+        }
+        if !self.multi.is_empty() || self.selected.as_ref() != Some(&key) {
+            self.select_single(key, cx);
+        }
     }
 
     fn set_collapsed(&mut self, group: &GroupId, collapsed: bool, cx: &mut Context<Self>) {
@@ -638,6 +893,9 @@ impl HostTree {
     }
 
     fn on_activate(&mut self, _: &Activate, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.multi.is_empty() {
+            return;
+        }
         match self.selected.clone() {
             Some(RowKey::Host { id, .. }) => cx.emit(HostTreeEvent::OpenHost(id)),
             Some(RowKey::Group(id)) => self.toggle_group(&id, cx),
@@ -657,6 +915,9 @@ impl HostTree {
     }
 
     fn on_edit_selected(&mut self, _: &EditSelected, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.multi.is_empty() {
+            return;
+        }
         match self.selected.clone() {
             Some(RowKey::Host { id, .. }) => host_dialog::open_edit(id, window, cx),
             Some(RowKey::Group(id)) => group_dialog::open_edit(id, window, cx),
@@ -674,12 +935,25 @@ impl HostTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let multi = self.selected_multi_hosts();
+        if multi.len() > 1 {
+            host_dialog::confirm_delete_many(multi, window, cx);
+            return;
+        }
         match self.selected.clone() {
             Some(RowKey::Host { id, .. }) => host_dialog::confirm_delete(id, window, cx),
             Some(RowKey::Group(id)) => group_dialog::confirm_delete(id, window, cx),
             Some(RowKey::Workspace(id)) => workspaces::confirm_delete(id, window, cx),
             _ => {}
         }
+    }
+
+    fn on_clear_selection(&mut self, _: &ClearSelection, _: &mut Window, cx: &mut Context<Self>) {
+        if self.multi.is_empty() && self.selected.is_none() {
+            cx.propagate();
+            return;
+        }
+        self.clear_selection(cx);
     }
 
     // ------------------------------------------------------------ 拖放
@@ -733,6 +1007,100 @@ impl HostTree {
         cx.notify();
     }
 
+    /// 把多台主机按 `ids` 的先后移到 `parent` 下的 `position`；有失败的提示一次。
+    fn move_hosts(
+        &self,
+        ids: &[HostId],
+        parent: Option<GroupId>,
+        position: Position<HostId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let parent_str = parent.as_ref().map(|p| p.as_str().to_string());
+        let mut after = match &position {
+            Position::After(target) => Some(target.clone()),
+            _ => None,
+        };
+        let mut first_placed = false;
+        let mut first_error = None;
+        for id in ids {
+            let step = match &position {
+                Position::Last => Position::Last,
+                Position::Before(target) => Position::Before(target.clone()),
+                Position::After(_) => Position::After(after.clone().unwrap()),
+                Position::First => match &after {
+                    Some(prev) if first_placed => Position::After(prev.clone()),
+                    _ => Position::First,
+                },
+            };
+            match self.store.move_to::<Host>(id, parent_str.clone(), step) {
+                Ok(()) => {
+                    after = Some(id.clone());
+                    first_placed = true;
+                }
+                Err(e) => {
+                    tracing::warn!(host = %id, parent = ?parent, "移动主机失败：{e}");
+                    if first_error.is_none() {
+                        first_error = Some(e);
+                    }
+                }
+            }
+        }
+        if let Some(e) = first_error {
+            crate::notify::error(store_errors::describe(&e), window, cx);
+        }
+    }
+
+    /// 展开“主机”一节与 `group` 及其各级上级分组（批量移到分组后看得到移到了哪里）。
+    fn expand_group_ancestors(&mut self, group: Option<&GroupId>, cx: &mut Context<Self>) {
+        let groups = self.store.list::<Group>();
+        let parent_of = |id: &str| {
+            groups
+                .iter()
+                .find(|g| g.id.as_str() == id)
+                .and_then(|g| g.parent.clone())
+        };
+        let mut chain: Vec<String> = Vec::new();
+        let mut next = group.map(|g| g.as_str().to_string());
+        while let Some(id) = next.filter(|id| groups.iter().any(|g| g.id.as_str() == id)) {
+            if chain.contains(&id) {
+                break;
+            }
+            next = parent_of(&id);
+            chain.push(id);
+        }
+        let mut keys: Vec<&str> = chain.iter().map(String::as_str).collect();
+        keys.push(HOSTS_SECTION);
+        self.set_folded(&keys, false, cx);
+    }
+
+    /// “移到分组…”对话框确认后把多台主机按原来的先后移到目标分组（`None` 为最外层）。
+    pub(super) fn move_hosts_to_group(
+        &mut self,
+        ids: &[HostId],
+        parent: Option<GroupId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target_str = parent.as_ref().map(GroupId::as_str);
+        let to_move: Vec<HostId> = ids
+            .iter()
+            .filter(|id| {
+                self.store
+                    .get::<Host>(id)
+                    .is_some_and(|r| r.parent.as_deref() != target_str)
+            })
+            .cloned()
+            .collect();
+        if to_move.is_empty() {
+            return;
+        }
+        tracing::info!(count = to_move.len(), parent = ?parent, "批量移到分组");
+        self.expand_group_ancestors(parent.as_ref(), cx);
+        self.move_hosts(&to_move, parent, Position::Last, window, cx);
+        self.rebuild(cx);
+    }
+
     fn on_drop(&mut self, dragged: &Dragged, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.drop_target.take();
         self.dragging = false;
@@ -740,22 +1108,18 @@ impl HostTree {
         if let Some(target) = target
             && let Some(plan) = plan_move(dragged, &target, &self.groups, &self.hosts)
         {
-            let result = match plan {
-                Move::Host {
-                    id,
+            match plan {
+                Move::Hosts {
+                    ids,
                     parent,
                     position,
                 } => {
-                    tracing::info!(host = %id, parent = ?parent, "拖动主机");
+                    tracing::info!(count = ids.len(), parent = ?parent, "拖动主机");
                     // 放进折叠的分组后展开它，看得到放到了哪里
                     if let Some(parent) = &parent {
                         self.set_collapsed(parent, false, cx);
                     }
-                    self.store.move_to::<Host>(
-                        &id,
-                        parent.map(|p| p.as_str().to_string()),
-                        position,
-                    )
+                    self.move_hosts(&ids, parent, position, window, cx);
                 }
                 Move::Group {
                     id,
@@ -767,15 +1131,14 @@ impl HostTree {
                     if let Some(parent) = &parent {
                         self.set_collapsed(parent, false, cx);
                     }
-                    self.store.move_to::<Group>(
+                    if let Err(e) = self.store.move_to::<Group>(
                         &id,
                         parent.map(|p| p.as_str().to_string()),
                         position,
-                    )
+                    ) {
+                        crate::notify::error(store_errors::describe(&e), window, cx);
+                    }
                 }
-            };
-            if let Err(e) = result {
-                crate::notify::error(store_errors::describe(&e), window, cx);
             }
         }
         self.rebuild(cx);
@@ -839,8 +1202,40 @@ impl HostTree {
         }
     }
 
-    /// 主机的右键菜单；Telnet、串口主机（`ssh` 为假）没有 SFTP、命令历史，串口没有“复制 IP”。"只用一个通道"的主机
-    /// （`single_channel`）不能以 root 身份打开 SFTP。
+    /// 多选时的短右键菜单：移到分组、导出、分隔线、删除 N 台主机。
+    fn build_multi_host_menu(
+        menu: PopupMenu,
+        this: gpui_kit::WeakEntity<Self>,
+        hosts: Vec<HostId>,
+    ) -> PopupMenu {
+        let count = hosts.len();
+        let move_to_group = {
+            let (this, hosts) = (this.clone(), hosts.clone());
+            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                move_hosts::open(this.clone(), hosts.clone(), window, cx)
+            }
+        };
+        let export = {
+            let hosts = hosts.clone();
+            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                crate::backup_ui::open_export(hosts.clone(), window, cx)
+            }
+        };
+        let delete = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            host_dialog::confirm_delete_many(hosts.clone(), window, cx)
+        };
+        menu.item(PopupMenuItem::new(t!("hosts.menu.move_to_group")).on_click(move_to_group))
+            .item(PopupMenuItem::new(t!("hosts.menu.export")).on_click(export))
+            .separator()
+            .item(
+                PopupMenuItem::new(t!("hosts.menu.delete_many", count = count))
+                    .action(Box::new(DeleteSelected))
+                    .on_click(delete),
+            )
+    }
+
+    /// 主机的右键菜单；多选时换成短菜单。Telnet、串口主机（`ssh` 为假）没有 SFTP、命令历史，串口没有“复制 IP”。
+    /// "只用一个通道"的主机（`single_channel`）不能以 root 身份打开 SFTP。
     fn host_menu(
         this: gpui_kit::WeakEntity<Self>,
         id: HostId,
@@ -849,6 +1244,13 @@ impl HostTree {
         single_channel: bool,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
         move |menu, _, cx| {
+            let multi = this
+                .upgrade()
+                .map(|tree| tree.read(cx).selected_multi_hosts())
+                .unwrap_or_default();
+            if multi.len() > 1 && multi.contains(&id) {
+                return Self::build_multi_host_menu(menu, this.clone(), multi);
+            }
             // 打开菜单时读取，地址是最新的
             let address = AppState::store(cx)
                 .get::<Host>(&id)
@@ -1192,7 +1594,7 @@ impl HostTree {
             )),
             _ => None,
         };
-        let selected = self.selected.as_ref() == Some(&row.key);
+        let selected = self.is_row_selected(&row.key);
         // 搜索结果是平铺的，看不出分组：不能拖动
         let searching = !self.search.read(cx).value().trim().is_empty();
         let target = self
@@ -1242,17 +1644,18 @@ impl HostTree {
                 .on_drop(cx.listener(|this, dragged: &Dragged, window, cx| {
                     this.on_drop(dragged, window, cx)
                 }))
-                // 右键的行就是菜单作用的行：菜单开着时按 Delete、F2 也作用于它（菜单自己拿着焦点，这里不抢）
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, _| {
+                        this.row_mouse_down = true;
+                    }),
+                )
+                // 右键的行就是菜单作用的行：多选中的主机保留多选，其余行清掉多选并单选它（菜单自己拿着焦点，这里不抢）
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener({
                         let key = row.key.clone();
-                        move |this, _, _, cx| {
-                            if this.selected.as_ref() != Some(&key) {
-                                this.selected = Some(key.clone());
-                                cx.notify();
-                            }
-                        }
+                        move |this, _, _, cx| this.on_row_right_down(key.clone(), cx)
                     }),
                 );
         // 插到前面 / 后面的插入线（2 像素的指示线是物理边界）
@@ -1316,9 +1719,12 @@ impl HostTree {
                             .text_color(theme.muted_foreground)
                             .child(count.to_string()),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         this.focus.focus(window, cx);
-                        this.selected = Some(key.clone());
+                        if event.modifiers().secondary(cx) || event.modifiers().shift {
+                            return;
+                        }
+                        this.select_single(key.clone(), cx);
                         this.toggle_section(&key, cx);
                     }));
                 if row.key == RowKey::Local {
@@ -1367,11 +1773,13 @@ impl HostTree {
                         let id = id.clone();
                         move |this, event: &ClickEvent, window, cx| {
                             this.focus.focus(window, cx);
-                            this.selected = Some(key.clone());
+                            if event.modifiers().secondary(cx) || event.modifiers().shift {
+                                return;
+                            }
+                            this.select_single(key.clone(), cx);
                             if event.click_count() >= 2 {
                                 cx.emit(HostTreeEvent::OpenWorkspace(id.clone()));
                             }
-                            cx.notify();
                         }
                     }))
                     .context_menu(Self::workspace_menu(this, id))
@@ -1457,11 +1865,13 @@ impl HostTree {
                         let key = key.clone();
                         move |this, event: &ClickEvent, window, cx| {
                             this.focus.focus(window, cx);
-                            this.selected = Some(row_key.clone());
+                            if event.modifiers().secondary(cx) || event.modifiers().shift {
+                                return;
+                            }
+                            this.select_single(row_key.clone(), cx);
                             if event.click_count() >= 2 {
                                 cx.emit(HostTreeEvent::OpenLocal(key.clone()));
                             }
-                            cx.notify();
                         }
                     }))
                     .context_menu(Self::local_menu(this, key, is_default, shown))
@@ -1510,17 +1920,26 @@ impl HostTree {
                 )
                 .on_click(cx.listener({
                     let id = id.clone();
-                    move |this, _, window, cx| {
+                    move |this, event: &ClickEvent, window, cx| {
                         this.focus.focus(window, cx);
-                        this.selected = Some(RowKey::Group(id.clone()));
+                        if event.modifiers().secondary(cx) || event.modifiers().shift {
+                            return;
+                        }
+                        this.select_single(RowKey::Group(id.clone()), cx);
                         this.toggle_group(&id, cx);
                     }
                 }))
                 .when(!searching, |el| {
                     el.on_drag(Dragged::Group(id.clone()), {
                         let this = cx.entity().downgrade();
+                        let key = RowKey::Group(id.clone());
                         move |_, _, window, cx| {
-                            let _ = this.update(cx, |this, cx| this.start_drag(cx));
+                            let _ = this.update(cx, |this, cx| {
+                                if !this.multi.is_empty() {
+                                    this.select_single(key.clone(), cx);
+                                }
+                                this.start_drag(cx);
+                            });
                             let preview = cx.new(|_| DragPreview(drag_label.clone()));
                             EscapeCancels::wrap(preview, window, cx)
                         }
@@ -1546,7 +1965,16 @@ impl HostTree {
                 let ssh =
                     record.is_none_or(|h| h.doc.protocol == termlet_core::model::Protocol::Ssh);
                 let single_channel = record.is_some_and(|h| h.doc.ssh.single_channel);
-                let drag_label = SharedString::from(name.clone());
+                let dragged_hosts = if self.multi.contains(&id) {
+                    self.selected_multi_hosts()
+                } else {
+                    vec![id.clone()]
+                };
+                let drag_label = if dragged_hosts.len() > 1 {
+                    t!("hosts.drag_many", count = dragged_hosts.len())
+                } else {
+                    SharedString::from(name.clone())
+                };
                 let this = cx.entity().downgrade();
                 let two_lines = address.is_some();
                 el.child(
@@ -1637,19 +2065,21 @@ impl HostTree {
                     let key = row.key.clone();
                     let id = id.clone();
                     move |this, event: &ClickEvent, window, cx| {
-                        this.focus.focus(window, cx);
-                        this.selected = Some(key.clone());
-                        if event.click_count() >= 2 {
-                            cx.emit(HostTreeEvent::OpenHost(id.clone()));
-                        }
-                        cx.notify();
+                        this.on_host_click(key.clone(), id.clone(), event, window, cx);
                     }
                 }))
                 .when(!searching, |el| {
-                    el.on_drag(Dragged::Host(id.clone()), {
+                    el.on_drag(Dragged::Hosts(dragged_hosts), {
                         let this = this.clone();
+                        let key = row.key.clone();
+                        let id = id.clone();
                         move |_, _, window, cx| {
-                            let _ = this.update(cx, |this, cx| this.start_drag(cx));
+                            let _ = this.update(cx, |this, cx| {
+                                if !this.multi.contains(&id) && !this.multi.is_empty() {
+                                    this.select_single(key.clone(), cx);
+                                }
+                                this.start_drag(cx);
+                            });
                             let preview = cx.new(|_| DragPreview(drag_label.clone()));
                             EscapeCancels::wrap(preview, window, cx)
                         }
@@ -1938,6 +2368,17 @@ impl Render for HostTree {
                     .on_action(cx.listener(Self::on_toggle_group))
                     .on_action(cx.listener(Self::on_edit_selected))
                     .on_action(cx.listener(Self::on_delete_selected))
+                    .on_action(cx.listener(Self::on_clear_selection))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            if std::mem::take(&mut this.row_mouse_down) {
+                                return;
+                            }
+                            this.focus.focus(window, cx);
+                            this.clear_selection(cx);
+                        }),
+                    )
                     .child(list)
                     .vertical_scrollbar(&self.scroll),
             )
@@ -2019,6 +2460,9 @@ fn copy_name(name: &str, taken: &std::collections::HashSet<String>) -> String {
         .find(|candidate| !taken.contains(candidate))
         .unwrap_or(first)
 }
+
+#[cfg(test)]
+mod multi_tests;
 
 #[cfg(test)]
 mod tests {

@@ -519,7 +519,8 @@ pub fn is_self_or_ancestor(
 /// 正在拖动的条目。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dragged {
-    Host(HostId),
+    /// 一台或多台主机（按树中原来的先后排列）
+    Hosts(Vec<HostId>),
     Group(GroupId),
 }
 
@@ -553,7 +554,7 @@ pub fn drop_target(
     let place = match (&row.key, &row.kind, dragged) {
         (RowKey::TopLevel | RowKey::Hosts, _, _) => DropPlace::Into,
         (RowKey::Favorites, _, _) | (RowKey::Host { favorite: true, .. }, _, _) => return None,
-        (RowKey::Group(_), _, Dragged::Host(_)) => DropPlace::Into,
+        (RowKey::Group(_), _, Dragged::Hosts(_)) => DropPlace::Into,
         (RowKey::Group(target), RowKind::Group { collapsed, .. }, Dragged::Group(moving)) => {
             let place = if y < 0.25 {
                 DropPlace::Before
@@ -571,8 +572,8 @@ pub fn drop_target(
             }
             place
         }
-        (RowKey::Host { id, .. }, _, Dragged::Host(moving)) => {
-            if id == moving {
+        (RowKey::Host { id, .. }, _, Dragged::Hosts(moving)) => {
+            if moving.is_empty() || moving.contains(id) {
                 return None;
             }
             if y < 0.5 {
@@ -592,8 +593,8 @@ pub fn drop_target(
 /// 放下后的移动：移到哪个分组（`None` 为最外层）、排在哪里。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Move {
-    Host {
-        id: HostId,
+    Hosts {
+        ids: Vec<HostId>,
         parent: Option<GroupId>,
         position: Position<HostId>,
     },
@@ -611,8 +612,9 @@ pub fn plan_move(
     hosts: &[Record<Host>],
 ) -> Option<Move> {
     match (dragged, &target.row, target.place) {
-        (Dragged::Host(id), RowKey::TopLevel | RowKey::Hosts, _) => Some(Move::Host {
-            id: id.clone(),
+        (Dragged::Hosts(ids), _, _) if ids.is_empty() => None,
+        (Dragged::Hosts(ids), RowKey::TopLevel | RowKey::Hosts, _) => Some(Move::Hosts {
+            ids: ids.clone(),
             parent: None,
             position: Position::Last,
         }),
@@ -621,12 +623,15 @@ pub fn plan_move(
             parent: None,
             position: Position::Last,
         }),
-        (Dragged::Host(id), RowKey::Group(group), _) => Some(Move::Host {
-            id: id.clone(),
+        (Dragged::Hosts(ids), RowKey::Group(group), _) => Some(Move::Hosts {
+            ids: ids.clone(),
             parent: Some(group.clone()),
             position: Position::Last,
         }),
-        (Dragged::Host(id), RowKey::Host { id: beside, .. }, place) => {
+        (Dragged::Hosts(ids), RowKey::Host { id: beside, .. }, place) => {
+            if ids.contains(beside) {
+                return None;
+            }
             let parent = hosts
                 .iter()
                 .find(|h| &h.id == beside)?
@@ -634,8 +639,8 @@ pub fn plan_move(
                 .clone()
                 .map(GroupId::from_raw)
                 .filter(|g| groups.iter().any(|r| &r.id == g));
-            Some(Move::Host {
-                id: id.clone(),
+            Some(Move::Hosts {
+                ids: ids.clone(),
                 parent,
                 position: if place == DropPlace::Before {
                     Position::Before(beside.clone())
@@ -1049,14 +1054,14 @@ mod tests {
                 .clone()
         };
 
-        let host = Dragged::Host(HostId::from_raw("h2"));
+        let host = Dragged::Hosts(vec![HostId::from_raw("h2")]);
         // 主机拖到分组上：放进去
         let target = drop_target(&host, &row("a"), 0.1, &groups).unwrap();
         assert_eq!(target.place, DropPlace::Into);
         assert_eq!(
             plan_move(&host, &target, &groups, &hosts),
-            Some(Move::Host {
-                id: HostId::from_raw("h2"),
+            Some(Move::Hosts {
+                ids: vec![HostId::from_raw("h2")],
                 parent: Some(GroupId::from_raw("a")),
                 position: Position::Last
             })
@@ -1065,8 +1070,8 @@ mod tests {
         let target = drop_target(&host, &row("h1"), 0.3, &groups).unwrap();
         assert_eq!(
             plan_move(&host, &target, &groups, &hosts),
-            Some(Move::Host {
-                id: HostId::from_raw("h2"),
+            Some(Move::Hosts {
+                ids: vec![HostId::from_raw("h2")],
                 parent: Some(GroupId::from_raw("a")),
                 position: Position::Before(HostId::from_raw("h1"))
             })
@@ -1124,12 +1129,12 @@ mod tests {
             })
         );
         let heading = heading(RowKey::Hosts, hosts.len(), false);
-        let h1 = Dragged::Host(HostId::from_raw("h1"));
+        let h1 = Dragged::Hosts(vec![HostId::from_raw("h1")]);
         let target = drop_target(&h1, &heading, 0.5, &groups).unwrap();
         assert_eq!(
             plan_move(&h1, &target, &groups, &hosts),
-            Some(Move::Host {
-                id: HostId::from_raw("h1"),
+            Some(Move::Hosts {
+                ids: vec![HostId::from_raw("h1")],
                 parent: None,
                 position: Position::Last
             })
@@ -1138,10 +1143,30 @@ mod tests {
         let target = drop_target(&h1, &row("h2"), 0.7, &groups).unwrap();
         assert_eq!(
             plan_move(&h1, &target, &groups, &hosts),
-            Some(Move::Host {
-                id: HostId::from_raw("h1"),
+            Some(Move::Hosts {
+                ids: vec![HostId::from_raw("h1")],
                 parent: None,
                 position: Position::After(HostId::from_raw("h2"))
+            })
+        );
+
+        // 拖动多台主机：放在任意一台被选中的主机自己身上不动；放在分组、最外层或其他主机前后时保留列表顺序
+        let many = Dragged::Hosts(vec![HostId::from_raw("h1"), HostId::from_raw("h2")]);
+        assert!(
+            drop_target(&many, &row("h1"), 0.3, &groups).is_none(),
+            "不能放在多选中的主机自己身上"
+        );
+        assert!(
+            drop_target(&many, &row("h2"), 0.7, &groups).is_none(),
+            "不能放在多选中的另一台主机身上"
+        );
+        let target = drop_target(&many, &row("b"), 0.5, &groups).unwrap();
+        assert_eq!(
+            plan_move(&many, &target, &groups, &hosts),
+            Some(Move::Hosts {
+                ids: vec![HostId::from_raw("h1"), HostId::from_raw("h2")],
+                parent: Some(GroupId::from_raw("b")),
+                position: Position::Last
             })
         );
     }
