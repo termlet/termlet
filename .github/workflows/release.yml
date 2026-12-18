@@ -1,6 +1,5 @@
 # 发布：推送 v* 标签时测试、构建 Windows x64 与 arm64、Linux x64 与 arm64、macOS arm64 与 x64 的发布版，经用户批准后签名、
-# 生成构建来源证明并发布到下载站 dl.termlet.dev（R2）与本仓库的 GitHub Releases，最后让官网重建。arm64 的 Windows、
-# Linux 是实验版（没有真机，只在 CI 上编译、测试）。
+# 生成构建来源证明并发布到下载站 dl.termlet.dev（R2）与本仓库的 GitHub Releases，最后让官网重建。
 #
 # 发版前先运行 node scripts/release.mjs prepare <版本>（改版本号，把更新日志最上面“未发布”的一节改成版本号与日期），
 # 提交、推送，再推送标签 v<版本>。各 job：
@@ -8,8 +7,8 @@
 #                  在这里失败，不白跑构建），在日志中打印 GitHub Release 的说明。
 #   windows-test、sshd  Windows 的全量 clippy 与测试、Linux 上连 sshd 的集成测试（与推送到 main 时 ci.yml 跑的相同）。
 #   windows、linux、macos  各平台的打包，等上面三个都通过。这几个 job（连同测试）只有 contents: read，不接触
-#                  任何秘密：依赖的构建脚本只在这里运行。arm64 的打包 job 先在 arm64 上跑核心测试（与 arm64.yml 相同）；
-#                  它是实验版，不挡 x64 与 macOS 的发布：失败（continue-on-error）不算运行失败，只是没有它的产物，这一版
+#                  任何秘密：依赖的构建脚本只在这里运行。arm64 的打包 job 先在 arm64 上跑核心测试（与 arm64.yml 相同），
+#                  失败不挡 x64 与 macOS 的发布：设为 continue-on-error，失败不算运行失败，只是没有它的产物，这一版
 #                  不出那个 arm64 的清单与包（下载站上原有的不动，arm64 的客户端停在旧版本）。各自把上传的产物 zip 的
 #                  SHA-256（upload-artifact 的 artifact-digest）作为 job 的输出交给 release job。
 #   release        签名与发布，只在推送 v* 标签时运行。用 GitHub Environment `release`：要用户在网页或手机上批准（Required
@@ -32,9 +31,9 @@
 #                 相同，sign 核对其中的 Termlet.exe 内置了公钥，以后有了代码签名证书时在本机签名其中的程序后
 #                 build --stage 重新打安装包与便携版）
 #   windows-arm64 termlet-<版本>-win-arm64.exe、termlet-<版本>-win-arm64-portable.zip，latest-arm64.yml，stage-arm64/
-#                 （实验版，job 失败时没有这个产物）
+#                 （job 失败不挡发布，失败时没有这个产物）
 #   linux-x64     termlet-<版本>-linux-x64.tar.gz、.deb、.rpm、.AppImage，latest-linux.yml（依次列出这四个）
-#   linux-arm64   termlet-<版本>-linux-arm64.tar.gz、.deb、.rpm、.AppImage，latest-linux-arm64.yml（实验版，同上）
+#   linux-arm64   termlet-<版本>-linux-arm64.tar.gz、.deb、.rpm、.AppImage，latest-linux-arm64.yml（同上，job 失败时没有这个产物）
 #   macos-arm64   termlet-<版本>-mac-arm64.zip、latest-mac.yml
 #   macos-x64     termlet-<版本>-mac-x64.zip、latest-mac-x64.yml（Intel，在 Apple 芯片的运行器上交叉编译）
 # 安装包与其中的程序都没有代码签名；macOS 只做 ad-hoc 签名（没有开发者证书、不公证）。
@@ -98,7 +97,7 @@ jobs:
 
   # x64 在 windows-2025 上、arm64 在 windows-11-arm 上各自原生编译（先核对 Rust 工具链的主机就是这个架构），打包的
   # 步骤相同：release.mjs build --arch 按架构取暂存目录名、包名与清单名，并核对程序的 PE 头是这个架构的。
-  # arm64 先跑核心测试；它是实验版，失败不算运行失败（continue-on-error），只是没有 windows-arm64 的产物
+  # arm64 先跑核心测试；失败不挡发布（continue-on-error，不算运行失败），只是没有 windows-arm64 的产物
   windows:
     name: Windows ${{ matrix.arch }}
     needs: [check, windows-test, sshd]

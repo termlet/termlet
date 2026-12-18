@@ -27,10 +27,11 @@
 // （与 <目录>\stage-arm64）用它们重新打安装包与便携版 zip、重写 latest.yml（与 latest-arm64.yml；installer.nsi 加
 // !finalize、!uninstfinalize 给安装包与卸载程序签名，要 NSIS 3.08 以上）；CI 打的安装包与 zip 中是没签名的程序。
 //
-// 架构：Windows、Linux 各出 x64 与 arm64（arm64 是实验版：没有真机，只在 CI 上编译、测试），macOS 只出 arm64。
-// 包名带架构（termlet-<版本>-win-arm64.exe、-linux-arm64.deb 等，与 x64 的写法相同）；版本描述文件按架构分开，
-// x64 的沿用最初的 latest.yml、latest-linux.yml（已发布的 x64 客户端读它们，内容也只列 x64 的包），arm64 的是
-// latest-arm64.yml、latest-linux-arm64.yml（见 manifestName，与应用的 metadata_file_for 相同）。
+// 架构：Windows、Linux、macOS 各出 x64 与 arm64。
+// 包名带架构（termlet-<版本>-win-arm64.exe、-linux-arm64.deb、-mac-x64.zip 等）；版本描述文件按架构分开，
+// Windows、Linux 的 x64 沿用最初的 latest.yml、latest-linux.yml（已发布的 x64 客户端读它们，内容也只列 x64 的包），
+// arm64 的是 latest-arm64.yml、latest-linux-arm64.yml；macOS 反过来，latest-mac.yml 留给 arm64，Intel 版是
+// latest-mac-x64.yml（见 manifestName，与应用的 metadata_file_for 相同）。
 //
 // 用法：
 //   node scripts/release.mjs prepare <版本> [--date YYYY-MM-DD] [--dry-run]
@@ -77,8 +78,8 @@
 //       本机发布用：用 GitHub CLI（gh，要先登录）下载 release.yml 一次成功运行的产物（CI_ARTIFACTS）：Windows x64、arm64
 //       的安装包、便携版、latest.yml / latest-arm64.yml 与暂存目录（stage / stage-arm64），Linux x64、arm64 的 tar.gz、
 //       deb、rpm、AppImage 与 latest-linux.yml / latest-linux-arm64.yml，macOS 的包与 latest-mac.yml，都放进输出目录
-//       （默认 <cargo 的 target 目录>/dist/<标签>）。仓库默认是 GITHUB_REPOSITORY 或 termlet/termlet。arm64 是实验版，
-//       不挡 x64 与 macOS 的发布：release.yml 中 arm64 的 job 失败不算运行失败（continue-on-error），这时没有它的产物，
+//       （默认 <cargo 的 target 目录>/dist/<标签>）。仓库默认是 GITHUB_REPOSITORY 或 termlet/termlet。Windows、Linux 的
+//       arm64 job 失败不挡 x64 与 macOS 的发布：release.yml 中设为 continue-on-error，失败不算运行失败，这时没有它的产物，
 //       fetch 警告后只取其余的，这一版就不出那个 arm64 的清单与包（sign、publish 照目录中有的做；下载站上原有的 arm64
 //       清单不动，arm64 的客户端停在旧版本）；加 --require-arm64 时 arm64 的产物也必需。核对：取到的各平台的包
 //       （PACKAGES）与清单齐全、版本一致、每份清单列出的正是它该列的包，暂存目录中的程序是它那个架构的；运行用的工作流是
@@ -203,14 +204,14 @@ const REPO = process.env.GITHUB_REPOSITORY || 'termlet/termlet'
 const CI_WORKFLOW = 'release.yml'
 const CI_WORKFLOW_PATH = `.github/workflows/${CI_WORKFLOW}`
 /**
- * release.yml 的产物与其中的包所属的平台（PACKAGES 中按它分）。experimental 的是实验版（arm64）：它的 job 失败时
- * 不算运行失败、没有产物，fetch 警告后跳过（--require-arm64 时也必需）；其余的都必需。
+ * release.yml 的产物与其中的包所属的平台（PACKAGES 中按它分）。optional 的（Windows、Linux 的 arm64）在 job 失败或
+ * 被跳过时不挡发布（不算运行失败、没有产物），fetch / collect 警告后跳过（--require-arm64 时也必需）；其余的都必需。
  */
 const CI_ARTIFACTS = [
   { name: 'windows-x64', platform: 'win-x64' },
-  { name: 'windows-arm64', platform: 'win-arm64', experimental: true },
+  { name: 'windows-arm64', platform: 'win-arm64', optional: true },
   { name: 'linux-x64', platform: 'linux-x64' },
-  { name: 'linux-arm64', platform: 'linux-arm64', experimental: true },
+  { name: 'linux-arm64', platform: 'linux-arm64', optional: true },
   { name: 'macos-arm64', platform: 'mac-arm64' },
   { name: 'macos-x64', platform: 'mac-x64' },
 ]
@@ -988,17 +989,17 @@ function manifestName(platform) {
 }
 
 /**
- * 这一版没有的实验版（arm64）清单：提示不出它们与其中的包（下载站上原有的不动，那个架构的客户端停在旧版本）；
+ * 这一版没有的可选（Windows、Linux arm64）清单：提示不出它们与其中的包（下载站上原有的不动，那个架构的客户端停在旧版本）；
  * --require-arm64 时报错。sign、publish 调用。
  */
 function checkArm64Manifests(manifests, values) {
-  const missing = CI_ARTIFACTS.filter((a) => a.experimental)
+  const missing = CI_ARTIFACTS.filter((a) => a.optional)
     .map((a) => manifestName(a.platform))
     .filter((m) => !manifests.includes(m))
   if (missing.length === 0) return
   if (values['require-arm64']) fail(`没有 ${missing.join('、')}（加了 --require-arm64）`)
   console.log(
-    `注意：这一版没有 ${missing.join('、')}（arm64 是实验版）：不出它们与其中的包，下载站上原有的不动，` +
+    `注意：这一版没有 ${missing.join('、')}（arm64 的 job 失败或被跳过时不挡发布）：不出它们与其中的包，下载站上原有的不动，` +
       '那个架构的客户端停在旧版本',
   )
 }
@@ -1297,7 +1298,7 @@ function extractZip(zip, dir, entries = []) {
 }
 
 /**
- * 这次运行要下载的产物：必需的都要有；实验版（arm64）的缺了（它的 job 失败或被跳过）时跳过，加 --require-arm64 时
+ * 这次运行要下载的产物：必需的都要有；可选（Windows、Linux arm64）的缺了（它的 job 失败或被跳过）时跳过，加 --require-arm64 时
  * 也必需。返回 { chosen: [{ spec, artifact }], skipped: [spec] }；缺了必需的时抛出。
  */
 function chooseArtifacts(listed, values) {
@@ -1307,20 +1308,20 @@ function chooseArtifacts(listed, values) {
   for (const spec of CI_ARTIFACTS) {
     const artifact = byName.get(spec.name)
     if (artifact) chosen.push({ spec, artifact })
-    else if (spec.experimental && !values['require-arm64']) skipped.push(spec)
+    else if (spec.optional && !values['require-arm64']) skipped.push(spec)
     else {
-      const why = spec.experimental ? '（加了 --require-arm64）' : ''
+      const why = spec.optional ? '（加了 --require-arm64）' : ''
       throw new Error(`这次运行没有产物 ${spec.name}${why}`)
     }
   }
   return { chosen, skipped }
 }
 
-/** 跳过的实验版产物：明确警告这一版不出它们的清单与包 */
+/** 跳过的可选产物（Windows、Linux arm64）：明确警告这一版不出它们的清单与包 */
 function warnSkipped(skipped) {
   for (const spec of skipped) {
     console.log(
-      `警告：这次运行没有 ${spec.name} 的产物（arm64 是实验版，它的 job 失败或被跳过时不挡发布）：` +
+      `警告：这次运行没有 ${spec.name} 的产物（arm64 的 job 失败或被跳过时不挡发布）：` +
         `这一版不出 ${spec.platform} 的包与 ${manifestName(spec.platform)}，下载站上原有的这份清单不动，` +
         `${spec.platform} 的客户端停在旧版本。要求 arm64 时加 --require-arm64`,
     )
@@ -2799,10 +2800,10 @@ function selftest() {
     if (!m || !names[m[2]]) fail(`PACKAGES 中的 ${suffix} 不是发布的包名`)
     if (!CI_ARTIFACTS.some((a) => a.platform === m[2])) fail(`${suffix} 不属于 CI_ARTIFACTS 中的任何产物`)
   }
-  // 只有 Windows、Linux 的 arm64 是实验版（缺了不挡发布）；x64 与 macOS 必需
+  // 只有 Windows、Linux 的 arm64 是可选的（job 失败或被跳过时不挡发布）；x64 与 macOS 必需
   for (const a of CI_ARTIFACTS) {
-    const experimental = ['win-arm64', 'linux-arm64'].includes(a.platform)
-    if (Boolean(a.experimental) !== experimental) fail(`${a.name} 的 experimental 应为 ${experimental}`)
+    const optional = ['win-arm64', 'linux-arm64'].includes(a.platform)
+    if (Boolean(a.optional) !== optional) fail(`${a.name} 的 optional 应为 ${optional}`)
   }
   // S3 请求的签名：AWS 的签名测试样例（botocore 的 aws4_testsuite：get-vanilla、get-vanilla-query-order-key-case、
   // post-x-www-form-urlencoded），密钥是样例中公开的示例值

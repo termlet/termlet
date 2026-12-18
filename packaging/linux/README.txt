@@ -10,9 +10,9 @@ dev.termlet.Termlet.desktop（指向这个目录中的 Termlet），把图标复
 链接为 ~/.local/bin/termlet。程序留在这个目录中：移动目录后重新运行 ./install.sh；./install.sh --uninstall 删除菜单项、
 图标与链接。也可以手动：把 share/ 下的文件复制到 ~/.local/share/，再把菜单项中的 Exec= 改成 Termlet 的完整路径。
 
-要求：x86-64（文件名带 linux-x64 的包）或 ARM64（带 linux-arm64 的包，实验版：没有真机，只在 CI 上编译、测试过），
-glibc 2.35 以上（Ubuntu 22.04、Debian 12 及更新的发行版），X11 或 Wayland 的桌面会话；运行时用到
-libxcb、libxkbcommon、libxkbcommon-x11 与显卡驱动（Vulkan，Mesa 或显卡厂商的驱动；没有 Vulkan 时尝试 OpenGL ES）。
+要求：x86-64（文件名带 linux-x64 的包）或 ARM64（带 linux-arm64 的包），glibc 2.35 以上（Ubuntu 22.04、Debian 12
+及更新的发行版），X11 或 Wayland 的桌面会话；运行时用到 libxcb、libxkbcommon、libxkbcommon-x11 与显卡驱动
+（Vulkan，Mesa 或显卡厂商的驱动；没有 Vulkan 时尝试 OpenGL ES）。
 Debian / Ubuntu 上缺少时：sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 mesa-vulkan-drivers
 
 数据在 ~/.config/termlet。密码、私钥加密后保存，主密钥放在系统的 Secret Service（GNOME 钥匙串、KWallet 等）中；
@@ -41,10 +41,9 @@ to ~/.local/share/icons/hicolor and links the command-line tool as ~/.local/bin/
 directory: run ./install.sh again after moving it; ./install.sh --uninstall removes the entry, icons and link. To do it
 by hand, copy the files under share/ to ~/.local/share/ and set Exec= in the desktop entry to the full path of Termlet.
 
-Requirements: x86-64 (packages named linux-x64) or ARM64 (packages named linux-arm64, experimental: no real hardware,
-only built and tested in CI), glibc 2.35 or later (Ubuntu 22.04, Debian 12 and newer), an X11 or Wayland desktop session;
-at run time it uses libxcb, libxkbcommon, libxkbcommon-x11 and a graphics driver (Vulkan, from Mesa or your GPU
-vendor; without Vulkan it tries OpenGL ES).
+Requirements: x86-64 (packages named linux-x64) or ARM64 (packages named linux-arm64), glibc 2.35 or later
+(Ubuntu 22.04, Debian 12 and newer), an X11 or Wayland desktop session; at run time it uses libxcb, libxkbcommon,
+libxkbcommon-x11 and a graphics driver (Vulkan, from Mesa or your GPU vendor; without Vulkan it tries OpenGL ES).
 If something is missing on Debian / Ubuntu: sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 mesa-vulkan-drivers
 
 Data lives in ~/.config/termlet. Passwords and private keys are stored encrypted; the master key goes into the

@@ -32,11 +32,10 @@ Termlet 是 SSH 客户端，支持 Windows、macOS（Apple 芯片与 Intel）与
 | macOS（Apple 芯片） | `.zip`（其中是 Termlet.app） | macOS 11 及以上 |
 | macOS（Intel） | `.zip`（其中是 Termlet.app） | macOS 11 及以上 |
 | Linux x64 | `.deb`、`.rpm`、`.AppImage`、`.tar.gz` | glibc 2.35 及以上（Ubuntu 22.04、Debian 12 起），X11 或 Wayland |
-| Windows arm64（实验版） | 同 Windows x64 | arm64 的 Windows 10 1809 及以上 |
-| Linux arm64（实验版） | 同 Linux x64 | 同 Linux x64 |
+| Windows arm64 | 同 Windows x64 | arm64 的 Windows 10 1809 及以上 |
+| Linux arm64 | 同 Linux x64 | 同 Linux x64 |
 
 - 下载：官网的[下载页](https://termlet.dev/download/)，备用 GitHub 上的 [Releases](https://github.com/termlet/termlet/releases/latest)。
-- arm64 版是实验版：没有真机，只在 CI 的 arm64 运行器上编译、跑核心测试。
 - 遇到问题请在 [Issues](https://github.com/termlet/termlet/issues) 中反馈。
 - 各平台的安装方式、数据目录、更新与卸载，见[用户指南](docs/guide.md#安装)。
 

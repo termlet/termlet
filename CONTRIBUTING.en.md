@@ -165,7 +165,7 @@ Building, signing and publishing all happen on GitHub Actions; see the comments 
    - the macOS Termlet.app (zip, ad-hoc signed);
    - each with its version file (`latest.yml`, `latest-arm64.yml`, `latest-linux.yml`, `latest-linux-arm64.yml`, `latest-mac.yml`, `latest-mac-x64.yml`), kept as build artifacts for 14 days.
 
-   None of these steps touch any secret. The arm64 jobs run the core tests on arm64 runners before packaging; being experimental, a failure there doesn't hold back the x64 and macOS release, and that version ships without the arm64 version file and packages (the ones already on the download site stay, and arm64 clients stay on the older version).
+   None of these steps touch any secret. The arm64 jobs run the core tests on arm64 runners before packaging; a failure there doesn't hold back the x64 and macOS release, and that version ships without the arm64 version file and packages (the ones already on the download site stay, and arm64 clients stay on the older version).
 3. **Approve**: the `release` environment needs a maintainer's approval on the web or on a phone; only then does the signing and publishing job get the secrets and start. It:
    - first checks the artifacts against the digests reported by the build jobs (before touching any secret);
    - signs the version files and `SHA256SUMS` with the current key, and creates build provenance attestations;

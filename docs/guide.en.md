@@ -37,15 +37,13 @@
 | macOS (Apple silicon) | `termlet-<version>-mac-arm64.zip` (contains Termlet.app) | macOS 11 or later |
 | macOS (Intel) | `termlet-<version>-mac-x64.zip` (contains Termlet.app) | macOS 11 or later |
 | Linux x64 | `termlet-<version>-linux-x64.deb`, `.rpm`, `.AppImage` or `.tar.gz` (pick one) | glibc 2.35 or later (Ubuntu 22.04, Debian 12 and newer), an X11 or Wayland desktop session |
-| Windows arm64 (experimental) | `termlet-<version>-win-arm64.exe` (setup wizard), `termlet-<version>-win-arm64-portable.zip` (portable) | Windows 10 1809 or later on arm64 (Windows 11 on Arm and so on); experimental: no real hardware, tested in CI only |
-| Linux arm64 (experimental) | `termlet-<version>-linux-arm64.deb`, `.rpm`, `.AppImage` or `.tar.gz` | Same as Linux x64; experimental: no real hardware, tested in CI only |
+| Windows arm64 | `termlet-<version>-win-arm64.exe` (setup wizard), `termlet-<version>-win-arm64-portable.zip` (portable) | Windows 10 1809 or later on arm64 (Windows 11 on Arm and so on) |
+| Linux arm64 | `termlet-<version>-linux-arm64.deb`, `.rpm`, `.AppImage` or `.tar.gz` | Same as Linux x64 |
 
 - Download from the [download page](https://termlet.dev/en/download/) of the website (mirror: [Releases](https://github.com/termlet/termlet/releases/latest) on GitHub).
 - To build the packages from source yourself, see [Releasing (maintainers)](../CONTRIBUTING.en.md#releasing-maintainers).
 - Please report problems in [Issues](https://github.com/termlet/termlet/issues).
-- The arm64 versions for Windows and Linux are experimental:
-  - There is no arm64 hardware to test on, so they are only built and run through the core tests on GitHub Actions' arm64 runners.
-  - The packages are the same as the x64 ones (just with arm64 programs), with `arm64` instead of `x64` in the file names, and the x64 instructions below apply to them too.
+- The arm64 packages for Windows and Linux are the same as the x64 ones (just with arm64 programs), with `arm64` instead of `x64` in the file names, and the x64 instructions below apply to them too.
 - The x64 Windows version also runs on Windows 11 on Arm through emulation and keeps updating to the x64 installer. To switch to the arm64 version, just run the arm64 setup wizard (it installs to the same place and your data is kept).
 
 ### Windows
@@ -2072,7 +2070,6 @@ termlet exec <host> --input ./nginx.conf "sudo tee /etc/nginx/nginx.conf >/dev/n
   - On macOS, quitting from the Dock or when shutting down or logging out asks first if connections are open or transfers unfinished, which cancels the shutdown or logout (do it again once Termlet has quit).
   - On macOS, the two shortcut presets, which copy Windows clients, aren't offered.
   - macOS comes in Apple silicon and Intel builds, and Linux comes in x64 and arm64 (tar.gz, deb, rpm and AppImage; no Flatpak, Snap or package repository, so the deb and rpm don't upgrade with system updates).
-  - The arm64 versions for Windows and Linux are experimental and have never run on real hardware.
 - **Portable version**: it isn't entirely traceless. Temporary files for pasted screenshots go to the system's temp folder, the master key is in this computer's Credential Manager if you chose "This computer only" or checked "Remember on this computer", and the Agent Skill is installed in AI tools' folders under your home folder. The command-line tool isn't on PATH, so AI tools need its full path unless you add it to PATH yourself.
 - **Untested agents and services**: Pageant and the 1Password and Bitwarden agents have not been tried on real devices; public WebDAV services such as Nutstore and Nextcloud have not been tested either.
 - **Serial ports**: cannot send Break.

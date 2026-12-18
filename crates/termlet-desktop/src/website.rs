@@ -39,8 +39,8 @@ pub(crate) fn home() -> &'static str {
 }
 
 /// 下载页上这种包所在的一节（下载页中各节的 id：各平台的安装说明、Windows 便携版与 Linux 各种格式的小节）。
-/// x64 的沿用最初的 id；arm64 的 Windows 安装版、便携版与 Linux 各种格式另有一节（macOS 只有 Apple 芯片版，
-/// 判断不出是哪种 Linux 包时都到 Linux 一节）。
+/// Windows、Linux 的 x64 沿用最初的 id，arm64 的安装版、便携版与 Linux 各种格式另有一节；macOS 的 Apple 芯片版沿用
+/// 最初的 #install-mac，Intel 版另有一节（判断不出是哪种 Linux 包时都到 Linux 一节）。
 fn download_anchor(package: Package, arch: Arch) -> &'static str {
     match (package, arch) {
         (Package::WindowsInstaller, Arch::X64) => "#install-win",
@@ -48,7 +48,8 @@ fn download_anchor(package: Package, arch: Arch) -> &'static str {
         // 安装程序会装成安装版，便携版要下便携版
         (Package::WindowsPortable, Arch::X64) => "#portable",
         (Package::WindowsPortable, Arch::Arm64) => "#portable-arm64",
-        (Package::Mac, _) => "#install-mac",
+        (Package::Mac, Arch::Arm64) => "#install-mac",
+        (Package::Mac, Arch::X64) => "#install-mac-x64",
         (Package::LinuxDeb, Arch::X64) => "#linux-x64-deb",
         (Package::LinuxDeb, Arch::Arm64) => "#linux-arm64-deb",
         (Package::LinuxRpm, Arch::X64) => "#linux-x64-rpm",
@@ -260,7 +261,8 @@ mod tests {
     }
 
     /// 下载页上各种包的小节（与官网下载页中的 id 一致：#install-win 等、#portable、#linux-x64-deb 等；arm64 的
-    /// #install-win-arm64、#portable-arm64、#linux-arm64-deb 等）。x64 的 id 与 arm64 版发布前的相同。
+    /// #install-win-arm64、#portable-arm64、#linux-arm64-deb 等，Intel Mac 的 #install-mac-x64）。Windows、Linux 的 x64
+    /// 与 Apple 芯片的 Mac 用最初的 id。
     #[test]
     fn download_anchors_match_the_page() {
         let original = language();
@@ -268,7 +270,7 @@ mod tests {
         for (package, arch, anchor) in [
             (Package::WindowsInstaller, Arch::X64, "#install-win"),
             (Package::WindowsPortable, Arch::X64, "#portable"),
-            (Package::Mac, Arch::X64, "#install-mac"),
+            (Package::Mac, Arch::X64, "#install-mac-x64"),
             (Package::LinuxDeb, Arch::X64, "#linux-x64-deb"),
             (Package::LinuxRpm, Arch::X64, "#linux-x64-rpm"),
             (Package::LinuxAppImage, Arch::X64, "#linux-x64-appimage"),

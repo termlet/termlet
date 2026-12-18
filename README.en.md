@@ -32,11 +32,10 @@ It comes with the `termlet` command-line tool, which lets AI tools such as Claud
 | macOS (Apple silicon) | `.zip` (contains Termlet.app) | macOS 11 or later |
 | macOS (Intel) | `.zip` (contains Termlet.app) | macOS 11 or later |
 | Linux x64 | `.deb`, `.rpm`, `.AppImage`, `.tar.gz` | glibc 2.35 or later (Ubuntu 22.04, Debian 12 and newer), X11 or Wayland |
-| Windows arm64 (experimental) | same as Windows x64 | Windows 10 1809 or later on arm64 |
-| Linux arm64 (experimental) | same as Linux x64 | same as Linux x64 |
+| Windows arm64 | same as Windows x64 | Windows 10 1809 or later on arm64 |
+| Linux arm64 | same as Linux x64 | same as Linux x64 |
 
 - Download from the website's [download page](https://termlet.dev/en/download/), or from [Releases](https://github.com/termlet/termlet/releases/latest) on GitHub.
-- The arm64 versions are experimental: there is no real hardware, so they are only built and run through the core tests on CI's arm64 runners.
 - Please report problems in [Issues](https://github.com/termlet/termlet/issues).
 - For how to install on each platform, the data folder, updates and uninstalling, see the [user guide](docs/guide.en.md#installation).
 

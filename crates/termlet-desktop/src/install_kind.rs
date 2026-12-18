@@ -57,7 +57,7 @@ pub(crate) enum Package {
     Other,
 }
 
-/// 程序的架构：下载页上 Windows、Linux 的 x64 与 arm64 的包各有一节（macOS 只有 Apple 芯片版）。
+/// 程序的架构：下载页上各系统的 x64 与 arm64 的包各有一节（macOS 的是 Intel 与 Apple 芯片版）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Arch {
     #[default]

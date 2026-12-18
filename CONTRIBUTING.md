@@ -164,7 +164,7 @@ Termlet 的宗旨是“功能都在，用时随手可得，不用时绝不打扰
    - macOS 的 Termlet.app（zip，ad-hoc 签名）；
    - 各带版本描述文件（`latest.yml`、`latest-arm64.yml`、`latest-linux.yml`、`latest-linux-arm64.yml`、`latest-mac.yml`、`latest-mac-x64.yml`），作为构建产物保留 14 天。
 
-   这些步骤不接触任何秘密。arm64 的打包先在 arm64 运行器上跑核心测试；它是实验版，失败不挡 x64 与 macOS 的发布，这一版不出那个 arm64 的清单与包（下载站上原有的不动，arm64 的客户端停在旧版本）。
+   这些步骤不接触任何秘密。arm64 的打包先在 arm64 运行器上跑核心测试；arm64 的 job 失败不挡 x64 与 macOS 的发布，这一版不出那个 arm64 的清单与包（下载站上原有的不动，arm64 的客户端停在旧版本）。
 3. **批准**：`release` 环境要维护者在网页或手机上批准，之后签名与发布的 job 才拿到 Secrets 开始运行：
    - 先用构建 job 报告的摘要核对产物（这之前不碰任何秘密）；
    - 用在用的密钥给更新清单与 `SHA256SUMS` 签名，生成构建来源证明；
