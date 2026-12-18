@@ -325,6 +325,7 @@ async fn connect_hop(
     }
     let config = client::Config {
         preferred,
+        gex: algorithms::gex_params(hop.legacy_algorithms),
         // russh 自己的保活是后备：探测（见 spawn_health_monitor）只在目标连接上进行，跳板机靠这个发现断线
         keepalive_interval: options.keepalive,
         keepalive_max: KEEPALIVE_MAX as usize,

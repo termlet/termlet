@@ -10,6 +10,10 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 - Multi-selection and batch actions in the sidebar host list (issue #14): Ctrl-click (⌘-click on macOS) hosts to add or remove them, or Shift-click to select a contiguous range in the displayed order (across expanded groups, skipping hosts in collapsed groups; applies to hosts only, not groups, workspaces or local terminals), and clear the selection with a plain click, arrow keys, Esc or clicking empty space. Dragging any selected host moves all selected hosts together into a group, to the top level or before/after another host while keeping their order; right-clicking a selected host opens a short menu with "Move to group…", "Export…" and "Delete N hosts…" (Delete, or ⌘⌫ on macOS, also opens the batch delete confirmation listing the first few host names and noting that saved credentials and port forwarding rules are deleted too).
 
+### Fixed
+
+- Some old devices could not be reached even with legacy algorithms turned on, failing with "Key exchange init failed", because they only offer a 2048-bit Diffie-Hellman group exchange. They can now connect. With the option off, at least 3072 bits are still required.
+
 ## 0.3.9 (2026-12-13)
 
 ### Changed

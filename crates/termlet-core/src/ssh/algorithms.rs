@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use russh::client::GexParams;
 use russh::keys::Algorithm;
 use russh::{Preferred, cipher, kex, mac};
 
@@ -80,6 +81,21 @@ pub fn preferred(legacy: bool, known: &[String]) -> Preferred {
     }
 }
 
+/// group-exchange 接受的群大小。russh 默认至少 3072 位，不少旧设备只给 2048 位，
+/// 握手会以 "Key exchange init failed" 失败；"兼容旧设备"时放宽到 2048（russh 允许的下限）。
+pub fn gex_params(legacy: bool) -> GexParams {
+    let default = GexParams::default();
+    if !legacy {
+        return default;
+    }
+    GexParams::new(
+        2048,
+        default.preferred_group_size(),
+        default.max_group_size(),
+    )
+    .unwrap_or(default)
+}
+
 /// 请求主机证书（这台主机适用某个信任的 CA 时）：证书类型按主机密钥算法的顺序（已记录的在前），
 /// 不含 DSA 与 SHA-1 签名的 RSA。russh 把它们排在普通的主机密钥算法前面。
 pub fn with_host_certificates(mut preferred: Preferred) -> Preferred {
@@ -100,7 +116,10 @@ pub fn with_host_certificates(mut preferred: Preferred) -> Preferred {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use russh::kex::dh::groups::{DH_GROUP14, DhGroup};
     use russh::keys::{EcdsaCurve, HashAlg};
 
     #[test]
@@ -159,5 +178,73 @@ mod tests {
                 curve: EcdsaCurve::NistP256
             }
         );
+    }
+
+    /// 只会 group-exchange、给 2048 位群的旧服务器。
+    struct OldServer;
+
+    impl russh::server::Handler for OldServer {
+        type Error = russh::Error;
+
+        async fn lookup_dh_gex_group(
+            &mut self,
+            _: &GexParams,
+        ) -> Result<Option<DhGroup>, Self::Error> {
+            Ok(Some(DH_GROUP14.clone()))
+        }
+    }
+
+    struct AnyHostKey;
+
+    impl russh::client::Handler for AnyHostKey {
+        type Error = russh::Error;
+
+        async fn check_server_key(
+            &mut self,
+            _: &russh::keys::PublicKeyOrCertificate,
+        ) -> Result<bool, Self::Error> {
+            Ok(true)
+        }
+    }
+
+    async fn handshake(legacy: bool, server_kex: kex::Name) -> Result<(), russh::Error> {
+        let host_key = crate::sshkey::generate(crate::sshkey::KeyKind::Ed25519, "")
+            .unwrap()
+            .into_ssh_private_key();
+        let server = russh::server::Config {
+            keys: vec![host_key],
+            preferred: Preferred {
+                kex: Cow::Owned(vec![server_kex]),
+                ..Preferred::DEFAULT
+            },
+            ..Default::default()
+        };
+        let client = russh::client::Config {
+            preferred: preferred(legacy, &[]),
+            gex: gex_params(legacy),
+            ..Default::default()
+        };
+        let (near, far) = tokio::io::duplex(64 * 1024);
+        let accept = tokio::spawn(async move {
+            if let Ok(session) = russh::server::run_stream(Arc::new(server), far, OldServer).await {
+                let _ = session.await;
+            }
+        });
+        let result = russh::client::connect_stream(Arc::new(client), near, AnyHostKey)
+            .await
+            .map(drop);
+        accept.abort();
+        result
+    }
+
+    #[tokio::test]
+    async fn legacy_accepts_2048_bit_group_exchange() {
+        handshake(true, kex::DH_GEX_SHA1).await.unwrap();
+        handshake(true, kex::DH_GEX_SHA256).await.unwrap();
+        // 不开"兼容旧设备"时保持 russh 的下限
+        assert!(matches!(
+            handshake(false, kex::DH_GEX_SHA256).await,
+            Err(russh::Error::KexInit)
+        ));
     }
 }
