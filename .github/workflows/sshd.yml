@@ -48,7 +48,7 @@ jobs:
           shared-key: linux-core
           save-if: false
       # 预编译的二进制（校验发布页的 SHA-256），不从源码编译
-      - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-nextest@0.9.150
           fallback: none
