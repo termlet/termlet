@@ -163,7 +163,7 @@ Building, signing and publishing all happen on GitHub Actions; see the comments 
    - the Windows x64 and arm64 installers and portable zips (for each architecture, both from the same staging folder);
    - the Linux x64 and arm64 tar.gz, deb, rpm and AppImage (`packaging/linux/package.sh`; nfpm for the deb and rpm, appimagetool for the AppImage, per architecture at fixed versions with checked checksums);
    - the macOS Termlet.app (zip, ad-hoc signed);
-   - each with its version file (`latest.yml`, `latest-arm64.yml`, `latest-linux.yml`, `latest-linux-arm64.yml`, `latest-mac.yml`), kept as build artifacts for 14 days.
+   - each with its version file (`latest.yml`, `latest-arm64.yml`, `latest-linux.yml`, `latest-linux-arm64.yml`, `latest-mac.yml`, `latest-mac-x64.yml`), kept as build artifacts for 14 days.
 
    None of these steps touch any secret. The arm64 jobs run the core tests on arm64 runners before packaging; being experimental, a failure there doesn't hold back the x64 and macOS release, and that version ships without the arm64 version file and packages (the ones already on the download site stay, and arm64 clients stay on the older version).
 3. **Approve**: the `release` environment needs a maintainer's approval on the web or on a phone; only then does the signing and publishing job get the secrets and start. It:
@@ -192,7 +192,7 @@ node scripts/release.mjs prepare <version>          # before a release: bump the
 node scripts/release.mjs notes <version>            # check and print this version's GitHub Release notes (its sections of the Chinese and English changelogs)
 node scripts/release.mjs build [--arch x64|arm64]  # local release build plus the installer termlet-<version>-win-x64.exe, the portable termlet-<version>-win-x64-portable.zip and latest.yml (listing both), into target/dist; for arm64, the two -win-arm64 packages and latest-arm64.yml (staging folder stage-arm64; cross-compiles when the local toolchain is another architecture, which needs the Rust target and MSVC's ARM64 build tools); the ConPTY shipped next to the program is downloaded from nuget.org at the version pinned in release.mjs's CONPTY and checked against its digests
 node scripts/release.mjs conpty [--arch x64|arm64] --into <folder>   # fetch the shipped ConPTY (conpty.dll, OpenConsole.exe) on its own; the downloaded package is cached in target/conpty
-node scripts/release.mjs manifest --file <package> [--file <package>]...   # write the version file latest-linux.yml / latest-linux-arm64.yml (listing the tar.gz, deb, rpm and AppImage) or latest-mac.yml (called by CI after packaging)
+node scripts/release.mjs manifest --file <package> [--file <package>]...   # write the version file latest-linux.yml / latest-linux-arm64.yml (listing the tar.gz, deb, rpm and AppImage) or latest-mac.yml / latest-mac-x64.yml (called by CI after packaging)
 node scripts/release.mjs fetch --tag v<version>     # local release (fallback): download what CI built for this tag (packages and version files of every platform and architecture) into target/dist/v<version> (gh auth login first)
 node scripts/release.mjs sign --key <signing key file> [--dir <folder>]   # sign the latest*.yml files and create SHA256SUMS
 node scripts/release.mjs publish [--dir <folder>] [--dry-run]   # publish the signed files: upload to the download site dl.termlet.dev (R2), purge the CDN cache and check them back, create this version's GitHub Release in this repository, and call the deploy hook to rebuild the website

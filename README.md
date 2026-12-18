@@ -9,7 +9,7 @@
 
 **功能都在，用时随手可得，不用时绝不打扰——让你沉浸在终端里。**
 
-Termlet 是 SSH 客户端，支持 Windows、macOS（Apple 芯片）与 Linux。界面与核心都用 Rust 编写（基于 GPUI / gpui-kit），整个应用只有一个进程。
+Termlet 是 SSH 客户端，支持 Windows、macOS（Apple 芯片与 Intel）与 Linux。界面与核心都用 Rust 编写（基于 GPUI / gpui-kit），整个应用只有一个进程。
 
 自带 `termlet` 命令行工具：Claude Code 等 AI 工具可以借它在你保存的服务器上执行命令、传输文件，凭据始终留在 Termlet 里。以 [AGPL-3.0-or-later](LICENSE) 开源，免费，无需账号。
 
@@ -30,6 +30,7 @@ Termlet 是 SSH 客户端，支持 Windows、macOS（Apple 芯片）与 Linux。
 |---|---|---|
 | Windows x64 | 安装向导（`.exe`）、便携版（`.zip`） | Windows 10 1809 及以上 |
 | macOS（Apple 芯片） | `.zip`（其中是 Termlet.app） | macOS 11 及以上 |
+| macOS（Intel） | `.zip`（其中是 Termlet.app） | macOS 11 及以上 |
 | Linux x64 | `.deb`、`.rpm`、`.AppImage`、`.tar.gz` | glibc 2.35 及以上（Ubuntu 22.04、Debian 12 起），X11 或 Wayland |
 | Windows arm64（实验版） | 同 Windows x64 | arm64 的 Windows 10 1809 及以上 |
 | Linux arm64（实验版） | 同 Linux x64 | 同 Linux x64 |

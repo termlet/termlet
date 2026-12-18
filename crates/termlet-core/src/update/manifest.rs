@@ -70,16 +70,17 @@ pub fn metadata_file() -> String {
 /// 系统与架构（`std::env::consts` 的写法）对应的版本描述文件，与发布脚本 `scripts/release.mjs` 的 `manifestName`
 /// 相同：x64 沿用最初的 `latest.yml`、`latest-linux.yml`（已发布的 x64 客户端读的就是它们，内容也只列 x64 的包），
 /// 其他架构在后面加 `-<架构>`：Windows arm64 是 `latest-arm64.yml`，Linux arm64 是 `latest-linux-arm64.yml`。
-/// macOS 只出 Apple 芯片版，都是 `latest-mac.yml`。签名的可信注释带文件名，一个架构的清单冒充不了另一个的。
+/// macOS 反过来：最初只出 Apple 芯片版，已发布的 Apple 芯片客户端读 `latest-mac.yml`，所以它留给 arm64，0.3.10 起的
+/// Intel 版读 `latest-mac-x64.yml`。签名的可信注释带文件名，一个架构的清单冒充不了另一个的。
 pub fn metadata_file_for(os: &str, arch: &str) -> String {
-    let base = match os {
-        "macos" => return "latest-mac.yml".into(),
-        "linux" => "latest-linux",
-        _ => "latest",
-    };
-    match node_arch(arch) {
-        "x64" => format!("{base}.yml"),
-        other => format!("{base}-{other}.yml"),
+    let arch = node_arch(arch);
+    match os {
+        "macos" if arch == "arm64" => "latest-mac.yml".into(),
+        "macos" => format!("latest-mac-{arch}.yml"),
+        "linux" if arch == "x64" => "latest-linux.yml".into(),
+        "linux" => format!("latest-linux-{arch}.yml"),
+        _ if arch == "x64" => "latest.yml".into(),
+        _ => format!("latest-{arch}.yml"),
     }
 }
 
@@ -219,7 +220,7 @@ mod tests {
             ("linux", "x86_64", "latest-linux.yml", "linux-x64"),
             ("linux", "aarch64", "latest-linux-arm64.yml", "linux-arm64"),
             ("macos", "aarch64", "latest-mac.yml", "mac-arm64"),
-            ("macos", "x86_64", "latest-mac.yml", "mac-x64"),
+            ("macos", "x86_64", "latest-mac-x64.yml", "mac-x64"),
         ] {
             assert_eq!(metadata_file_for(os, arch), file, "{os} {arch}");
             assert_eq!(platform_tag_for(os, arch), platform, "{os} {arch}");
@@ -251,6 +252,10 @@ mod tests {
         if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
             assert_eq!(metadata_file(), "latest-mac.yml");
             assert_eq!(platform_tag(), "mac-arm64");
+        }
+        if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            assert_eq!(metadata_file(), "latest-mac-x64.yml");
+            assert_eq!(platform_tag(), "mac-x64");
         }
     }
 

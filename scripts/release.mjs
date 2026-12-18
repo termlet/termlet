@@ -88,7 +88,8 @@
 //   node scripts/release.mjs manifest --file <包> [--file <同一平台的其他包>]... [--out <目录>]
 //       给一个平台的包写版本描述文件（与 build 写的 latest.yml 格式相同），文件名按包名中的平台取，与应用读取的一致
 //       （crates/termlet-core/src/update/manifest.rs 的 metadata_file_for）：-win-x64.exe → latest.yml，
-//       -win-arm64.exe → latest-arm64.yml，-mac-arm64.zip → latest-mac.yml，-linux-x64.* → latest-linux.yml，
+//       -win-arm64.exe → latest-arm64.yml，-mac-arm64.zip → latest-mac.yml，-mac-x64.zip → latest-mac-x64.yml，
+//       -linux-x64.* → latest-linux.yml，
 //       -linux-arm64.* → latest-linux-arm64.yml。files 按给出的顺序列出各个包，第一个同时写进 path 与顶层的 sha512
 //       （Windows 是安装程序，再列便携版；Linux 是 tar.gz，再列 deb、rpm、AppImage：Linux 的应用只比较版本、不读
 //       files，官网按扩展名取各自的下载链接与 SHA-512）。包名中的版本要与 Cargo.toml 的相同，要列的包见 PACKAGES。
@@ -211,6 +212,7 @@ const CI_ARTIFACTS = [
   { name: 'linux-x64', platform: 'linux-x64' },
   { name: 'linux-arm64', platform: 'linux-arm64', experimental: true },
   { name: 'macos-arm64', platform: 'mac-arm64' },
+  { name: 'macos-x64', platform: 'mac-x64' },
 ]
 /**
  * 发布的包（文件名 termlet-<版本>-<后缀>，下载站的防火墙只放行 /termlet-*），都列进它那个平台、那个架构的版本描述
@@ -232,6 +234,7 @@ const PACKAGES = [
   'linux-arm64.rpm',
   'linux-arm64.AppImage',
   'mac-arm64.zip',
+  'mac-x64.zip',
 ]
 /** 包名：版本（可以带 -beta.1 这类后缀）、平台（系统-架构）、便携版、扩展名 */
 const PACKAGE_NAME =
@@ -972,14 +975,14 @@ function checkStage(stage, version) {
 }
 
 /**
- * 平台（包名中的 win-x64、win-arm64、mac-arm64、linux-x64、linux-arm64）的版本描述文件名，与应用读取的相同
- * （termlet-core 的 update::manifest::metadata_file_for）：x64 沿用最初的 latest.yml、latest-linux.yml（已发布的
- * x64 客户端读它们），其他架构在后面加 -<架构>（latest-arm64.yml、latest-linux-arm64.yml）；macOS 都是
- * latest-mac.yml。
+ * 平台（包名中的 win-x64、win-arm64、mac-arm64、mac-x64、linux-x64、linux-arm64）的版本描述文件名，与应用读取的
+ * 相同（termlet-core 的 update::manifest::metadata_file_for）：x64 沿用最初的 latest.yml、latest-linux.yml（已发布的
+ * x64 客户端读它们），其他架构在后面加 -<架构>（latest-arm64.yml、latest-linux-arm64.yml）。macOS 反过来：最初只有
+ * Apple 芯片版，latest-mac.yml 留给 arm64，Intel 版是 latest-mac-x64.yml。
  */
 function manifestName(platform) {
   const [os, arch] = platform.split('-')
-  if (os === 'mac') return 'latest-mac.yml'
+  if (os === 'mac') return arch === 'arm64' ? 'latest-mac.yml' : `latest-mac-${arch}.yml`
   const base = os === 'win' ? 'latest' : 'latest-linux'
   return arch === 'x64' ? `${base}.yml` : `${base}-${arch}.yml`
 }
@@ -2785,6 +2788,7 @@ function selftest() {
     'linux-x64': 'latest-linux.yml',
     'linux-arm64': 'latest-linux-arm64.yml',
     'mac-arm64': 'latest-mac.yml',
+    'mac-x64': 'latest-mac-x64.yml',
   }
   for (const [platform, name] of Object.entries(names)) {
     if (manifestName(platform) !== name)

@@ -9,7 +9,7 @@
 
 **Everything you need, at hand when you want it and out of your way when you don't, so you can stay immersed in the terminal.**
 
-Termlet is an SSH client for Windows, macOS (Apple silicon) and Linux. Its interface and core are both written in Rust (on GPUI / gpui-kit), and the whole app runs as a single process.
+Termlet is an SSH client for Windows, macOS (Apple silicon and Intel) and Linux. Its interface and core are both written in Rust (on GPUI / gpui-kit), and the whole app runs as a single process.
 
 It comes with the `termlet` command-line tool, which lets AI tools such as Claude Code run commands and transfer files on the servers you have saved, while the credentials never leave Termlet. Open source under the [AGPL-3.0-or-later](LICENSE), free, and no account needed.
 
@@ -30,6 +30,7 @@ It comes with the `termlet` command-line tool, which lets AI tools such as Claud
 |---|---|---|
 | Windows x64 | setup wizard (`.exe`), portable (`.zip`) | Windows 10 1809 or later |
 | macOS (Apple silicon) | `.zip` (contains Termlet.app) | macOS 11 or later |
+| macOS (Intel) | `.zip` (contains Termlet.app) | macOS 11 or later |
 | Linux x64 | `.deb`, `.rpm`, `.AppImage`, `.tar.gz` | glibc 2.35 or later (Ubuntu 22.04, Debian 12 and newer), X11 or Wayland |
 | Windows arm64 (experimental) | same as Windows x64 | Windows 10 1809 or later on arm64 |
 | Linux arm64 (experimental) | same as Linux x64 | same as Linux x64 |

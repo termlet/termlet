@@ -162,7 +162,7 @@ Termlet 的宗旨是“功能都在，用时随手可得，不用时绝不打扰
    - Windows x64、arm64 的安装包与便携版 zip（同一架构的两个包用同一个暂存目录）；
    - Linux x64、arm64 的 tar.gz、deb、rpm、AppImage（`packaging/linux/package.sh`；deb、rpm 用 nfpm，AppImage 用 appimagetool，工具按架构固定版本并核对校验和）；
    - macOS 的 Termlet.app（zip，ad-hoc 签名）；
-   - 各带版本描述文件（`latest.yml`、`latest-arm64.yml`、`latest-linux.yml`、`latest-linux-arm64.yml`、`latest-mac.yml`），作为构建产物保留 14 天。
+   - 各带版本描述文件（`latest.yml`、`latest-arm64.yml`、`latest-linux.yml`、`latest-linux-arm64.yml`、`latest-mac.yml`、`latest-mac-x64.yml`），作为构建产物保留 14 天。
 
    这些步骤不接触任何秘密。arm64 的打包先在 arm64 运行器上跑核心测试；它是实验版，失败不挡 x64 与 macOS 的发布，这一版不出那个 arm64 的清单与包（下载站上原有的不动，arm64 的客户端停在旧版本）。
 3. **批准**：`release` 环境要维护者在网页或手机上批准，之后签名与发布的 job 才拿到 Secrets 开始运行：
@@ -191,7 +191,7 @@ node scripts/release.mjs prepare <版本>             # 发版前的准备：改
 node scripts/release.mjs notes <版本>               # 核对并打印这一版的 GitHub Release 说明（更新日志中这一版的中英文两节）
 node scripts/release.mjs build [--arch x64|arm64]  # 在本机发布构建并打安装包 termlet-<版本>-win-x64.exe、便携版 termlet-<版本>-win-x64-portable.zip 与 latest.yml（依次列出这两个），输出到 target/dist；arm64 是 -win-arm64 的两个包与 latest-arm64.yml（暂存目录 stage-arm64；与本机工具链的架构不同时交叉编译，要装好 Rust 目标与 MSVC 的 ARM64 生成工具）；程序旁附带的 ConPTY 按 release.mjs 的 CONPTY 固定的版本从 nuget.org 下载并核对摘要
 node scripts/release.mjs conpty [--arch x64|arm64] --into <目录>   # 单独取附带的 ConPTY（conpty.dll、OpenConsole.exe），下载的包缓存在 target/conpty
-node scripts/release.mjs manifest --file <包> [--file <包>]...   # 给 Linux、macOS 的包写版本描述文件 latest-linux.yml / latest-linux-arm64.yml（依次列出 tar.gz、deb、rpm、AppImage）、latest-mac.yml（CI 打包后调用）
+node scripts/release.mjs manifest --file <包> [--file <包>]...   # 给 Linux、macOS 的包写版本描述文件 latest-linux.yml / latest-linux-arm64.yml（依次列出 tar.gz、deb、rpm、AppImage）、latest-mac.yml / latest-mac-x64.yml（CI 打包后调用）
 node scripts/release.mjs fetch --tag v<版本>        # 本机发布（后备）：下载 CI 为这个标签构建的产物（各平台、各架构的包与清单）到 target/dist/v<版本>（要先 gh auth login）
 node scripts/release.mjs sign --key <密钥文件> [--dir <目录>]   # 给 latest*.yml 签名并生成 SHA256SUMS
 node scripts/release.mjs publish [--dir <目录>] [--dry-run]   # 发布签过名的文件：传到下载站 dl.termlet.dev（R2）、清 CDN 缓存并取回核对，在本仓库建这个版本的 GitHub Release，调用部署钩子让官网重建

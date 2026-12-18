@@ -153,6 +153,7 @@ async fn linux_and_mac_read_their_own_manifests_and_only_notify() {
             "termlet-2.0.0-linux-arm64.tar.gz",
         ),
         ("latest-mac.yml", "mac-arm64", "termlet-2.0.0-mac-arm64.zip"),
+        ("latest-mac-x64.yml", "mac-x64", "termlet-2.0.0-mac-x64.zip"),
     ] {
         let f = Fixture::new().await;
         let sha = manifest::sha512_base64(b"package");

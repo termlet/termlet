@@ -35,6 +35,7 @@
 | Windows x64 | `termlet-<版本>-win-x64.exe`（安装向导） | Windows 10 1809（内部版本 17763）及以上 |
 | Windows x64 便携版 | `termlet-<版本>-win-x64-portable.zip`（解压即用） | 同上 |
 | macOS（Apple 芯片） | `termlet-<版本>-mac-arm64.zip`（其中是 Termlet.app） | macOS 11 及以上 |
+| macOS（Intel） | `termlet-<版本>-mac-x64.zip`（其中是 Termlet.app） | macOS 11 及以上 |
 | Linux x64 | `termlet-<版本>-linux-x64.deb`、`.rpm`、`.AppImage` 或 `.tar.gz`（任选一种） | glibc 2.35 以上（Ubuntu 22.04、Debian 12 及更新的发行版），X11 或 Wayland 的桌面会话 |
 | Windows arm64（实验版） | `termlet-<版本>-win-arm64.exe`（安装向导）、`termlet-<版本>-win-arm64-portable.zip`（便携版） | arm64 的 Windows 10 1809 及以上（Windows 11 on Arm 等）；实验版：没有真机，靠 CI 测试 |
 | Linux arm64（实验版） | `termlet-<版本>-linux-arm64.deb`、`.rpm`、`.AppImage` 或 `.tar.gz` | 同 Linux x64；实验版：没有真机，靠 CI 测试 |
@@ -1694,7 +1695,7 @@
   - Windows 的 x64 与 arm64 安装版各取自己架构的安装包（各有一份带签名的版本描述文件：x64 是 `latest.yml`，arm64 是 `latest-arm64.yml`）。
 - **只提示新版本**：开发构建、便携版与其他免安装的程序、macOS、Linux 版。
   - 标题栏显示"新版本 X 可用"，点击它或"关于"中的"前往下载"打开官网的下载页，并定位到这种包、这个架构的那一节（便携版、macOS，Linux 的 deb、rpm、AppImage、tar.gz，arm64 的另有一节；判断不出时到 Linux 一节）。
-  - 下载后手动替换。macOS、Linux 读各自带签名的版本描述文件 `latest-mac.yml`、`latest-linux.yml`，Linux arm64 读 `latest-linux-arm64.yml`；Linux 用 deb、rpm 装的，下载新版本的包再装一次。
+  - 下载后手动替换。macOS、Linux 读各自带签名的版本描述文件 `latest-mac.yml`（Intel 版是 `latest-mac-x64.yml`）、`latest-linux.yml`，Linux arm64 读 `latest-linux-arm64.yml`；Linux 用 deb、rpm 装的，下载新版本的包再装一次。
 - 关掉"自动检查更新"后，标题栏不主动提示新版本与下载进度。
 - 更新源依次是下载站 `dl.termlet.dev` 与 GitHub Releases，前一个不通时用后一个。
 - 签名：
@@ -2070,7 +2071,7 @@ termlet exec <主机> --input ./nginx.conf "sudo tee /etc/nginx/nginx.conf >/dev
   - 原生崩溃（段错误等）不留记录（程序自身的 panic 照常记录）。
   - macOS 上从程序坞退出、关机或注销时，有未断开的连接或未完成的传输会先确认，关机、注销因此被取消（Termlet 退出后要再做一次）。
   - 快捷键的键位方案只有 Windows 客户端的两套，macOS 上不提供。
-  - macOS 只有 Apple 芯片版，Linux 有 x64 与 arm64（tar.gz、deb、rpm、AppImage；没有 Flatpak、Snap，也没有软件源，deb、rpm 不随系统更新自动升级）。
+  - macOS 有 Apple 芯片版与 Intel 版，Linux 有 x64 与 arm64（tar.gz、deb、rpm、AppImage；没有 Flatpak、Snap，也没有软件源，deb、rpm 不随系统更新自动升级）。
   - arm64 的 Windows、Linux 版是实验版，没有在真机上运行过。
 - **便携版**：并非一点不留痕迹。粘贴截图上传前的临时文件在系统的临时文件夹中，选了"只在这台电脑上使用"或勾了"在这台电脑上记住"时主密钥在这台电脑的凭据管理器中，Agent Skill 装在用户主目录下 AI 工具的文件夹中。命令行工具不在 PATH 中，AI 工具要用时需用完整路径或自己加入 PATH。
 - **未实测的 agent 与服务**：Pageant、1Password、Bitwarden 的 agent 没有在真机上实测；坚果云、Nextcloud 等公网 WebDAV 也没有实测。
