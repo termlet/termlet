@@ -14,6 +14,7 @@ This file lists the changes you will notice in each version, newest first. Versi
 ### Fixed
 
 - Some old devices could not be reached even with legacy algorithms turned on, failing with "Key exchange init failed", because they only offer a 2048-bit Diffie-Hellman group exchange. They can now connect. With the option off, at least 3072 bits are still required.
+- On macOS, centered messages in the terminal area such as "Connecting to …" could break over several lines even with a short host name (issue #17). They now stay on one line when it fits.
 
 ## 0.3.9 (2026-12-13)
 

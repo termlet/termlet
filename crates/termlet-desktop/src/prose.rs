@@ -137,7 +137,23 @@ impl Element for Prose {
                 let mut lines = Vec::new();
                 for paragraph in text.split('\n') {
                     let ranges = match wrap_width {
-                        Some(width) => wrap(paragraph, &mut wrapper, width),
+                        Some(width) => {
+                            // 放不放得下按整行排版的宽度（与量出的尺寸、画出来的一致）：LineWrapper 把逐字量的宽度加起来，
+                            // 有字距调整时（macOS）比整行宽，按内容收窄的容器再按量出的宽度排时会多折行
+                            let mut fits = |rest: &str| {
+                                let rest = rest.trim_end_matches(' ');
+                                let runs = [TextRun {
+                                    len: rest.len(),
+                                    ..run.clone()
+                                }];
+                                window
+                                    .text_system()
+                                    .layout_line(rest, font_size, &runs, None)
+                                    .width
+                                    <= width
+                            };
+                            wrap(paragraph, &mut wrapper, width, &mut fits)
+                        }
                         None => std::iter::once(0..paragraph.len()).collect(),
                     };
                     for range in ranges {
@@ -225,12 +241,21 @@ impl Element for Prose {
 }
 
 /// 一段（没有换行符）按 `width` 换行：GPUI 找出的每个断点按避头尾规则往前挪，挪过之后从新的行首重新找下一个断点。
-/// 断点处的空格算在上一行的行尾。返回各行在 `paragraph` 中的范围。
-fn wrap(paragraph: &str, wrapper: &mut LineWrapper, width: Pixels) -> Vec<Range<usize>> {
+/// 剩下的文字 `fits`（整行排版放得下）时不再找断点。断点处的空格算在上一行的行尾。返回各行在 `paragraph` 中的范围。
+fn wrap(
+    paragraph: &str,
+    wrapper: &mut LineWrapper,
+    width: Pixels,
+    fits: &mut dyn FnMut(&str) -> bool,
+) -> Vec<Range<usize>> {
     let mut lines = Vec::new();
     let mut start = 0;
     while start < paragraph.len() {
         let rest = &paragraph[start..];
+        if fits(rest) {
+            lines.push(start..paragraph.len());
+            return lines;
+        }
         let fragments = [LineFragment::text(rest)];
         let next = wrapper
             .wrap_line(&fragments, width, IndentAdjustment::NoIndent)
@@ -558,7 +583,7 @@ mod tests {
             for text in samples {
                 for chars in 3..=text.chars().count() {
                     let width = px(char_width * chars as f32 + 0.01);
-                    let lines: Vec<&str> = wrap(text, &mut wrapper, width)
+                    let lines: Vec<&str> = wrap(text, &mut wrapper, width, &mut |_| false)
                         .into_iter()
                         .map(|r| &text[r])
                         .collect();
@@ -633,6 +658,136 @@ mod tests {
         assert_eq!(
             height("甲乙丙丁戊己庚。辛壬癸子丑寅", 6. * 7. + 0.5, cx),
             px(42.)
+        );
+    }
+
+    /// 测试的文字系统加上字距调整（像 macOS）：整行排版时每个字比前一个往左挪 0.6px，逐字量的宽度不变，
+    /// 于是整行比逐字相加窄。
+    struct Kerned(gpui_kit::NoopTextSystem);
+
+    impl gpui_kit::PlatformTextSystem for Kerned {
+        fn add_fonts(&self, fonts: Vec<std::borrow::Cow<'static, [u8]>>) -> gpui_kit::Result<()> {
+            self.0.add_fonts(fonts)
+        }
+        fn all_font_names(&self) -> Vec<String> {
+            self.0.all_font_names()
+        }
+        fn font_id(&self, descriptor: &gpui_kit::Font) -> gpui_kit::Result<gpui_kit::FontId> {
+            self.0.font_id(descriptor)
+        }
+        fn font_metrics(&self, font_id: gpui_kit::FontId) -> gpui_kit::FontMetrics {
+            self.0.font_metrics(font_id)
+        }
+        fn typographic_bounds(
+            &self,
+            font_id: gpui_kit::FontId,
+            glyph_id: gpui_kit::GlyphId,
+        ) -> gpui_kit::Result<Bounds<f32>> {
+            self.0.typographic_bounds(font_id, glyph_id)
+        }
+        fn advance(
+            &self,
+            font_id: gpui_kit::FontId,
+            glyph_id: gpui_kit::GlyphId,
+        ) -> gpui_kit::Result<Size<f32>> {
+            self.0.advance(font_id, glyph_id)
+        }
+        fn glyph_for_char(&self, font_id: gpui_kit::FontId, ch: char) -> Option<gpui_kit::GlyphId> {
+            self.0.glyph_for_char(font_id, ch)
+        }
+        fn glyph_raster_bounds(
+            &self,
+            params: &gpui_kit::RenderGlyphParams,
+        ) -> gpui_kit::Result<Bounds<gpui_kit::DevicePixels>> {
+            self.0.glyph_raster_bounds(params)
+        }
+        fn rasterize_glyph(
+            &self,
+            params: &gpui_kit::RenderGlyphParams,
+            raster_bounds: Bounds<gpui_kit::DevicePixels>,
+        ) -> gpui_kit::Result<(Size<gpui_kit::DevicePixels>, Vec<u8>)> {
+            self.0.rasterize_glyph(params, raster_bounds)
+        }
+        fn layout_line(
+            &self,
+            text: &str,
+            font_size: Pixels,
+            runs: &[gpui_kit::FontRun],
+        ) -> gpui_kit::LineLayout {
+            let mut layout = self.0.layout_line(text, font_size, runs);
+            let mut shift = px(0.);
+            for run in &mut layout.runs {
+                for glyph in &mut run.glyphs {
+                    glyph.position.x -= shift;
+                    shift += px(0.6);
+                }
+            }
+            if shift > px(0.) {
+                layout.width -= shift - px(0.6);
+            }
+            layout
+        }
+        fn recommended_rendering_mode(
+            &self,
+            font_id: gpui_kit::FontId,
+            font_size: Pixels,
+        ) -> gpui_kit::TextRenderingMode {
+            self.0.recommended_rendering_mode(font_id, font_size)
+        }
+    }
+
+    /// 像终端区连接中的提示：居中、宽度按内容收窄。
+    struct Centered(SharedString);
+
+    impl gpui_kit::Render for Centered {
+        fn render(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+            use gpui_kit::{
+                InteractiveElement as _, ParentElement as _, Styled as _, TestSupportExt as _,
+            };
+            div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(
+                    div().flex().flex_col().items_center().child(
+                        div()
+                            .id("centered")
+                            .test_support()
+                            .text_size(px(10.))
+                            .line_height(px(14.))
+                            .child(prose(self.0.clone())),
+                    ),
+                )
+        }
+    }
+
+    /// 有字距调整时，按内容收窄的容器再按量出的宽度排一次，放得下一行的仍是一行（不按逐字相加的宽度再折开）。
+    #[test]
+    fn shrink_to_fit_stays_on_one_line_when_kerned() {
+        gpui_kit::run_test_once(
+            0,
+            Box::new(|dispatcher| {
+                use gpui_kit::test::TestWindowExt as _;
+                let mut cx = TestAppContext::build_with_text_system(
+                    dispatcher,
+                    None,
+                    std::sync::Arc::new(Kerned(gpui_kit::NoopTextSystem)),
+                );
+                cx.update(gpui_kit::init);
+                let window = cx.add_window(|_, _| Centered("正在连接 ActionRunner…".into()));
+                let height = cx
+                    .update_window(window.into(), |_, window, cx| {
+                        window.render_frame(cx);
+                        window.find("centered").bounds().size.height
+                    })
+                    .unwrap();
+                assert_eq!(height, px(14.));
+                cx.run_until_parked();
+                cx.update(|cx| cx.quit());
+                cx.run_until_parked();
+            }),
         );
     }
 }
