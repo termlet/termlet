@@ -23,15 +23,9 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.en.md) when taking part in t
 1. Open an issue first (or comment on an existing one) describing what you want to change and how, and wait for the maintainer's reply.
 2. Fork the repository and work on a new branch; keep each pull request to one change, with tests.
 3. Before submitting, run the commands under "Checks" below locally.
-4. Open a pull request that references the issue. Your first pull request requires signing the Contributor License Agreement (see below).
+4. Open a pull request that references the issue.
 
 Code comments, documentation and commit messages follow the project's convention of Simplified Chinese; English is fine if that is easier for you, and the maintainer will tidy it up when merging. Keep commit messages short: one line saying what changed, then, if needed, a blank line and a few points; details belong in code comments and the changelog.
-
-### Contributor License Agreement (CLA)
-
-Termlet is open source under the [AGPL-3.0-or-later](LICENSE). To keep the option of licensing it under other terms later (for example, a commercial license), contributions require signing the [Individual Contributor License Agreement](docs/CLA.md): you keep the copyright in your contribution, and grant the maintainer the right to use, modify and sublicense it (including under terms other than the AGPL), together with a matching patent license; in return, the maintainer commits to making your contribution available under the project's open-source license whenever it is released. The English version of the agreement prevails; the Chinese translation is for reference only.
-
-Signing is handled by [CLA assistant](https://cla-assistant.io/): on your first pull request it posts a comment; follow its link, sign in with your GitHub account and accept the agreement. You sign once and it covers all your later contributions. Pull requests without a signed CLA cannot be merged.
 
 ## Development environment
 
@@ -56,7 +50,7 @@ testing/x11/ nosftp/ sshcert/   Test containers for X11 forwarding, SCP without 
 testing/linux/            Build environment for checking the Linux version in Docker locally (same as CI)
 .github/workflows/        GitHub Actions; see "CI" below
 scripts/                  Release script, window capture and input posting (for checking the interface), and scripts that generate the file icons and brand logos
-docs/                     User guide (guide.md), Contributor License Agreement, brand assets and screenshots
+docs/                     User guide (guide.md), brand assets and screenshots
 docs/rust/                Architecture, usage statistics design, and the Traditional Chinese, Japanese and Korean glossaries
 ```
 
@@ -212,4 +206,4 @@ node scripts/release.mjs licenses                  # write the license texts of 
 
 ## License
 
-Your contributions are licensed under the [Contributor License Agreement](docs/CLA.md); Termlet as a whole is released under the [AGPL-3.0-or-later](LICENSE). For use of the "Termlet" name and logo, see [TRADEMARK.en.md](TRADEMARK.en.md).
+Your contributions are provided under the project's [AGPL-3.0-or-later](LICENSE) license, with no separate agreement to sign; Termlet as a whole is released under the same license. For use of the "Termlet" name and logo, see [TRADEMARK.en.md](TRADEMARK.en.md).

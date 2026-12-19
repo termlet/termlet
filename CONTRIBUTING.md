@@ -23,15 +23,9 @@
 1. 先开 issue（或在已有的 issue 中）说明要改什么、打算怎么改，等维护者回复。
 2. fork 后在新分支上修改；一个合并请求只做一件事，附上测试。
 3. 提交前在本机跑通下面“检查”中的命令。
-4. 提交合并请求，写明对应的 issue。第一次提交时需要签署贡献者许可协议（见下）。
+4. 提交合并请求，写明对应的 issue。
 
 代码注释、文档与提交说明沿用项目的习惯，用简体中文；不方便时用英文也可以，维护者合并时会整理。提交说明要简洁：第一行一句话说清做了什么，需要时空一行再写几行要点，细节写进代码注释与更新日志。
-
-### 贡献者许可协议（CLA）
-
-Termlet 以 [AGPL-3.0-or-later](LICENSE) 开源。为了保留以后另行授权（例如商业许可）的余地，贡献需要签署[个人贡献者许可协议](docs/CLA.md)：你保留自己贡献的版权，同时授予维护者使用、修改、再许可（包括以 AGPL 以外的条款）你的贡献的权利，以及相应的专利许可；维护者承诺发布时你的贡献同样按本项目的开源许可提供。协议以英文版为准，中文译文仅供参考。
-
-签署通过 [CLA assistant](https://cla-assistant.io/) 完成：第一次提交合并请求时，它会在合并请求中留言，点其中的链接、用 GitHub 账号登录后接受协议即可；签一次，之后的贡献都适用。没有签署的合并请求不能合并。
 
 ## 开发环境
 
@@ -56,7 +50,7 @@ testing/x11/ nosftp/ sshcert/   X11 转发、没有 SFTP 时的 SCP、OpenSSH �
 testing/linux/            本机在 Docker 中验证 Linux 版的构建环境（与 CI 相同）
 .github/workflows/        GitHub Actions，见下面的“CI”
 scripts/                  发布脚本、截取窗口画面与向窗口投递输入（检查界面用）、生成文件图标与品牌标志的脚本
-docs/                     用户指南（guide.md）、贡献者许可协议、品牌素材与截图
+docs/                     用户指南（guide.md）、品牌素材与截图
 docs/rust/                技术方案、使用统计方案与繁体中文、日文韩文的用语表
 ```
 
@@ -211,4 +205,4 @@ node scripts/release.mjs licenses                  # 单独写出 Rust 依赖的
 
 ## 许可
 
-你提交的贡献按[贡献者许可协议](docs/CLA.md)授权；Termlet 整体以 [AGPL-3.0-or-later](LICENSE) 发布。“Termlet”名称与标志的使用见 [TRADEMARK.md](TRADEMARK.md)。
+你提交的贡献按项目的 [AGPL-3.0-or-later](LICENSE) 许可提供，不需要另签协议；Termlet 整体以 AGPL-3.0-or-later 发布。“Termlet”名称与标志的使用见 [TRADEMARK.md](TRADEMARK.md)。

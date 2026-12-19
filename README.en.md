@@ -92,7 +92,7 @@ termlet mcp                                 # MCP server, started by AI tools fr
 
 - Bugs and feature requests: open an issue in [Issues](https://github.com/termlet/termlet/issues) with the template, including what "Copy version info" on the About page of Settings gives you.
 - Questions and ideas: go to [Discussions](https://github.com/termlet/termlet/discussions).
-- Code: open an issue first; contributions require signing the [Contributor License Agreement](docs/CLA.md). See [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for development.
+- Code: open an issue first; contributions are provided under the project's license (AGPL-3.0-or-later). See [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for development.
 - Security vulnerabilities: don't open a public issue; report them privately as described in [SECURITY.md](SECURITY.md).
 - Please follow the [Code of Conduct](CODE_OF_CONDUCT.en.md).
 

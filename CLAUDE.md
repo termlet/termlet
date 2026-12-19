@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Termlet 用 Rust + GPUI（gpui-kit 0.12.0）编写，以 AGPL-3.0-or-later 开源（`LICENSE`；贡献流程见 `CONTRIBUTING.md`，贡献者签 `docs/CLA.md`，名称与标志的使用见 `TRADEMARK.md`）。设计见 `docs/rust/技术方案.md`。维护者的内部文档（开发计划 `docs/rust/开发计划.md`、PRD、竞品分析）只在维护者的私有仓库中，公开仓库没有：工作区里有时可以参照，没有时不依赖它们，以代码、本文件与技术方案为准。
+Termlet 用 Rust + GPUI（gpui-kit 0.12.0）编写，以 AGPL-3.0-or-later 开源（`LICENSE`；贡献流程见 `CONTRIBUTING.md`，名称与标志的使用见 `TRADEMARK.md`）。设计见 `docs/rust/技术方案.md`。维护者的内部文档（开发计划 `docs/rust/开发计划.md`、PRD、竞品分析）只在维护者的私有仓库中，公开仓库没有：工作区里有时可以参照，没有时不依赖它们，以代码、本文件与技术方案为准。
 
 ## 常用命令
 
@@ -73,7 +73,7 @@ python scripts/brand-icons.py                      # 重新生成系统与品牌
 - 注释、文档、提交说明用简体中文；标识符用英文。
 - 提交说明要简洁：第一行一句话说清做了什么，约 50 字以内；确有必要时空一行，再写几行要点（行为的变化、不兼容之处、取舍的理由、改大上限的理由）。实现细节、测试清单、给用户看的完整说明分别写进代码注释、测试与更新日志，不在提交说明里复述。
 - 秘密不进日志、不进 `Debug` 输出、不以明文进数据库。
-- ShellRS、OxideTerm、Zed 的 terminal_view 是 GPL：只看思路，不复制代码。贡献按 CLA 可由维护者另行授权，代码只能是自己写的或宽松许可的；依赖同样只用宽松许可（`deny.toml`）。
+- ShellRS、OxideTerm、Zed 的 terminal_view 是 GPL：只看思路，不复制代码。代码只能是自己写的或宽松许可的；依赖同样只用宽松许可（`deny.toml`）。
 - 终端内核（现在是 alacritty_terminal）只经 `termlet-terminal` 的 `engine/kernel.rs`（`trait Kernel`）使用，它的类型只出现在 `engine/alacritty.rs` 与 `engine/alacritty/` 下；视图、查找、高亮、shell 集成、按键与鼠标编码只认 `grid.rs` 等引擎自己的类型，绘制读 `TerminalEngine::snapshot` 的快照（为以后换 libghostty-vt 留的接口）。内核只在引擎线程（`engine/worker.rs`）上创建与使用，不需要 `Send`（测试构建中特意是 `!Send`）：界面要读内核时加命令或 `TerminalEngine::call` 的闭包，不要让内核跨线程。
 - 含反斜杠、引号嵌套的文件内容用 Write / Edit 工具写，不用 heredoc；批量修改时把 Python 脚本写成文件再执行（Python 普通字符串里的 `\x00` 会变成真的控制字符，用原始字符串或 `chr(92)`）。
 - UI 测试（`tests/ui.rs`）按文案查找、输入时先 `i18n::set_language(Language::ZhCn)`：那里界面语言是进程全局的，测试之间会互相影响，所以其中不切换到别的语言（会让并行的测试按中文找不到要点的项）；切换语言的测试写成桌面端的单元测试（如 `sidebar/mod.rs` 中的）。桌面端的单元测试中 Termlet 的文案按本线程设定的语言（默认简体中文），切换不影响并行的其他测试；gpui-kit 自己的文案仍是进程全局的，不要按它们查找。

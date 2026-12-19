@@ -92,7 +92,7 @@ termlet mcp                                 # MCP 服务，由 AI 工具按配�
 
 - 问题与建议：在 [Issues](https://github.com/termlet/termlet/issues) 中按模板新建，附上设置“关于”页中“复制版本信息”的内容。
 - 疑问与想法：到[讨论区](https://github.com/termlet/termlet/discussions)。
-- 代码：先开 issue 讨论；贡献需签署[贡献者许可协议](docs/CLA.md)，开发说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 代码：先开 issue 讨论；贡献直接按项目许可（AGPL-3.0-or-later）提供，开发说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 安全漏洞：不要公开提 issue，按 [SECURITY.md](SECURITY.md) 私下报告。
 - 参与交流请遵守[行为准则](CODE_OF_CONDUCT.md)。
 

@@ -1,6 +1,6 @@
 # 依赖检查：cargo deny check
-# Termlet 自己以 AGPL-3.0-or-later 开源，依赖仍只允许宽松协议：贡献按 CLA 授权，维护者保留另行授权（例如商业许可）的余地，
-# 依赖中有 GPL / LGPL / AGPL 就做不到；MPL 只有下面列出的例外。
+# Termlet 自己以 AGPL-3.0-or-later 开源，依赖只允许宽松协议，免得把 GPL / LGPL / AGPL 等协议的要求带进来；
+# MPL 只有下面列出的例外。
 
 [graph]
 all-features = false
