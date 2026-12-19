@@ -1,8 +1,9 @@
 //! 终端 Tab：Dock 中的一个面板，里面是一个终端视图（本地 shell 或 SSH）。
 //!
 //! - SSH 的 Tab 先显示"正在连接"，连上后才有终端视图；第一次就连不上时显示原因与"重新连接"。
-//! - 连接意外断开时（设置中开启了自动重连）按 1、2、4……30 秒退避重试，画面与回滚保留，新的输出接在后面；
-//!   网络错误以外的失败（认证失败、指纹变化等）不再重试。系统从睡眠中唤醒后立即重试。
+//! - 连接意外断开时（设置中开启了自动重连）按 1、2、4……30 秒退避重试，最多持续 5 分钟，画面与回滚保留，新的输出接在后面；
+//!   网络错误以外的失败（认证失败、指纹变化等）不再重试。重连期间横幅上可以停止重连，停止后与没有开启自动重连一样等用户手动重连。
+//!   系统从睡眠中唤醒后立即重试并重新计时。
 //! - 保活超过 10 秒没有回应时顶部提示"连接没有响应"，可以立即重连；会话不断开。
 //! - 会话正常结束后在终端中按 Enter（或 Ctrl+Shift+R）在原 Tab 重新打开；连接正常时 Ctrl+Shift+R 确认后用新的连接重连。
 //! - 复制会话（Ctrl+Shift+D）共用这个终端的连接，不再认证。
@@ -157,6 +158,8 @@ const STARTUP_POLL: Duration = Duration::from_millis(100);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 /// 测网络延迟的间隔（与资源采样相同）。
 const LATENCY_INTERVAL: Duration = Duration::from_secs(3);
+/// 断线后自动重连最多持续这么久，超过就停止，等用户手动重连（系统从睡眠中唤醒后重新计时）。
+const RECONNECT_FOR: Duration = Duration::from_secs(5 * 60);
 /// 可以切换的编码（与主机设置中的相同）。
 const ENCODINGS: [(Encoding, &str, &str); 3] = [
     (Encoding::Utf8, "utf-8", "UTF-8"),
@@ -212,6 +215,15 @@ enum Attempt {
     Forced,
 }
 
+/// 终端下方横幅：说明文字与可点的按钮。
+struct Banner {
+    message: SharedString,
+    /// “重新连接”按钮的文字（没有时不显示）
+    reconnect: Option<SharedString>,
+    /// 是否显示“停止重连”（正在等待重连或重连进行中）
+    stop: bool,
+}
+
 /// 会话的状态。
 enum State {
     /// 正在连接（打开 Tab、手动重连）
@@ -228,8 +240,27 @@ enum State {
     },
     /// 连接失败，不再自动重试
     Failed(Failure),
-    /// 会话结束（正常退出；断线但没有开启自动重连）
+    /// 会话结束（正常退出；断线但没有开启自动重连，或停止了自动重连）
     Ended(CloseReason),
+}
+
+/// 停止自动重连的原因。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReconnectStop {
+    /// 点了横幅上的“停止重连”
+    Manual,
+    /// 超过了自动重连的时限
+    Timeout,
+}
+
+impl ReconnectStop {
+    /// 写进 [`CloseReason::Lost`] 的原因（只进日志）。
+    fn detail(self) -> String {
+        match self {
+            ReconnectStop::Manual => "用户停止自动重连".into(),
+            ReconnectStop::Timeout => "自动重连超时".into(),
+        }
+    }
 }
 
 /// 打不开的原因。
@@ -287,6 +318,10 @@ pub struct TerminalPanel {
     _focus_subscription: Option<Subscription>,
     /// 连接任务或等待重连的计时
     _connect: Option<Task<()>>,
+    /// 连接任务的序号：停止重连、发起新的连接时加一，之前发出的连接任务的结果不再采用
+    connect_epoch: u64,
+    /// 这一轮自动重连的截止时间（断线时设下，连上、手动停止或超时后清掉）
+    reconnect_deadline: Option<Instant>,
     /// 串口强制重连：旧的会话结束（端口释放）后再打开
     reopen_after_close: bool,
     /// 正在建会话日志的文件（建好前点“停止”时丢弃它，结果不再采用）
@@ -585,6 +620,8 @@ impl TerminalPanel {
                 _view_subscription: None,
                 _focus_subscription: Some(focus_subscription),
                 _connect: None,
+                connect_epoch: 0,
+                reconnect_deadline: None,
                 reopen_after_close: false,
                 _log_start: None,
                 _record_start: None,
@@ -1247,6 +1284,8 @@ impl TerminalPanel {
     /// （重新）建立会话。`Attempt::Forced`：会话还在时重新启动，新的建好前旧的照常可用，失败时保留旧的。
     fn start(&mut self, attempt: Attempt, window: &mut Window, cx: &mut Context<Self>) {
         let forced = matches!(attempt, Attempt::Forced) && matches!(self.state, State::Connected);
+        // 手动打开、重新连接：不再沿用断线后的自动重连时限
+        self.reconnect_deadline = None;
         match self.session.clone() {
             Session::Local { profile } => {
                 // 读取环境变量、创建 ConPTY 与进程放到后台线程：在界面线程上创建时 Windows 会在其间回调窗口，
@@ -1265,9 +1304,13 @@ impl TerminalPanel {
                             })
                         })
                 });
+                let epoch = self.next_epoch();
                 self._connect = Some(cx.spawn_in(window, async move |this, cx| {
                     let opened = job.await;
                     let _ = this.update_in(cx, |this, window, cx| {
+                        if this.connect_epoch != epoch {
+                            return;
+                        }
                         this._connect = None;
                         match opened {
                             Ok(io) => {
@@ -1295,9 +1338,13 @@ impl TerminalPanel {
                     termlet_core::wsl::open_terminal(&distro, &user, dir.as_deref(), &key, size)
                         .map_err(|e| crate::wsl_errors::describe(&e))
                 });
+                let epoch = self.next_epoch();
                 self._connect = Some(cx.spawn_in(window, async move |this, cx| {
                     let opened = job.await;
                     let _ = this.update_in(cx, |this, window, cx| {
+                        if this.connect_epoch != epoch {
+                            return;
+                        }
                         this._connect = None;
                         match opened {
                             Ok(io) => {
@@ -1399,6 +1446,7 @@ impl TerminalPanel {
             Ok(spec) => spec,
             Err(error) => {
                 tracing::warn!(session = %self.name, "连接参数有误：{error}");
+                self.reconnect_deadline = None;
                 self.state = State::Failed(Failure::Ssh(error));
                 return;
             }
@@ -1419,12 +1467,18 @@ impl TerminalPanel {
         let identity = match attempt {
             Attempt::Auto(n) => {
                 self.state = State::Reconnecting { attempt: n };
+                self.reconnect_deadline
+                    .get_or_insert_with(|| Instant::now() + RECONNECT_FOR);
                 self.identity.clone()
             }
             // 不再与别的终端共用旧连接（连上后才换组，失败时 SFTP、复制会话仍用原来的连接）；
             // 连上之前旧的会话照常可用
-            Attempt::Forced => self.identity.with_new_group(),
+            Attempt::Forced => {
+                self.reconnect_deadline = None;
+                self.identity.with_new_group()
+            }
             Attempt::Open => {
+                self.reconnect_deadline = None;
                 self.state = State::Connecting;
                 self.identity.clone()
             }
@@ -1437,12 +1491,16 @@ impl TerminalPanel {
         let job = termlet_core::runtime::spawn(async move {
             ssh::open_terminal(store, &spec, &identity, size, prompter).await
         });
+        let epoch = self.next_epoch();
         self._connect = Some(cx.spawn_in(window, async move |this, cx| {
             let result = match job.await {
                 Ok(result) => result,
                 Err(e) => Err(SshError::Protocol(format!("连接任务异常结束：{e}"))),
             };
             let _ = this.update_in(cx, |this, window, cx| {
+                if this.connect_epoch != epoch {
+                    return;
+                }
                 this._connect = None;
                 match result {
                     Ok(opened) => {
@@ -1465,6 +1523,7 @@ impl TerminalPanel {
             Ok(spec) => spec,
             Err(error) => {
                 tracing::warn!(session = %self.name, "连接参数有误：{error}");
+                self.reconnect_deadline = None;
                 self.state = State::Failed(Failure::Raw(error));
                 return;
             }
@@ -1476,10 +1535,17 @@ impl TerminalPanel {
         }
         let forced = matches!(attempt, Attempt::Forced) && matches!(self.state, State::Connected);
         match attempt {
-            Attempt::Auto(n) => self.state = State::Reconnecting { attempt: n },
+            Attempt::Auto(n) => {
+                self.state = State::Reconnecting { attempt: n };
+                self.reconnect_deadline
+                    .get_or_insert_with(|| Instant::now() + RECONNECT_FOR);
+            }
             // 强制重连（Telnet）：连上之前旧的会话照常可用
-            Attempt::Forced if forced => {}
-            Attempt::Open | Attempt::Forced => self.state = State::Connecting,
+            Attempt::Forced if forced => self.reconnect_deadline = None,
+            Attempt::Open | Attempt::Forced => {
+                self.reconnect_deadline = None;
+                self.state = State::Connecting;
+            }
         }
         let store = self.store.clone();
         let size = self.grid_size(cx);
@@ -1488,6 +1554,7 @@ impl TerminalPanel {
         let job = termlet_core::runtime::spawn(async move {
             rawterm::open(store, spec, size, prompter, &options).await
         });
+        let epoch = self.next_epoch();
         self._connect = Some(cx.spawn_in(window, async move |this, cx| {
             let result = match job.await {
                 Ok(result) => result,
@@ -1496,9 +1563,13 @@ impl TerminalPanel {
                 )))),
             };
             let _ = this.update_in(cx, |this, window, cx| {
+                if this.connect_epoch != epoch {
+                    return;
+                }
                 this._connect = None;
                 match result {
                     Ok(raw) => {
+                        this.reconnect_deadline = None;
                         tracing::info!(
                             session = %this.name,
                             kind = this.log_kind(),
@@ -1538,7 +1609,10 @@ impl TerminalPanel {
                                     cx,
                                 );
                             }
-                            _ => this.state = State::Failed(Failure::Raw(error)),
+                            _ => {
+                                this.reconnect_deadline = None;
+                                this.state = State::Failed(Failure::Raw(error));
+                            }
                         }
                     }
                 }
@@ -1608,6 +1682,7 @@ impl TerminalPanel {
         }
         self.tmux = tmux;
         self.cwd_reader = None;
+        self.reconnect_deadline = None;
         self.state = State::Connected;
         self.mark_connected(matches!(x11, X11Status::Forwarding { .. }));
         self.stalled = false;
@@ -1718,11 +1793,20 @@ impl TerminalPanel {
                     cx,
                 );
             }
-            _ => self.state = State::Failed(Failure::Ssh(error)),
+            _ => {
+                self.reconnect_deadline = None;
+                self.state = State::Failed(Failure::Ssh(error));
+            }
         }
     }
 
-    /// 等待后进行第 `attempt` 次自动重连。
+    /// 连接任务的序号加一：之前发出的连接任务（或等待重连的计时）的结果不再采用。
+    fn next_epoch(&mut self) -> u64 {
+        self.connect_epoch = self.connect_epoch.wrapping_add(1);
+        self.connect_epoch
+    }
+
+    /// 等待后进行第 `attempt` 次自动重连；下一次重连的时间超出了这一轮的时限时直接停止。
     fn schedule_reconnect(
         &mut self,
         attempt: u32,
@@ -1730,7 +1814,16 @@ impl TerminalPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let delay = ssh::reconnect_delay(attempt);
+        let deadline = *self
+            .reconnect_deadline
+            .get_or_insert_with(|| Instant::now() + RECONNECT_FOR);
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            self.stop_reconnecting(ReconnectStop::Timeout, cx);
+            return;
+        }
+        let wanted = ssh::reconnect_delay(attempt);
+        let delay = wanted.min(remaining);
         tracing::debug!(
             session = %self.name,
             attempt,
@@ -1744,15 +1837,52 @@ impl TerminalPanel {
         self.connection = None;
         self._health = None;
         self.stalled = false;
+        let epoch = self.next_epoch();
         self._connect = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(delay).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if matches!(this.state, State::Waiting { .. }) {
+                if this.connect_epoch != epoch || !matches!(this.state, State::Waiting { .. }) {
+                    return;
+                }
+                if remaining <= wanted {
+                    // 到了时限：不再开始新的一次重连
+                    this.stop_reconnecting(ReconnectStop::Timeout, cx);
+                } else {
                     this.connect(Attempt::Auto(attempt), window, cx);
                     cx.notify();
                 }
             });
         }));
+        cx.notify();
+    }
+
+    /// 停止自动重连（点了横幅上的“停止重连”，或超过了时限）：取消等待中的计时或进行中的重连，回到断开状态，
+    /// 画面与回滚保留，等用户手动重连。进行中的重连之后才回来的结果不再采用。
+    fn stop_reconnecting(&mut self, why: ReconnectStop, cx: &mut Context<Self>) {
+        if !matches!(
+            self.state,
+            State::Waiting { .. } | State::Reconnecting { .. }
+        ) {
+            return;
+        }
+        tracing::info!(session = %self.name, kind = self.log_kind(), ?why, "停止自动重连");
+        self.next_epoch();
+        self._connect = None;
+        self.reconnect_deadline = None;
+        self.connection = None;
+        self._health = None;
+        self.stalled = false;
+        let notice = match why {
+            ReconnectStop::Manual => t!("terminal.notice.reconnect_stopped"),
+            ReconnectStop::Timeout => t!("terminal.notice.reconnect_timeout"),
+        };
+        if let Some(log) = self.tap.log() {
+            log.note(&notice);
+        }
+        if let Some(view) = &self.view {
+            view.read(cx).engine().inject_notice(&notice);
+        }
+        self.state = State::Ended(CloseReason::Lost(why.detail()));
         cx.notify();
     }
 
@@ -1793,8 +1923,13 @@ impl TerminalPanel {
         match &self.state {
             State::Waiting { attempt, .. } => {
                 let attempt = *attempt;
+                // 睡眠期间可能已经过了时限、网络也可能已经恢复：重新计时
+                self.reconnect_deadline = Some(Instant::now() + RECONNECT_FOR);
                 self.connect(Attempt::Auto(attempt), window, cx);
                 cx.notify();
+            }
+            State::Reconnecting { .. } => {
+                self.reconnect_deadline = Some(Instant::now() + RECONNECT_FOR);
             }
             State::Connected => {
                 if let Some(connection) = &self.connection {
@@ -2795,10 +2930,14 @@ impl TerminalPanel {
                         .engine()
                         .inject_notice(&t!("terminal.notice.disconnected"));
                 }
+                // 一轮自动重连的时限从断线时算起；等待重连时再次断开（如 Telnet）沿用它
+                self.reconnect_deadline
+                    .get_or_insert_with(|| Instant::now() + RECONNECT_FOR);
                 self.schedule_reconnect(1, None, window, cx);
             }
             _ => {
                 self.connection = None;
+                self.reconnect_deadline = None;
                 self.state = State::Ended(reason);
             }
         }
@@ -3015,14 +3154,20 @@ impl TerminalPanel {
     }
 
     /// 终端下方横幅的文字与按钮（没有时为 `None`）。
-    fn banner(&self) -> Option<(SharedString, Option<SharedString>)> {
+    fn banner(&self) -> Option<Banner> {
         let reconnect = Some(t!("terminal.reconnect"));
         match &self.state {
             State::Connected => None,
-            State::Connecting => Some((t!("terminal.reconnecting"), None)),
-            State::Reconnecting { attempt } => {
-                Some((t!("terminal.waiting", attempt = attempt), None))
-            }
+            State::Connecting => Some(Banner {
+                message: t!("terminal.reconnecting"),
+                reconnect: None,
+                stop: false,
+            }),
+            State::Reconnecting { attempt } => Some(Banner {
+                message: t!("terminal.waiting", attempt = attempt),
+                reconnect: None,
+                stop: true,
+            }),
             State::Waiting {
                 attempt,
                 last_error,
@@ -3032,9 +3177,17 @@ impl TerminalPanel {
                     text.push(' ');
                     text.push_str(&ssh_errors::describe(error));
                 }
-                Some((text.into(), Some(t!("terminal.reconnect_now"))))
+                Some(Banner {
+                    message: text.into(),
+                    reconnect: Some(t!("terminal.reconnect_now")),
+                    stop: true,
+                })
             }
-            State::Failed(failure) => Some((failure.describe(), reconnect)),
+            State::Failed(failure) => Some(Banner {
+                message: failure.describe(),
+                reconnect,
+                stop: false,
+            }),
             State::Ended(reason) => {
                 let ssh = self.is_ssh();
                 let text = match reason {
@@ -3052,7 +3205,11 @@ impl TerminalPanel {
                 } else {
                     t!("terminal.press_enter_to_restart")
                 };
-                Some((format!("{text} {hint}").into(), reconnect))
+                Some(Banner {
+                    message: format!("{text} {hint}").into(),
+                    reconnect,
+                    stop: false,
+                })
             }
         }
     }
@@ -3890,7 +4047,12 @@ impl Render for TerminalPanel {
             .child(area)
             .children(password_prompt)
             .children(status_bar)
-            .when_some(banner, |this, (message, button)| {
+            .when_some(banner, |this, banner| {
+                let Banner {
+                    message,
+                    reconnect,
+                    stop,
+                } = banner;
                 this.child(
                     h_flex()
                         .px_3()
@@ -3901,14 +4063,33 @@ impl Render for TerminalPanel {
                         .bg(cx.theme().muted)
                         .text_color(cx.theme().muted_foreground)
                         .child(prose(message))
-                        .when_some(button, |this, label| {
+                        .when(stop || reconnect.is_some(), |this| {
                             this.child(
-                                Button::new("reconnect-banner")
-                                    .ghost()
-                                    .label(label)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.reconnect_now(window, cx)
-                                    })),
+                                h_flex()
+                                    .gap_2()
+                                    .when(stop, |this| {
+                                        this.child(
+                                            Button::new("stop-reconnect-banner")
+                                                .ghost()
+                                                .label(t!("terminal.stop_reconnect"))
+                                                .on_click(cx.listener(|this, _, _window, cx| {
+                                                    this.stop_reconnecting(
+                                                        ReconnectStop::Manual,
+                                                        cx,
+                                                    )
+                                                })),
+                                        )
+                                    })
+                                    .when_some(reconnect, |this, label| {
+                                        this.child(
+                                            Button::new("reconnect-banner")
+                                                .ghost()
+                                                .label(label)
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.reconnect_now(window, cx)
+                                                })),
+                                        )
+                                    }),
                             )
                         }),
                 )
@@ -4743,5 +4924,262 @@ mod tests {
         // 设置的变更事件经异步任务转发给工作区，再重新给各终端应用样式
         cx.run_until_parked();
         assert_eq!(press(cx), b"\x1bb", "开启后发送 ESC 前缀");
+    }
+
+    /// 打开一台连不上的 SSH 主机（127.0.0.1:1，连接很快被拒绝）：测试直接摆布面板的重连状态。
+    fn open_unreachable(
+        cx: &mut gpui_kit::TestAppContext,
+        handle: gpui_kit::AnyWindowHandle,
+    ) -> Entity<TerminalPanel> {
+        use termlet_core::store::Position;
+        let store = cx.update(|cx| AppState::store(cx));
+        let host = store
+            .create(
+                Host {
+                    name: "web".into(),
+                    address: "127.0.0.1".into(),
+                    port: 1,
+                    username: "alice".into(),
+                    ..Default::default()
+                },
+                None,
+                Position::Last,
+            )
+            .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            let workspace = Workspace::in_window(window, cx).expect("主窗口");
+            workspace.update(cx, |w, cx| w.open_host(&host, window, cx));
+            workspace.read(cx).live_terminals().pop().expect("终端")
+        })
+        .unwrap()
+    }
+
+    /// 停止自动重连后处于的状态（`CloseReason::Lost` 里写的原因）。
+    fn stopped_detail(
+        cx: &mut gpui_kit::TestAppContext,
+        panel: &Entity<TerminalPanel>,
+    ) -> Option<String> {
+        cx.update(|cx| match &panel.read(cx).state {
+            State::Ended(CloseReason::Lost(detail)) => Some(detail.clone()),
+            _ => None,
+        })
+    }
+
+    // 等待自动重连时停止：回到断开的状态，原来的计时到了也不再重连；可以手动重新连接
+    #[gpui_kit::test]
+    fn stopping_auto_reconnect_cancels_the_pending_retry(cx: &mut gpui_kit::TestAppContext) {
+        crate::i18n::set_language(crate::i18n::Language::ZhCn);
+        let handle = crate::testkit::open_workspace(cx);
+        let panel = open_unreachable(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.reconnect_deadline = Some(Instant::now() + RECONNECT_FOR);
+                panel.schedule_reconnect(1, None, window, cx);
+            });
+        })
+        .unwrap();
+        assert!(cx.update(|cx| matches!(panel.read(cx).state, State::Waiting { attempt: 1, .. })));
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| matches!(panel.read(cx).state, State::Waiting { .. })),
+            "还没到重连的时间"
+        );
+
+        cx.update(|cx| {
+            panel.update(cx, |panel, cx| {
+                panel.stop_reconnecting(ReconnectStop::Manual, cx)
+            })
+        });
+        assert_eq!(
+            stopped_detail(cx, &panel).as_deref(),
+            Some("用户停止自动重连")
+        );
+        assert!(cx.update(|cx| panel.read(cx)._connect.is_none()));
+        assert!(cx.update(|cx| panel.read(cx).reconnect_deadline.is_none()));
+        assert!(cx.update(|cx| panel.read(cx).can_reconnect_now()));
+        assert_eq!(
+            cx.update(|cx| panel.read(cx).status()),
+            SessionStatus::Disconnected
+        );
+        assert!(cx.update(|cx| matches!(panel.read(cx).tools_state(), ToolsState::Ended)));
+
+        // 过了原本等的时间也不再重连
+        cx.executor().advance_clock(Duration::from_secs(10));
+        cx.run_until_parked();
+        assert_eq!(
+            stopped_detail(cx, &panel).as_deref(),
+            Some("用户停止自动重连")
+        );
+    }
+
+    // 自动重连到时限就停止：下一次重连还在时限之后时，等到时限直接停止，不再开始新的一次；
+    // 时限已经过了时连等待都不进
+    #[gpui_kit::test]
+    fn auto_reconnect_stops_at_the_time_limit(cx: &mut gpui_kit::TestAppContext) {
+        crate::i18n::set_language(crate::i18n::Language::ZhCn);
+        let handle = crate::testkit::open_workspace(cx);
+        let panel = open_unreachable(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                // 还剩 1 秒，而第 100 次重连要等 30 秒
+                panel.reconnect_deadline = Some(Instant::now() + Duration::from_secs(1));
+                panel.schedule_reconnect(100, None, window, cx);
+            });
+        })
+        .unwrap();
+        assert!(
+            cx.update(|cx| matches!(panel.read(cx).state, State::Waiting { attempt: 100, .. }))
+        );
+        cx.executor().advance_clock(Duration::from_millis(900));
+        cx.run_until_parked();
+        assert!(cx.update(|cx| matches!(panel.read(cx).state, State::Waiting { .. })));
+
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        assert_eq!(stopped_detail(cx, &panel).as_deref(), Some("自动重连超时"));
+        assert!(cx.update(|cx| panel.read(cx)._connect.is_none()));
+        assert!(cx.update(|cx| panel.read(cx).reconnect_deadline.is_none()));
+        // 之后也不会再重连
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert_eq!(stopped_detail(cx, &panel).as_deref(), Some("自动重连超时"));
+
+        // 时限已过：定时器一进去就停止
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.state = State::Waiting {
+                    attempt: 1,
+                    last_error: None,
+                };
+                panel.reconnect_deadline = Some(Instant::now() - Duration::from_secs(1));
+                panel.schedule_reconnect(1, None, window, cx);
+            });
+        })
+        .unwrap();
+        assert_eq!(stopped_detail(cx, &panel).as_deref(), Some("自动重连超时"));
+    }
+
+    // 进行中的重连被停止后，迟到的结果不再采用；停止后还可以手动重新连接
+    #[gpui_kit::test]
+    fn stopping_in_flight_reconnect_ignores_its_result(cx: &mut gpui_kit::TestAppContext) {
+        crate::i18n::set_language(crate::i18n::Language::ZhCn);
+        let handle = crate::testkit::open_workspace(cx);
+        let panel = open_unreachable(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.reconnect_deadline = Some(Instant::now() + RECONNECT_FOR);
+                panel.state = State::Waiting {
+                    attempt: 1,
+                    last_error: None,
+                };
+                panel.connect(Attempt::Auto(1), window, cx);
+                assert!(matches!(panel.state, State::Reconnecting { attempt: 1 }));
+                panel.stop_reconnecting(ReconnectStop::Manual, cx);
+            });
+        })
+        .unwrap();
+        // 让进行中的连接（127.0.0.1:1 很快失败）跑完：结果被丢掉，保持已停止的状态
+        std::thread::sleep(Duration::from_millis(300));
+        cx.run_until_parked();
+        assert_eq!(
+            stopped_detail(cx, &panel).as_deref(),
+            Some("用户停止自动重连")
+        );
+        assert!(cx.update(|cx| panel.read(cx)._connect.is_none()));
+
+        // 手动重新连接照常进行：这次是“打开”，失败后停在失败状态而不是继续重连
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |panel, cx| panel.reconnect_now(window, cx));
+        })
+        .unwrap();
+        poll_until(cx, "手动重新连接失败", |cx| {
+            cx.update(|cx| matches!(panel.read(cx).state, State::Failed(_)))
+        });
+    }
+
+    // 睡眠唤醒：等待重连时重新计时（不会因睡眠期间过了时限而马上停止）并立即重连；进行中的重连同样重新计时
+    #[gpui_kit::test]
+    fn resume_resets_the_reconnect_time_limit(cx: &mut gpui_kit::TestAppContext) {
+        crate::i18n::set_language(crate::i18n::Language::ZhCn);
+        let handle = crate::testkit::open_workspace(cx);
+        let panel = open_unreachable(cx, handle);
+        let before = Instant::now();
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.state = State::Waiting {
+                    attempt: 3,
+                    last_error: None,
+                };
+                panel.reconnect_deadline = Some(before - Duration::from_secs(1));
+                panel.on_resume(window, cx);
+                assert!(matches!(panel.state, State::Reconnecting { attempt: 3 }));
+                let deadline = panel.reconnect_deadline.expect("重新计时");
+                assert!(deadline >= before + RECONNECT_FOR, "从唤醒时重新算 5 分钟");
+                panel.stop_reconnecting(ReconnectStop::Manual, cx);
+
+                panel.state = State::Reconnecting { attempt: 2 };
+                panel.reconnect_deadline = Some(before - Duration::from_secs(1));
+                panel.on_resume(window, cx);
+                let deadline = panel.reconnect_deadline.expect("重新计时");
+                assert!(
+                    deadline >= before + RECONNECT_FOR,
+                    "进行中的重连同样重新计时"
+                );
+                panel.stop_reconnecting(ReconnectStop::Manual, cx);
+            });
+        })
+        .unwrap();
+        assert_eq!(
+            stopped_detail(cx, &panel).as_deref(),
+            Some("用户停止自动重连")
+        );
+    }
+
+    // 横幅：等待重连时有“停止重连”和“立即重连”，点了“停止重连”换成断开的横幅（“重新连接”）
+    #[gpui_kit::test]
+    fn reconnect_banner_offers_stop(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        crate::i18n::set_language(crate::i18n::Language::ZhCn);
+        let handle = crate::testkit::open_workspace(cx);
+        let panel = cx
+            .update_window(handle, |_, window, cx| {
+                let workspace = Workspace::in_window(window, cx).expect("主窗口");
+                workspace.update(cx, |w, cx| w.open_local_terminal(window, cx));
+                workspace.read(cx).live_terminals().pop().expect("终端")
+            })
+            .unwrap();
+        poll_until(cx, "本地终端启动", |cx| {
+            cx.update(|cx| panel.read(cx).view.is_some())
+        });
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.reconnect_deadline = Some(Instant::now() + RECONNECT_FOR);
+                panel.state = State::Waiting {
+                    attempt: 2,
+                    last_error: None,
+                };
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("stop-reconnect-banner").label(),
+                Some("停止重连")
+            );
+            assert_eq!(window.find("reconnect-banner").label(), Some("立即重连"));
+            window.click("stop-reconnect-banner", cx);
+            window.render_frame(cx);
+            assert!(
+                window.try_find("stop-reconnect-banner").is_none(),
+                "停止后不再显示停止按钮"
+            );
+            assert_eq!(window.find("reconnect-banner").label(), Some("重新连接"));
+        })
+        .unwrap();
+        assert_eq!(
+            stopped_detail(cx, &panel).as_deref(),
+            Some("用户停止自动重连")
+        );
+        cx.update(|cx| panel.read(cx).end_session(cx));
     }
 }

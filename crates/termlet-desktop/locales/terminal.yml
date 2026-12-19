@@ -59,6 +59,12 @@ terminal.reconnect_now:
   zh-TW: 立即重新連線
   ja: 今すぐ再接続
   ko: 지금 다시 연결
+terminal.stop_reconnect:
+  zh-CN: 停止重连
+  en: Stop reconnecting
+  zh-TW: 停止重新連線
+  ja: 再接続を停止
+  ko: 다시 연결 중지
 terminal.reconnect_failed:
   zh-CN: 重新连接失败，原来的会话保持不变：%{error}
   en: "Couldn't reconnect, so the current session was kept: %{error}"
@@ -83,6 +89,18 @@ terminal.notice.disconnected:
   zh-TW: 連線已中斷，正在自動重新連線…
   ja: 接続が切断されました。自動的に再接続しています…
   ko: 연결이 끊겼습니다. 자동으로 다시 연결하는 중…
+terminal.notice.reconnect_stopped:
+  zh-CN: 已停止自动重连
+  en: Stopped reconnecting automatically
+  zh-TW: 已停止自動重新連線
+  ja: 自動再接続を停止しました
+  ko: 자동 다시 연결을 중지했습니다
+terminal.notice.reconnect_timeout:
+  zh-CN: 自动重连已停止（5 分钟内没有连上）
+  en: Stopped reconnecting automatically (not connected within 5 minutes)
+  zh-TW: 自動重新連線已停止（5 分鐘內沒有連上）
+  ja: 自動再接続を停止しました（5 分以内に接続できませんでした）
+  ko: 자동 다시 연결을 중지했습니다(5분 안에 연결하지 못했습니다)
 terminal.notice.certificate_expiring:
   zh-CN: 登录用的证书将于 %{time} 过期（还剩约 %{minutes} 分钟），过期后无法重新连接，请及时重新签发。
   en: The certificate used to log in expires at %{time} (about %{minutes} min left). After that you won't be able to reconnect, so get a new one issued in time.

@@ -489,6 +489,8 @@ Notes:
 ### Automatic reconnection
 
 - Retries after 1, 2, 4 … 30 seconds, and immediately after the computer wakes up. It can be turned off under Settings → Connection.
+- Automatic reconnection lasts up to 5 minutes from the disconnect; if it still hasn't connected by then it stops and says so. Waking the computer from sleep starts the 5 minutes over.
+- While waiting to reconnect or reconnecting, the notice at the bottom of the terminal offers "Stop reconnecting"; the tab stays open, and pressing Enter or clicking "Reconnect" connects again.
 - A reconnection gets a new shell, and terminal modes left by the old program (alternate screen, mouse reporting and so on) are reset first.
 - To keep your work, enable "Open terminals in tmux" on the host's Terminal page:
   - each tab gets its own tmux session;

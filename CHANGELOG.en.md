@@ -4,6 +4,12 @@
 
 This file lists the changes you will notice in each version, newest first. Versions follow [Semantic Versioning](https://semver.org/): before 1.0, a minor version bump (0.x) may bring incompatible changes, which are noted in that version. Each version's heading gives the version number and release date (changes not yet released go into a section marked "unreleased" at the top, which gets its date on release), and its changes are grouped into Added, Changed, Fixed and Security (empty groups are left out; the first version is summarized by area instead). Any change to the anonymous usage statistics collected is noted in the version that makes it. For downloading and installing, see [Installation](README.en.md#installation) in the README.
 
+## 0.3.11 (unreleased)
+
+### Changed
+
+- Automatic reconnection after a disconnect now lasts at most 5 minutes from the disconnect (the 5 minutes start over when the computer wakes from sleep), then stops and says so; while waiting to reconnect or reconnecting, the notice at the bottom of the terminal offers "Stop reconnecting" to give up without closing the tab, and you can still connect again by hand later.
+
 ## 0.3.10 (2026-12-19)
 
 ### Added
