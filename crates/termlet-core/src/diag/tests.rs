@@ -646,6 +646,21 @@ fn system_info_is_filled() {
     }
 }
 
+/// macOS 上统计用的大版本与 `sw_vers -productVersion` 的主版本一致（不能只靠内核号推算，见 `macos_coarse`）。
+/// CI 的 macOS 跑核心的测试。
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_coarse_version_matches_sw_vers() {
+    let output = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let product = String::from_utf8_lossy(&output.stdout);
+    let major = product.trim().split('.').next().unwrap_or_default();
+    assert_eq!(super::coarse_version(), major, "sw_vers：{product}");
+}
+
 // ---------------------------------------------------------------- 整体
 
 fn data_dir_with_store() -> (tempfile::TempDir, DataDir, Arc<Store>) {

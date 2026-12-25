@@ -66,9 +66,28 @@ pub fn windows_coarse(build: Option<u32>, display_version: &str) -> String {
     }
 }
 
-/// macOS 的大版本，按 Darwin 内核的版本号推算（不受程序链接的 SDK 版本影响，系统给旧程序看的兼容版本号是 `10.16`）：
-/// Darwin 20–24 为 macOS 11–15，25 起为 macOS 26 起（macOS 26 的内核是 Darwin 25）；更早的（macOS 10.x）与读不出时为 `10`。
-pub fn macos_coarse(darwin_release: &str) -> String {
+/// macOS 的大版本。`product_version` 为系统的产品版本号（`sysctlbyname("kern.osproductversion")`，如 `26.1`、
+/// `15.6.1`），主版本号是两位数（11–99）时就用它；读不到、格式不对，或得到系统给旧程序看的兼容版本号 `10.16`
+/// （主版本小于 11）时，按 Darwin 内核的版本号推算（[`macos_coarse_from_darwin`]）。
+///
+/// 0.3.10 及以前只按内核号推算，可内核号与产品版本没有固定的对应：macOS 26 的内核是 Darwin 25，到了 macOS 27 就
+/// 不再是“内核号加 1”，线上的统计把 macOS 27 记成了 `28`。所以先读产品版本号，内核号只作后备。
+pub fn macos_coarse(product_version: Option<&str>, darwin_release: &str) -> String {
+    let major = product_version
+        .and_then(|v| v.trim().split('.').next())
+        .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|m| m.parse::<u32>().ok())
+        .filter(|m| (11..=99).contains(m));
+    match major {
+        Some(major) => major.to_string(),
+        None => macos_coarse_from_darwin(darwin_release),
+    }
+}
+
+/// 按 Darwin 内核的版本号推算 macOS 的大版本（读不到产品版本号时的后备，见 [`macos_coarse`]）：Darwin 20–24 为
+/// macOS 11–15，25 起按“内核号加 1”（macOS 26 的内核是 Darwin 25；之后的版本不一定对得上）；更早的（macOS 10.x）
+/// 与读不出时为 `10`。
+pub fn macos_coarse_from_darwin(darwin_release: &str) -> String {
     let major = darwin_release
         .trim()
         .split('.')
@@ -193,15 +212,48 @@ mod imp {
 mod imp {
     use std::ffi::CStr;
 
-    /// 统计用的大版本：macOS 按内核版本推算，其他系统读 os-release（`/etc/os-release`，没有时 `/usr/lib/os-release`）。
+    /// 统计用的大版本：macOS 读产品版本号（读不到时按内核版本推算，见 [`super::macos_coarse`]），其他系统读
+    /// os-release（`/etc/os-release`，没有时 `/usr/lib/os-release`）。
     pub fn coarse_version() -> String {
         if cfg!(target_os = "macos") {
-            return super::macos_coarse(&version().0);
+            return super::macos_coarse(product_version().as_deref(), &version().0);
         }
         let text = std::fs::read_to_string("/etc/os-release")
             .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
             .ok();
         super::linux_coarse(text.as_deref())
+    }
+
+    /// macOS 的产品版本号（`sysctlbyname("kern.osproductversion")`，如 `26.1`）；读不到时为 `None`。
+    #[cfg(target_os = "macos")]
+    fn product_version() -> Option<String> {
+        let mut buf = [0u8; 64];
+        let mut len: libc::size_t = buf.len();
+        // SAFETY：名称是以 0 结尾的字符串；缓冲区有 len 个字节，sysctlbyname 最多写这么多并把写入的长度写回 len；
+        // 不设新值（newp 为空、newlen 为 0）
+        let rc = unsafe {
+            libc::sysctlbyname(
+                c"kern.osproductversion".as_ptr(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let value = &buf[..len.min(buf.len())];
+        let value = CStr::from_bytes_until_nul(value).map_or(value, CStr::to_bytes);
+        std::str::from_utf8(value)
+            .ok()
+            .map(|v| v.trim().to_string())
+    }
+
+    /// 只有 macOS 有产品版本号。
+    #[cfg(not(target_os = "macos"))]
+    fn product_version() -> Option<String> {
+        None
     }
 
     /// `uname` 的内核名称与版本。

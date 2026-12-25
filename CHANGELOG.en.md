@@ -10,6 +10,10 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 - Automatic reconnection after a disconnect now lasts at most 5 minutes from the disconnect (the 5 minutes start over when the computer wakes from sleep), then stops and says so; while waiting to reconnect or reconnecting, the notice at the bottom of the terminal offers "Stop reconnecting" to give up without closing the tab, and you can still connect again by hand later.
 
+### Fixed
+
+- On macOS 27, the operating system's major version (`osVersion`) in the anonymous usage statistics was recorded as `28`: it used to be worked out from the kernel version, and is now read from the system's own version number.
+
 ## 0.3.10 (2026-12-19)
 
 ### Added

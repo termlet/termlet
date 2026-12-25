@@ -387,6 +387,7 @@ fn coarse_os_versions() {
         assert_eq!(version, expected, "{build:?} {display}");
         assert!(rules.os_version_ok("windows", &version));
     }
+    // macOS：读不到产品版本号时按内核号推算
     for (darwin, expected) in [
         ("25.0.0", "26"),
         ("24.6.0", "15"),
@@ -395,8 +396,33 @@ fn coarse_os_versions() {
         ("", "10"),
         ("x", "10"),
     ] {
-        let version = crate::diag::macos_coarse(darwin);
+        let version = crate::diag::macos_coarse_from_darwin(darwin);
         assert_eq!(version, expected, "{darwin}");
+        assert!(rules.os_version_ok("macos", &version));
+        assert_eq!(
+            crate::diag::macos_coarse(None, darwin),
+            expected,
+            "{darwin}"
+        );
+    }
+    // 读得到产品版本号时用它的主版本（macOS 27 的内核号推算出来是 28，以产品版本号为准）；兼容版本号 10.16、
+    // 格式不对、不是两位数时按内核号推算
+    for (product, darwin, expected) in [
+        ("27.0", "27.0.0", "27"),
+        ("27.1", "", "27"),
+        (" 26.2\n", "25.2.0", "26"),
+        ("15.6.1", "24.6.0", "15"),
+        ("11", "20.1.0", "11"),
+        ("10.16", "20.6.0", "11"),
+        ("10.16", "24.6.0", "15"),
+        ("10.15.7", "19.6.0", "10"),
+        ("", "24.6.0", "15"),
+        ("+27.0", "24.6.0", "15"),
+        ("x.1", "x", "10"),
+        ("100.0", "25.0.0", "26"),
+    ] {
+        let version = crate::diag::macos_coarse(Some(product), darwin);
+        assert_eq!(version, expected, "{product:?} {darwin}");
         assert!(rules.os_version_ok("macos", &version));
     }
     let linux = |text: &str| crate::diag::linux_coarse(Some(text));

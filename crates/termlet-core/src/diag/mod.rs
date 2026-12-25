@@ -40,7 +40,8 @@ use serde_json::{Map, Value, json};
 
 pub use scrub::{MAX_MESSAGE_CHARS, MAX_STACK_CHARS, Scrubber};
 pub use system::{
-    SystemInfo, coarse_version, linux_coarse, macos_coarse, system_info, windows_coarse,
+    SystemInfo, coarse_version, linux_coarse, macos_coarse, macos_coarse_from_darwin, system_info,
+    windows_coarse,
 };
 
 use crate::cloudsync::SyncStatus;
