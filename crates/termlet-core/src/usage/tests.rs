@@ -182,9 +182,31 @@ impl ReceiverRules {
                 }
             }
         }
+        // 崩溃与安装方式（可选，0.3.11 起；null 当作没有）：crashed 是布尔值；install 是字符串，接收端把不认识的
+        // 记为 other，这里更严：客户端只发接收端认识的
+        if let Some(crashed) = value.get("crashed").filter(|v| !v.is_null()) {
+            crashed.as_bool().ok_or("crashed 不是布尔值")?;
+        }
+        if let Some(install) = value.get("install").filter(|v| !v.is_null()) {
+            let install = install.as_str().ok_or("install 不是字符串")?;
+            if !RECEIVER_INSTALL.contains(&install) {
+                return Err(format!("install：{install}"));
+            }
+        }
         Ok(())
     }
 }
+
+/// 接收端 `src/stats/message.ts` 的 `INSTALL`，照搬过来。
+const RECEIVER_INSTALL: [&str; 7] = [
+    "installer",
+    "portable",
+    "app",
+    "deb",
+    "rpm",
+    "appimage",
+    "tar",
+];
 
 /// 接收端 `src/stats/features.ts` 的清单（名称与顺序），照搬过来：两边各写一份才核对得出来。
 const RECEIVER_FEATURES: [&str; 51] = [
@@ -250,10 +272,12 @@ fn body_has_exactly_the_agreed_fields_in_order() {
         os: "windows".into(),
         os_version: "11 25H2".into(),
         arch: "x86_64".into(),
+        install: None,
         lang: "zh-CN".into(),
         age: Age::M1,
         first_of_week: true,
         first_of_month: false,
+        crashed: None,
         features: Vec::new(),
     };
     let json = message.to_json();
@@ -275,6 +299,64 @@ fn body_has_exactly_the_agreed_fields_in_order() {
             .ends_with(r#""firstOfMonth":false,"features":["ssh","split","sftp","port_forward","host_tools","cli"]}"#)
     );
     ReceiverRules::new().check(&message.to_json()).unwrap();
+    // 0.3.11 起的两项：安装方式跟在架构后面，crashed 跟在两个标记后面，功能名单仍在最后
+    let message = UsageMessage {
+        install: Some(Install::Installer),
+        crashed: Some(false),
+        features: vec!["ssh"],
+        ..message
+    };
+    assert_eq!(
+        message.to_json(),
+        r#"{"v":1,"app":"0.1.0","os":"windows","osVersion":"11 25H2","arch":"x86_64","install":"installer","lang":"zh-CN","age":"m1","firstOfWeek":true,"firstOfMonth":false,"crashed":false,"features":["ssh"]}"#
+    );
+    ReceiverRules::new().check(&message.to_json()).unwrap();
+}
+
+#[test]
+fn install_values_match_the_receiver() {
+    let names: Vec<&str> = Install::ALL.into_iter().map(Install::name).collect();
+    assert_eq!(names, RECEIVER_INSTALL);
+    for install in Install::ALL {
+        assert_eq!(
+            serde_json::to_value(install).unwrap(),
+            serde_json::Value::from(install.name())
+        );
+    }
+    let rules = ReceiverRules::new();
+    let platform = Platform {
+        os: "linux".into(),
+        os_version: "ubuntu 24.04".into(),
+        arch: "x86_64".into(),
+    };
+    let today = date(2026, 12, 25);
+    for install in Install::ALL {
+        for crashed in [None, Some(false), Some(true)] {
+            let extras = Extras {
+                install: Some(install),
+                crashed,
+            };
+            let message = build_message(&platform, "en", None, today, 0, extras);
+            assert_eq!((message.install, message.crashed), (Some(install), crashed));
+            rules.check(&message.to_json()).unwrap();
+        }
+    }
+    // 说不清安装方式时不带这一项，不知道崩溃记录在哪时不带 crashed（不写 null）
+    let json = build_message(&platform, "en", None, today, 0, Extras::default()).to_json();
+    assert!(
+        !json.contains("install") && !json.contains("crashed"),
+        "{json}"
+    );
+    // 接收端认不出的取值、类型不对的整条不收（这里核对校验本身）
+    for bad in [
+        r#""install":"msi""#,
+        r#""install":1"#,
+        r#""crashed":"yes""#,
+        r#""crashed":1"#,
+    ] {
+        let json = json.replacen(r#""lang""#, &format!(r#"{bad},"lang""#), 1);
+        assert!(rules.check(&json).is_err(), "{json}");
+    }
 }
 
 #[test]
@@ -304,7 +386,7 @@ fn built_messages_pass_the_receiver_checks() {
         };
         for lang in ["zh-CN", "zh-TW", "en", "ja", "ko", "fr"] {
             for state in [None, Some(&state)] {
-                let message = build_message(&platform, lang, state, today, 0);
+                let message = build_message(&platform, lang, state, today, 0, Extras::default());
                 rules.check(&message.to_json()).unwrap();
                 assert_eq!(message.app, crate::VERSION);
             }
@@ -315,7 +397,14 @@ fn built_messages_pass_the_receiver_checks() {
         os_version: "11 25H2".into(),
         arch: "x86_64".into(),
     };
-    let message = build_message(&platform, "zh-TW", Some(&state), today, 0);
+    let message = build_message(
+        &platform,
+        "zh-TW",
+        Some(&state),
+        today,
+        0,
+        Extras::default(),
+    );
     assert_eq!(
         (
             message.lang.as_str(),
@@ -334,7 +423,7 @@ fn built_messages_pass_the_receiver_checks() {
         ("", "en"),
     ] {
         assert_eq!(
-            build_message(&platform, lang, None, today, 0).lang,
+            build_message(&platform, lang, None, today, 0, Extras::default()).lang,
             sent,
             "{lang}"
         );
@@ -342,10 +431,10 @@ fn built_messages_pass_the_receiver_checks() {
     // 客户端会发的语言接收端都认
     for lang in LANGS {
         rules
-            .check(&build_message(&platform, lang, None, today, 0).to_json())
+            .check(&build_message(&platform, lang, None, today, 0, Extras::default()).to_json())
             .unwrap();
     }
-    let fresh = build_message(&platform, "en", None, today, 0);
+    let fresh = build_message(&platform, "en", None, today, 0, Extras::default());
     assert_eq!(
         (fresh.age, fresh.first_of_week, fresh.first_of_month),
         (Age::New, true, true)
@@ -361,7 +450,15 @@ fn this_computer_produces_a_valid_message() {
         rules.os_version_ok(&platform.os, &platform.os_version),
         "{platform:?}"
     );
-    let json = build_message(&platform, "zh-CN", None, date(2026, 10, 29), 0).to_json();
+    let json = build_message(
+        &platform,
+        "zh-CN",
+        None,
+        date(2026, 10, 29),
+        0,
+        Extras::default(),
+    )
+    .to_json();
     rules.check(&json).unwrap();
     // 不含构建号、补丁号：Windows 的完整版本号（10.0.26200.6899）不出现在正文中
     let full = &crate::diag::system_info().version;
@@ -662,6 +759,8 @@ fn reporter(dir: &tempfile::TempDir, builtin: Url) -> UsageReporter {
         builtin,
         features: Default::default(),
         skill_installed: || false,
+        crashes: None,
+        install: None,
     })
 }
 
@@ -777,6 +876,8 @@ fn nothing_is_sent_when_turned_off_inactive_or_not_permitted() {
             builtin: url.clone(),
             features: Default::default(),
             skill_installed: || false,
+            crashes: None,
+            install: None,
         })
     };
     let dnt = with_route(Route::EnvOff(DO_NOT_TRACK_ENV));
@@ -940,6 +1041,8 @@ fn remote_config_can_pause_it_and_falls_back_to_the_builtin_address() {
         builtin: url.clone(),
         features: Default::default(),
         skill_installed: || false,
+        crashes: None,
+        install: None,
     });
     assert_eq!(usage.destination(), Destination::Url(url.to_string()));
     let publish = |text: &str, issued: i64| {
@@ -983,6 +1086,8 @@ fn remote_config_can_pause_it_and_falls_back_to_the_builtin_address() {
         builtin: url,
         features: Default::default(),
         skill_installed: || false,
+        crashes: None,
+        install: None,
     });
     assert!(matches!(
         rt().block_on(offline.check(input(now))),
@@ -1002,6 +1107,8 @@ fn fixed_route_skips_the_remote_config() {
         builtin: Url::parse(USAGE_URL).unwrap(),
         features: Default::default(),
         skill_installed: || false,
+        crashes: None,
+        install: None,
     });
     assert_eq!(usage.destination(), Destination::Url(url.to_string()));
     assert!(matches!(
@@ -1049,7 +1156,15 @@ fn feature_list_matches_the_receiver() {
         arch: "x86_64".into(),
     };
     let all = Feature::ALL.into_iter().fold(0, |bits, f| bits | f.bit());
-    let json = build_message(&platform, "zh-CN", None, date(2026, 11, 22), all).to_json();
+    let json = build_message(
+        &platform,
+        "zh-CN",
+        None,
+        date(2026, 11, 22),
+        all,
+        Extras::default(),
+    )
+    .to_json();
     assert!(json.len() < 1024, "{}", json.len());
     ReceiverRules::new().check(&json).unwrap();
 }
@@ -1135,6 +1250,8 @@ fn nothing_is_recorded_when_not_collecting() {
             builtin: Url::parse(USAGE_URL).unwrap(),
             features: features.clone(),
             skill_installed: || false,
+            crashes: None,
+            install: None,
         });
         usage.set_collecting(true);
         assert_eq!(features.collecting(), Collecting::Off, "{route:?}");
@@ -1157,6 +1274,8 @@ fn reporter_with_features(
         builtin: url,
         features: features.clone(),
         skill_installed,
+        crashes: None,
+        install: None,
     });
     usage.set_collecting(true);
     (usage, features)
@@ -1323,4 +1442,242 @@ fn feature_list_is_written_in_the_background_even_before_the_folder_exists() {
         std::thread::sleep(Duration::from_millis(25));
     }
     panic!("后台没有写出功能名单");
+}
+
+// ---------------------------------------------------------------- 崩溃与安装方式
+
+/// 在 `logs` 中写一份当前运行的版本的崩溃记录；`counted` 为写入时开没开着使用统计（记录带不带标记）。
+fn write_crash(logs: &std::path::Path, counted: bool) -> String {
+    write_crash_of(logs, counted, crate::VERSION)
+}
+
+/// 同 [`write_crash`]，记录中的版本为 `version`。
+fn write_crash_of(logs: &std::path::Path, counted: bool, version: &str) -> String {
+    let report = crate::crash::CrashReport {
+        id: crate::id::random_token(8),
+        version: version.into(),
+        reason: "panic".into(),
+        ..Default::default()
+    };
+    let marks = crate::crash::Marks {
+        stats_pending: counted,
+        ..Default::default()
+    };
+    crate::crash::write_record(logs, &report, marks, crate::time::now_ms()).unwrap()
+}
+
+/// 发到 `url`、崩溃记录在 `dir/logs` 中、安装方式为 `install` 的统计。不调用 `set_collecting`：它改的是全进程的
+/// 标记（新写的记录带不带），只在 [`turning_it_off_clears_the_crash_marks`] 中动它。
+fn reporter_with_crashes(
+    dir: &tempfile::TempDir,
+    url: Url,
+    install: Option<Install>,
+) -> (UsageReporter, CrashLog) {
+    let logs = dir.path().join("logs");
+    let crashes = CrashLog::new(&logs);
+    let usage = UsageReporter::with(ReporterOptions {
+        state_file: dir.path().join("usage.json"),
+        route: Route::Fixed(url.clone()),
+        remote: None,
+        builtin: url,
+        features: Default::default(),
+        skill_installed: || false,
+        crashes: Some(crashes.clone()),
+        install,
+    });
+    (usage, crashes)
+}
+
+fn sent_crashed(body: &str) -> Option<bool> {
+    let sent: serde_json::Value = serde_json::from_str(body).unwrap();
+    sent.get("crashed")
+        .map(|v| v.as_bool().expect("crashed 是布尔值"))
+}
+
+// 每份崩溃记录最多计入一次；同一天先发送、后崩溃的算进下一次；没有新的崩溃时为 false；写入时关着统计的不算
+#[test]
+fn crashes_are_counted_once_and_later_ones_go_into_the_next_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("logs");
+    let (url, requests) = receiver(vec![204, 204, 204]);
+    let (usage, crashes) = reporter_with_crashes(&dir, url, Some(Install::App));
+    let day = date(2026, 12, 20);
+    // 还没有崩溃记录（日志目录都还没有）：照样带 false
+    assert_eq!(
+        sent_crashed(&usage.preview("zh-CN", noon(day)).unwrap().json),
+        Some(false)
+    );
+    write_crash(&logs, false);
+    let first = write_crash(&logs, true);
+    let preview = usage.preview("zh-CN", noon(day)).unwrap();
+    assert_eq!(sent_crashed(&preview.json), Some(true));
+    let Outcome::Sent(body) = rt().block_on(usage.check(input(noon(day)))) else {
+        panic!("应发送");
+    };
+    assert_eq!(body, preview.json, "查看内容显示的就是发出的");
+    assert_eq!(sent_crashed(&body), Some(true));
+    assert!(body.contains(r#""install":"app""#), "{body}");
+    ReceiverRules::new().check(&body).unwrap();
+    assert_eq!(
+        requests.recv_timeout(Duration::from_secs(10)).unwrap().body,
+        body
+    );
+    assert!(crashes.stats_pending().is_empty(), "发出后不再计入");
+    let record = crate::crash::list_in(&logs)
+        .into_iter()
+        .find(|r| r.id == first)
+        .unwrap();
+    assert!(!record.stats_pending);
+    assert_eq!(record.report.reason, "panic", "记录本身照旧");
+
+    // 同一天发送之后又崩溃了：今天不再发，算进明天的
+    let later = write_crash(&logs, true);
+    assert_eq!(
+        rt().block_on(usage.check(input(at(day, 23, 0, 0)))),
+        Outcome::AlreadySent
+    );
+    assert_eq!(crashes.stats_pending(), std::slice::from_ref(&later));
+    let Outcome::Sent(body) = rt().block_on(usage.check(input(noon(date(2026, 12, 21))))) else {
+        panic!("第二天应发送");
+    };
+    assert_eq!(sent_crashed(&body), Some(true));
+    // 再一天没有新的崩溃：false（以前的记录还在，但都计入过了）
+    let Outcome::Sent(body) = rt().block_on(usage.check(input(noon(date(2026, 12, 22))))) else {
+        panic!("第三天应发送");
+    };
+    assert_eq!(sent_crashed(&body), Some(false));
+    assert_eq!(crate::crash::list_in(&logs).len(), 3, "记录都还在");
+}
+
+// 接收端把 crashed 记在发送时的版本上：只有当前运行的版本留下的记录让它为 true；别的版本留下的（崩溃后接着升级了）
+// 照样在发送成功后标为已计入，以后也不再算
+#[test]
+fn only_crashes_of_the_running_version_make_it_true() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("logs");
+    let (url, _requests) = receiver(vec![204, 204, 204]);
+    let (usage, crashes) = reporter_with_crashes(&dir, url, None);
+    let old = "0.0.1";
+    assert_ne!(old, crate::VERSION);
+
+    // 只有旧版本留下的：false，发出后标为已计入
+    write_crash_of(&logs, true, old);
+    let day = date(2026, 12, 20);
+    assert_eq!(
+        sent_crashed(&usage.preview("zh-CN", noon(day)).unwrap().json),
+        Some(false)
+    );
+    let Outcome::Sent(body) = rt().block_on(usage.check(input(noon(day)))) else {
+        panic!("应发送");
+    };
+    assert_eq!(sent_crashed(&body), Some(false));
+    assert!(
+        crashes.stats_pending().is_empty(),
+        "旧版本的记录也标为已计入"
+    );
+
+    // 旧版本与当前版本的都有：true，两份都标为已计入
+    write_crash_of(&logs, true, old);
+    write_crash(&logs, true);
+    let Outcome::Sent(body) = rt().block_on(usage.check(input(noon(date(2026, 12, 21))))) else {
+        panic!("第二天应发送");
+    };
+    assert_eq!(sent_crashed(&body), Some(true));
+    assert!(crashes.stats_pending().is_empty());
+
+    // 之后没有新的：false
+    let Outcome::Sent(body) = rt().block_on(usage.check(input(noon(date(2026, 12, 22))))) else {
+        panic!("第三天应发送");
+    };
+    assert_eq!(sent_crashed(&body), Some(false));
+    assert_eq!(crate::crash::list_in(&logs).len(), 3, "记录都还在");
+}
+
+// 发送期间新写的崩溃记录留到下一次；发送失败、被拒时标记都留着
+#[test]
+fn crash_marks_survive_failures_and_sends_in_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("logs");
+    let (url, requests) = receiver(vec![500, 400]);
+    let (usage, crashes) = reporter_with_crashes(&dir, url, None);
+    let first = write_crash(&logs, true);
+    let now = noon(date(2026, 12, 20));
+    assert_eq!(
+        rt().block_on(usage.check(input(now))),
+        Outcome::Failed(SendError::Status(500))
+    );
+    assert_eq!(crashes.stats_pending(), std::slice::from_ref(&first));
+    assert_eq!(
+        rt().block_on(usage.check(input(now + 3_600_000))),
+        Outcome::Rejected(400)
+    );
+    assert_eq!(
+        crashes.stats_pending(),
+        std::slice::from_ref(&first),
+        "被拒绝的也留着"
+    );
+    let body = requests.recv_timeout(Duration::from_secs(10)).unwrap().body;
+    assert!(!body.contains("install"), "说不清安装方式时不带：{body}");
+
+    // 第二天：接收端收到了、还没回答时又崩溃了一次
+    let (gate_tx, gate_rx) = mpsc::channel();
+    let (url, requests) = receiver_with(vec![204], Some(gate_rx));
+    let (usage, crashes) = reporter_with_crashes(&dir, url, None);
+    let task = rt().spawn({
+        let usage = usage.clone();
+        async move { usage.check(input(noon(date(2026, 12, 21)))).await }
+    });
+    let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(sent_crashed(&request.body), Some(true));
+    let during = write_crash(&logs, true);
+    gate_tx.send(()).unwrap();
+    assert!(matches!(rt().block_on(task).unwrap(), Outcome::Sent(_)));
+    assert_eq!(crashes.stats_pending(), [during], "只去掉这次算进去的");
+}
+
+// 关掉使用统计：新写的记录不带标记，已有的标记都去掉（再打开时之前的崩溃不计入）；被环境变量关掉时同样不带标记。
+// 只有这个测试动全进程的标记
+#[test]
+fn turning_it_off_clears_the_crash_marks() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("logs");
+    let (url, _requests) = receiver(Vec::new());
+    let (usage, crashes) = reporter_with_crashes(&dir, url.clone(), None);
+    usage.set_collecting(true);
+    assert!(crate::crash::usage_counting(), "开着时新写的记录带标记");
+    write_crash(&logs, true);
+    write_crash(&logs, true);
+    usage.set_collecting(false);
+    assert!(!crate::crash::usage_counting(), "关着时不带");
+    // 去掉标记在后台
+    for _ in 0..200 {
+        if crashes.stats_pending().is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(crashes.stats_pending().is_empty(), "关掉后去掉全部标记");
+    assert_eq!(crate::crash::list_in(&logs).len(), 2, "记录本身不删");
+    // forget 本身也去掉（发送期间关掉、启动时关着的情形）
+    usage.set_collecting(true);
+    write_crash(&logs, true);
+    usage.forget();
+    assert!(crashes.stats_pending().is_empty());
+    // 被环境变量关掉、调试构建：开关开着也不带
+    for route in [Route::EnvOff(DO_NOT_TRACK_ENV), Route::DebugBuild] {
+        let off = UsageReporter::with(ReporterOptions {
+            state_file: dir.path().join("usage.json"),
+            route: route.clone(),
+            remote: None,
+            builtin: url.clone(),
+            features: Default::default(),
+            skill_installed: || false,
+            crashes: Some(CrashLog::new(&logs)),
+            install: None,
+        });
+        usage.set_collecting(true);
+        off.set_collecting(true);
+        assert!(!crate::crash::usage_counting(), "{route:?}");
+    }
+    usage.set_collecting(false);
 }

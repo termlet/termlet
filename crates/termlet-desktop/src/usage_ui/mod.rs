@@ -4,7 +4,8 @@
 //!
 //! - **查看内容**（[`view`]）：今天要发送的 JSON 原文（与实际发出的是同一个函数生成的）、各字段的含义、接收地址与状态。
 //! - **设置**：“关于”页的“隐私”一组（`lock_ui::about`），保存后生效；关掉后删除本机的 `usage.json` 与功能名单
-//!   `usage-features.json`，不再记功能名单（开着时才记，见 `termlet_core::usage::features`）。
+//!   `usage-features.json`、去掉崩溃记录上的标记，不再记功能名单与崩溃（开着时才记，见 `termlet_core::usage`）。
+//! - **安装方式**（正文的 `install`）：启动时按 `install_kind` 判断一次，传给核心。
 //! - **发送的时机**（[`check`]）：主窗口显示（解锁之后）、每小时（与检查更新共用 `lock_ui` 的定时器）、新的一个 UTC 日
 //!   第一次用到（窗口获得焦点、处理命令行工具的请求）、重新打开开关时检查一次；应用锁锁着时不检查。发送在核心的运行时上，
 //!   不阻塞界面。
@@ -43,9 +44,13 @@ pub(crate) struct Setup {
     pub follow_activity: bool,
 }
 
-/// 启动时（[`AppState`] 与 `lock_ui` 装好之后）调用：按环境变量定去向，`usage.json` 在数据目录中。
+/// 启动时（[`AppState`] 与 `lock_ui` 装好之后）调用：按环境变量定去向，`usage.json` 在数据目录中；安装方式按安装的
+/// 形式（`install_kind`）。
 pub(crate) fn install(cx: &mut App) {
-    let reporter = UsageReporter::new(&AppState::global(cx).data_dir);
+    let install = crate::install_kind::InstallEnv::system(cx)
+        .package()
+        .usage_install();
+    let reporter = UsageReporter::new(&AppState::global(cx).data_dir, install);
     install_with(
         Setup {
             reporter,
@@ -65,6 +70,8 @@ pub(crate) fn install_in_memory(cx: &mut App) {
         builtin: termlet_core::usage::USAGE_URL.parse().expect("内置地址"),
         features: Arc::new(FeatureLog::default()),
         skill_installed: || false,
+        crashes: None,
+        install: None,
     });
     install_with(
         Setup {

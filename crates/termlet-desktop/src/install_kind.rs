@@ -57,6 +57,24 @@ pub(crate) enum Package {
     Other,
 }
 
+impl Package {
+    /// 使用统计中的安装方式（正文的 `install`）；说不清是哪种包（[`Package::Linux`]、[`Package::Other`]）时为
+    /// `None`，不带这一项。
+    pub(crate) fn usage_install(self) -> Option<termlet_core::usage::Install> {
+        use termlet_core::usage::Install;
+        match self {
+            Package::WindowsInstaller => Some(Install::Installer),
+            Package::WindowsPortable => Some(Install::Portable),
+            Package::Mac => Some(Install::App),
+            Package::LinuxDeb => Some(Install::Deb),
+            Package::LinuxRpm => Some(Install::Rpm),
+            Package::LinuxAppImage => Some(Install::AppImage),
+            Package::LinuxTarGz => Some(Install::Tar),
+            Package::Linux | Package::Other => None,
+        }
+    }
+}
+
 /// 程序的架构：下载页上各系统的 x64 与 arm64 的包各有一节（macOS 的是 Intel 与 Apple 芯片版）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Arch {
@@ -208,6 +226,50 @@ mod tests {
             ..linux
         };
         assert_eq!(package_of(&tar), Package::LinuxTarGz);
+    }
+
+    // 使用统计中的安装方式：每种包各有一个取值，说不清时不带
+    #[test]
+    fn usage_install_follows_the_package() {
+        use termlet_core::usage::Install;
+        for (package, install) in [
+            (Package::WindowsInstaller, Some(Install::Installer)),
+            (Package::WindowsPortable, Some(Install::Portable)),
+            (Package::Mac, Some(Install::App)),
+            (Package::LinuxDeb, Some(Install::Deb)),
+            (Package::LinuxRpm, Some(Install::Rpm)),
+            (Package::LinuxAppImage, Some(Install::AppImage)),
+            (Package::LinuxTarGz, Some(Install::Tar)),
+            (Package::Linux, None),
+            (Package::Other, None),
+        ] {
+            assert_eq!(package.usage_install(), install, "{package:?}");
+        }
+        let names: Vec<&str> = [
+            Package::WindowsInstaller,
+            Package::WindowsPortable,
+            Package::Mac,
+            Package::LinuxDeb,
+            Package::LinuxRpm,
+            Package::LinuxAppImage,
+            Package::LinuxTarGz,
+        ]
+        .into_iter()
+        .filter_map(Package::usage_install)
+        .map(Install::name)
+        .collect();
+        assert_eq!(
+            names,
+            [
+                "installer",
+                "portable",
+                "app",
+                "deb",
+                "rpm",
+                "appimage",
+                "tar"
+            ]
+        );
     }
 
     // 下载页按包与架构定位：arm64 的程序到 arm64 的那一节，x64 的照旧

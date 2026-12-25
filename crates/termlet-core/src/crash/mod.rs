@@ -15,6 +15,10 @@
 //!   网络错误、超时、408、429 与 5xx 留到下次，429 带的 `Retry-After`（最多 [`MAX_RETRY_AFTER`]）之内不再发。
 //! - **原生崩溃**（Windows，[`native`]）：访问冲突、栈溢出等不经过 panic 的崩溃也写一份记录（原因为 `native`，
 //!   说明是异常代码），并在 `{日志目录}/dumps/` 保存小型内存转储（最多 [`native::MAX_DUMPS`] 份，只在本机，不上报）。
+//! - **使用统计的 `crashed`**（[`crate::usage`]）：开着使用统计时（[`set_usage_counting`]）写入的记录带一个标记
+//!   `statsPending`，下一次统计发送成功后去掉（[`CrashLog::stats_counted`]），关掉使用统计时全部去掉。标记随记录
+//!   写在文件里（原生崩溃时进程正在结束，内存里的什么都留不下来），统计只看有没有带标记、版本与当前运行的版本相同的
+//!   记录，不发记录的内容。
 //! - 发布构建去掉了符号，调用栈多半只有 `<unknown>`；出错位置（源文件与行号，panic 自带）是最有用的部分。
 //!   快速失败（`__fastfail`，Rust 的 abort 也是它）不经过任何处理程序，没有记录（panic 引起的 abort 已有 panic 的记录）。
 //!
@@ -235,6 +239,8 @@ pub struct CrashRecord {
     pub upload: Upload,
     /// 发送的时间（Unix 毫秒）
     pub sent_at: Option<i64>,
+    /// 还没计入使用统计的 `crashed`（写入时开着使用统计，之后还没有统计发送成功）
+    pub stats_pending: bool,
     pub report: CrashReport,
 }
 
@@ -285,6 +291,9 @@ struct StoredRecord {
     upload: Upload,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sent_at: Option<i64>,
+    /// 见 [`CrashRecord::stats_pending`]；没有这一项（0.3.10 及以前写的）时为 false
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stats_pending: bool,
     report: CrashReport,
 }
 
@@ -301,6 +310,8 @@ struct Hook {
 static HOOK: OnceLock<Hook> = OnceLock::new();
 /// 新的记录是否标为待发送（[`set_reporting`]）。
 static REPORTING: AtomicBool = AtomicBool::new(false);
+/// 新的记录是否计入使用统计的 `crashed`（[`set_usage_counting`]）。
+static COUNTING: AtomicBool = AtomicBool::new(false);
 
 /// 设置 panic hook，把崩溃记录写到 `logs_dir`。只有第一次调用生效。
 pub fn install(logs_dir: &Path) {
@@ -348,12 +359,7 @@ fn record_native(code: u32, dump: Option<&str>) {
         "程序崩溃（原生）：{}",
         report.message.as_deref().unwrap_or("")
     );
-    let upload = if REPORTING.load(Ordering::Relaxed) {
-        Upload::Pending
-    } else {
-        Upload::None
-    };
-    match write_record(&hook.dir, &report, upload, now) {
+    match write_record(&hook.dir, &report, new_marks(), now) {
         Ok(_) => prune(&hook.dir, MAX_RECORDS),
         Err(e) => tracing::warn!("保存崩溃记录失败：{e}"),
     }
@@ -362,6 +368,36 @@ fn record_native(code: u32, dump: Option<&str>) {
 /// 开启或关闭自动上报：之后写入的记录是否标为待发送。
 pub fn set_reporting(enabled: bool) {
     REPORTING.store(enabled, Ordering::Relaxed);
+}
+
+/// 使用统计开着（并且会发出去）时为 true：之后写入的记录计入下一次统计的 `crashed`（由 [`crate::usage`] 设置）。
+pub(crate) fn set_usage_counting(enabled: bool) {
+    COUNTING.store(enabled, Ordering::Relaxed);
+}
+
+/// 新写的记录带的标记：按自动上报与使用统计这时开没开着。
+fn new_marks() -> Marks {
+    Marks {
+        upload: if REPORTING.load(Ordering::Relaxed) {
+            Upload::Pending
+        } else {
+            Upload::None
+        },
+        stats_pending: COUNTING.load(Ordering::Relaxed),
+    }
+}
+
+/// 一份新记录的标记。
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Marks {
+    pub(crate) upload: Upload,
+    pub(crate) stats_pending: bool,
+}
+
+/// 新的记录是否计入使用统计（测试用）。
+#[cfg(test)]
+pub(crate) fn usage_counting() -> bool {
+    COUNTING.load(Ordering::Relaxed)
 }
 
 fn record_panic(info: &PanicHookInfo<'_>) {
@@ -399,12 +435,7 @@ fn record_panic(info: &PanicHookInfo<'_>) {
         "程序出错（panic）：{}",
         report.message.as_deref().unwrap_or("")
     );
-    let upload = if REPORTING.load(Ordering::Relaxed) {
-        Upload::Pending
-    } else {
-        Upload::None
-    };
-    match write_record(&hook.dir, &report, upload, now) {
+    match write_record(&hook.dir, &report, new_marks(), now) {
         Ok(_) => prune(&hook.dir, MAX_RECORDS),
         Err(e) => tracing::warn!("保存崩溃记录失败：{e}"),
     }
@@ -478,15 +509,21 @@ pub fn trim_backtrace(text: &str) -> String {
 // ---------------------------------------------------------------- 本机的记录
 
 /// 写一份记录，返回记录的标识。
-fn write_record(dir: &Path, report: &CrashReport, upload: Upload, now: i64) -> io::Result<String> {
+pub(crate) fn write_record(
+    dir: &Path,
+    report: &CrashReport,
+    marks: Marks,
+    now: i64,
+) -> io::Result<String> {
     fs::create_dir_all(dir)?;
     let id = format!("{FILE_PREFIX}{}-{}", file_stamp(now), random_suffix(4));
     let stored = StoredRecord {
         v: FORMAT,
         created_at: now,
         seen: false,
-        upload,
+        upload: marks.upload,
         sent_at: None,
+        stats_pending: marks.stats_pending,
         report: report.clone(),
     };
     let data = serde_json::to_vec_pretty(&stored).map_err(io::Error::other)?;
@@ -494,9 +531,19 @@ fn write_record(dir: &Path, report: &CrashReport, upload: Upload, now: i64) -> i
     Ok(id)
 }
 
+/// 改记录文件（读出、修改、写回，删除）时持有：提示过、发送的结果、计入了统计分别由几处在后台同时改，
+/// 不加锁时后写的会盖掉先写的改动，删掉的记录也可能被写回来。panic hook 只写新的文件，不用它（出错的线程可能
+/// 正持有它）。
+static RECORD_LOCK: Mutex<()> = Mutex::new(());
+
+fn record_lock() -> std::sync::MutexGuard<'static, ()> {
+    RECORD_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// 更新一份记录的状态（读出、修改、写回）。
 fn update_record(dir: &Path, id: &str, edit: impl FnOnce(&mut StoredRecord)) -> io::Result<()> {
     let path = record_path(dir, id)?;
+    let _lock = record_lock();
     let mut stored: StoredRecord =
         serde_json::from_slice(&fs::read(&path)?).map_err(io::Error::other)?;
     edit(&mut stored);
@@ -552,6 +599,7 @@ pub(crate) fn list_in(dir: &Path) -> Vec<CrashRecord> {
                     seen: stored.seen,
                     upload: stored.upload,
                     sent_at: stored.sent_at,
+                    stats_pending: stored.stats_pending,
                     report: stored.report,
                 }),
                 Err(e) => {
@@ -646,6 +694,7 @@ impl CrashLog {
         let path = record_path(&self.dir, id)?;
         let log = self.clone();
         blocking(move || {
+            let _lock = record_lock();
             // 原生崩溃的转储随记录一起删
             let dump = fs::read(&path)
                 .ok()
@@ -666,6 +715,7 @@ impl CrashLog {
     pub async fn clear(&self) -> io::Result<usize> {
         let dir = self.dir.clone();
         blocking(move || {
+            let _lock = record_lock();
             let mut removed = 0;
             for id in record_ids(&dir) {
                 match fs::remove_file(dir.join(format!("{id}{FILE_SUFFIX}"))) {
@@ -685,6 +735,39 @@ impl CrashLog {
             Ok(removed)
         })
         .await?
+    }
+
+    /// 还没计入使用统计的记录（[`CrashRecord::stats_pending`]），最新的在前（读几个小文件，在后台调用）。
+    pub(crate) fn stats_pending_records(&self) -> Vec<CrashRecord> {
+        list_in(&self.dir)
+            .into_iter()
+            .filter(|r| r.stats_pending)
+            .collect()
+    }
+
+    /// 同 [`CrashLog::stats_pending_records`]，只要标识。
+    pub(crate) fn stats_pending(&self) -> Vec<String> {
+        self.stats_pending_records()
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
+    }
+
+    /// 这些记录已随使用统计发出（`crashed`，不论是不是它们的版本让它为 `true`），不再计入；已经删掉的跳过。
+    pub(crate) fn stats_counted(&self, ids: &[String]) {
+        for id in ids {
+            match update_record(&self.dir, id, |s| s.stats_pending = false) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    tracing::warn!(record = %id, "记下崩溃记录已计入使用统计失败：{e}");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// 全部不再计入使用统计（关掉使用统计时）。
+    pub(crate) fn forget_stats(&self) {
+        self.stats_counted(&self.stats_pending());
     }
 
     /// 按设置处理待发送的记录：`enabled` 为 false 时不再发送（标为不发送）；为 true 且有接收地址时从旧到新逐份发送，

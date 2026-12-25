@@ -516,11 +516,11 @@ lock_ui.privacy.usage:
   ja: 匿名の使用状況の統計を送信
   ko: 익명 사용 통계 보내기
 lock_ui.privacy.usage_hint:
-  zh-CN: 每天最多一次，只含版本、系统与用过的功能名，不含主机与命令。
-  en: At most once a day, with only the version, system and names of features used; no hosts or commands.
-  zh-TW: 每天最多一次，只含版本、系統與用過的功能名稱，不含主機與指令。
-  ja: 送信は 1 日に 1 回までで、バージョン、OS、使った機能の名前だけを含みます。ホストやコマンドは含みません。
-  ko: 하루에 한 번까지 보내며 버전, 운영 체제, 사용한 기능의 이름만 포함합니다. 호스트와 명령은 포함하지 않습니다.
+  zh-CN: 每天最多一次，只含版本、系统、用过的功能名与是否崩溃过，不含主机与命令。
+  en: At most once a day, with only the version, system, names of features used and whether it crashed; no hosts or commands.
+  zh-TW: 每天最多一次，只含版本、系統、用過的功能名稱與是否當機過，不含主機與指令。
+  ja: 送信は 1 日に 1 回までで、バージョン、OS、使った機能の名前、クラッシュしたかどうかだけを含みます。ホストやコマンドは含みません。
+  ko: 하루에 한 번까지 보내며 버전, 운영 체제, 사용한 기능의 이름, 충돌 여부만 포함합니다. 호스트와 명령은 포함하지 않습니다.
 lock_ui.privacy.usage_view:
   zh-CN: "查看发送的内容…"
   en: "View what is sent…"

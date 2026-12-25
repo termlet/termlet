@@ -95,6 +95,8 @@ fn setup_with_features(cx: &mut TestAppContext, route: Route) -> (PathBuf, Arc<F
             builtin: termlet_core::usage::USAGE_URL.parse().unwrap(),
             features: features.clone(),
             skill_installed: || false,
+            crashes: None,
+            install: Some(termlet_core::usage::Install::Portable),
         });
         super::install_with(
             Setup {
@@ -178,6 +180,11 @@ fn sends_by_default_without_any_prompt(cx: &mut TestAppContext) {
     });
     assert!(json.starts_with(r#"{"v":1,"app":""#), "{json}");
     assert!(json.contains(r#""lang":"zh-CN""#), "{json}");
+    assert!(
+        json.contains(r#""arch":"x86_64","install":"portable""#)
+            || json.contains(r#""arch":"aarch64","install":"portable""#),
+        "安装方式由界面给出：{json}"
+    );
     assert!(
         json.contains(&format!(r#""app":"{}""#, termlet_core::VERSION)),
         "{json}"

@@ -253,12 +253,26 @@ fn sample_report(id: &str) -> CrashReport {
     }
 }
 
+/// 写入时关着使用统计的记录的标记。
+fn marks(upload: Upload) -> Marks {
+    Marks {
+        upload,
+        stats_pending: false,
+    }
+}
+
 #[test]
 fn records_list_view_seen_and_delete() {
     let dir = tempfile::tempdir().unwrap();
     let log = CrashLog::new(dir.path());
-    let first = write_record(dir.path(), &sample_report("a"), Upload::None, 1_000).unwrap();
-    let second = write_record(dir.path(), &sample_report("b"), Upload::Pending, 2_000).unwrap();
+    let first = write_record(dir.path(), &sample_report("a"), marks(Upload::None), 1_000).unwrap();
+    let second = write_record(
+        dir.path(),
+        &sample_report("b"),
+        marks(Upload::Pending),
+        2_000,
+    )
+    .unwrap();
     fs::write(dir.path().join("crash-broken.json"), b"not json").unwrap();
     fs::write(dir.path().join("termlet.2026-10-20.log"), b"log").unwrap();
 
@@ -301,7 +315,7 @@ fn prune_keeps_newest() {
         write_record(
             dir.path(),
             &sample_report(&i.to_string()),
-            Upload::None,
+            marks(Upload::None),
             1_000 * (i + 1),
         )
         .unwrap();
@@ -412,9 +426,21 @@ fn flush_sends_pending_reports_and_marks_them() {
         dump: Some("termlet-1.dmp".into()),
         ..sample_report("old")
     };
-    write_record(dir.path(), &native, Upload::Pending, 1_000).unwrap();
-    write_record(dir.path(), &sample_report("new"), Upload::Pending, 2_000).unwrap();
-    write_record(dir.path(), &sample_report("local"), Upload::None, 3_000).unwrap();
+    write_record(dir.path(), &native, marks(Upload::Pending), 1_000).unwrap();
+    write_record(
+        dir.path(),
+        &sample_report("new"),
+        marks(Upload::Pending),
+        2_000,
+    )
+    .unwrap();
+    write_record(
+        dir.path(),
+        &sample_report("local"),
+        marks(Upload::None),
+        3_000,
+    )
+    .unwrap();
 
     // 没有接收地址：留着
     assert_eq!(rt().block_on(log.flush(None, true)), Flushed::default());
@@ -471,7 +497,7 @@ fn rejected_reports_do_not_block_the_rest() {
         write_record(
             dir.path(),
             &sample_report(id),
-            Upload::Pending,
+            marks(Upload::Pending),
             1_000 * (i as i64 + 1),
         )
         .unwrap();
@@ -555,6 +581,9 @@ fn rejected_reports_do_not_block_the_rest() {
     }
 }
 
+/// 子进程中开没开着使用统计（`1` 为开着）。
+const CHILD_COUNTING_ENV: &str = "TERMLET_TEST_CRASH_COUNTING";
+
 /// 子进程：装上 panic hook 后 panic（父进程 [`panic_hook_writes_scrubbed_record`] 检查写下的记录）。
 /// 正常跑测试时没有环境变量，直接通过。
 #[test]
@@ -564,6 +593,7 @@ fn panic_hook_child() {
     };
     install(Path::new(&dir));
     set_reporting(true);
+    set_usage_counting(std::env::var_os(CHILD_COUNTING_ENV).is_some_and(|v| v == "1"));
     let home = dirs::home_dir().unwrap();
     panic!(
         "测试用的崩溃：password=hunter2 连接 10.20.30.40:22 失败，目录 {}",
@@ -571,16 +601,22 @@ fn panic_hook_child() {
     );
 }
 
-#[test]
-fn panic_hook_writes_scrubbed_record() {
+/// 在子进程中 panic（`counting` 为开没开着使用统计），返回写下的记录与子进程的输出。
+fn panic_in_child(counting: bool) -> (Vec<CrashRecord>, std::process::Output, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["crash::tests::panic_hook_child", "--exact"])
         .env(CHILD_DIR_ENV, dir.path())
+        .env(CHILD_COUNTING_ENV, if counting { "1" } else { "0" })
         .output()
         .unwrap();
     assert!(!output.status.success(), "子进程应以失败结束");
-    let records = list_in(dir.path());
+    (list_in(dir.path()), output, dir)
+}
+
+#[test]
+fn panic_hook_writes_scrubbed_record() {
+    let (records, output, dir) = panic_in_child(true);
     assert_eq!(
         records.len(),
         1,
@@ -589,6 +625,7 @@ fn panic_hook_writes_scrubbed_record() {
     );
     let record = &records[0];
     assert_eq!(record.upload, Upload::Pending);
+    assert!(record.stats_pending, "开着使用统计：计入下一次的 crashed");
     assert!(!record.seen);
     let report = &record.report;
     assert_eq!(report.reason, "panic");
@@ -630,6 +667,75 @@ fn panic_hook_writes_scrubbed_record() {
     assert!(printed.contains("panicked at"), "{printed}");
 }
 
+/// 关着使用统计时写下的记录不带标记（文件中也没有这一项，与 0.3.10 写的相同）。
+#[test]
+fn panic_hook_leaves_no_usage_mark_when_statistics_are_off() {
+    let (records, output, dir) = panic_in_child(false);
+    assert_eq!(
+        records.len(),
+        1,
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(!records[0].stats_pending);
+    let json = fs::read_to_string(dir.path().join(format!("{}.json", records[0].id))).unwrap();
+    assert!(!json.contains("statsPending"), "{json}");
+}
+
+/// 使用统计的标记：只改这一项，提示过、发送的结果照旧；删掉的记录跳过（不会被写回来）；没有这一项的旧记录不计入；
+/// 几处同时改同一份记录时互不覆盖。
+#[test]
+fn usage_marks_are_cleared_without_touching_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = CrashLog::new(dir.path());
+    let counted = Marks {
+        upload: Upload::Pending,
+        stats_pending: true,
+    };
+    let a = write_record(dir.path(), &sample_report("a"), counted, 1_000).unwrap();
+    let b = write_record(dir.path(), &sample_report("b"), counted, 2_000).unwrap();
+    write_record(dir.path(), &sample_report("c"), marks(Upload::None), 3_000).unwrap();
+    // 0.3.10 及以前写的记录（没有 statsPending）
+    fs::write(
+        dir.path().join("crash-20261001-000000000-oldd.json"),
+        r#"{"v":1,"createdAt":500,"seen":true,"upload":"none","report":{"id":"old","time":"","version":"0.3.10","platform":"windows","arch":"x86_64","osRelease":"","process":"desktop","reason":"panic"}}"#,
+    )
+    .unwrap();
+    assert_eq!(list_in(dir.path()).len(), 4);
+    assert_eq!(log.stats_pending(), [b.clone(), a.clone()], "最新的在前");
+
+    // 与提示过（mark_seen）同时改：两边的改动都留下
+    let marking = std::thread::spawn({
+        let log = log.clone();
+        let a = a.clone();
+        move || log.stats_counted(&[a])
+    });
+    rt().block_on(log.mark_seen()).unwrap();
+    marking.join().unwrap();
+    let by_id = |id: &str| {
+        list_in(dir.path())
+            .into_iter()
+            .find(|r| r.id == id)
+            .unwrap()
+    };
+    let first = by_id(&a);
+    assert!(!first.stats_pending && first.seen, "{first:?}");
+    assert_eq!(first.upload, Upload::Pending, "发送的状态照旧");
+    assert_eq!(log.stats_pending(), std::slice::from_ref(&b));
+
+    // 删掉的跳过，不会被写回来
+    rt().block_on(log.delete(&b)).unwrap();
+    log.stats_counted(std::slice::from_ref(&b));
+    assert!(!dir.path().join(format!("{b}.json")).exists());
+    // 全部去掉（关掉使用统计）
+    let d = write_record(dir.path(), &sample_report("d"), counted, 4_000).unwrap();
+    assert_eq!(log.stats_pending(), std::slice::from_ref(&d));
+    log.forget_stats();
+    assert!(log.stats_pending().is_empty());
+    let last = by_id(&d);
+    assert!(!last.seen && last.upload == Upload::Pending, "{last:?}");
+}
+
 /// 原生崩溃（Windows）：子进程中访问空指针，应留下内存转储和原因为 `native` 的记录。
 #[cfg(windows)]
 #[test]
@@ -642,6 +748,7 @@ fn native_crash_leaves_a_dump_and_a_record() {
         // 不弹出“程序已停止工作”
         unsafe { SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS) };
         install(std::path::Path::new(&dir));
+        set_usage_counting(true);
         unsafe { std::ptr::write_volatile(std::ptr::null_mut::<u8>(), 1) };
         unreachable!("应在上一行崩溃");
     }
@@ -667,6 +774,10 @@ fn native_crash_leaves_a_dump_and_a_record() {
     assert!(dumps[0].metadata().unwrap().len() > 1024);
     let list = rt().block_on(CrashLog::new(dir.path()).list());
     assert_eq!(list.len(), 1);
+    assert!(
+        list[0].stats_pending,
+        "原生崩溃同样计入使用统计的 crashed（标记随记录写在文件里）"
+    );
     let report = &list[0].report;
     assert_eq!(report.reason, "native");
     assert_eq!(report.exit_code, Some(0xC000_0005));

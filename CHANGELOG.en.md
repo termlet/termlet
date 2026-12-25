@@ -14,6 +14,10 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 - On macOS 27, the operating system's major version (`osVersion`) in the anonymous usage statistics was recorded as `28`: it used to be worked out from the kernel version, and is now read from the system's own version number.
 
+### Usage statistics
+
+- The daily anonymous usage statistics gain two items: how Termlet was installed (`install`: `installer`, `portable`, `app`, `deb`, `rpm`, `appimage` or `tar`, left out when it can't be told) and whether Termlet on this computer crashed since the last message (`crashed`: yes or no only, nothing from the crash records, used to work out the share of computers without crashes). Each crash record counts once, a crash after that day's message counts toward the next one, and only records left by the version now running count (the receiving server counts this item together with the version, such as "one more computer on 0.3.11 without crashes today", to work out the share without crashes per version; the install method is counted on its own); only records left while usage statistics are on count, so such crash record files carry one extra mark, `statsPending`, which is removed once a message is sent or when usage statistics are turned off. "View what is sent…" still shows the exact message.
+
 ## 0.3.10 (2026-12-19)
 
 ### Added

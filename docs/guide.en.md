@@ -1707,15 +1707,21 @@ Each page explains its settings in a line or so, with the details in this guide:
 ### Usage statistics
 
 - On by default; anonymous, at most once a day (UTC).
-- It contains the version, the operating system and its major version (such as Windows 11 25H2, without the build number), CPU architecture, interface language, a band for how long Termlet has been in use, two flags for "first this week / this month", and which features were used since the last message (see below).
+- It contains the version, the operating system and its major version (such as Windows 11 25H2, without the build number), CPU architecture, how Termlet was installed, interface language, a band for how long Termlet has been in use, two flags for "first this week / this month", whether Termlet crashed since the last message, and which features were used since the last message (the last three are described below).
 - No hosts, commands or files, and no device ID or anything else that identifies this computer.
 - The server also works out the country or region from the IP address, doesn't keep the address itself and stores only daily counts.
-- This computer keeps only two dates (`{data folder}/usage.json`: the first and the last message) and the feature list not yet sent (`{data folder}/usage-features.json`).
+- This computer keeps only two dates (`{data folder}/usage.json`: the first and the last message) and the feature list not yet sent (`{data folder}/usage-features.json`); crash records not yet counted carry one extra mark (`statsPending`).
 - There is no pop-up about it; it is stated in the license agreement and the privacy policy on the website.
-- Turn it off any time under Settings → Privacy & Diagnostics (which also deletes both files and stops keeping the feature list); "View what is sent…" shows the exact message.
+- Turn it off any time under Settings → Privacy & Diagnostics (which also deletes both files, removes the marks from crash records and stops keeping the feature list and crashes); "View what is sent…" shows the exact message.
 - Each message sent is also written to the log.
 - The environment variables `TERMLET_USAGE_URL=off` or `DO_NOT_TRACK=1` turn it off too; the `termlet` command-line tool sends nothing itself.
 - To prevent abuse, Cloudflare rate-limits requests by network address; blocked requests may briefly appear with their address in Cloudflare's security logs. Termlet itself does not read or store addresses.
+- **How Termlet was installed** (`install` in the message): `installer` (the Windows installer), `portable` (the Windows portable version), `app` (macOS), `deb`, `rpm`, `appimage` or `tar` (the Linux tar.gz); left out when it can't be told, such as a build of your own.
+- **Whether Termlet crashed** (`crashed` in the message):
+  - Whether Termlet on this computer left any new [crash records](#crash-records) (errors in Termlet itself and native crashes alike) since the last successful message: only `true` or `false`, nothing from the records. It is used to work out the share of computers without crashes, even when "Send crash reports automatically" is off.
+  - Each crash record counts once; a crash after that day's message counts toward the next one.
+  - The receiving server files it under the version in the message to work out each version's share of computers without crashes, so only records left by the version now running count. Records left by other versions (say, you upgraded right after a crash) are still marked as counted once a message is sent, but don't make it `true`.
+  - Only records left while usage statistics are on count; turning usage statistics off stops all earlier records from counting. Records you delete before the next message don't count.
 - **Feature list** (`features` in the message):
   - The features used since the last successful message: only the names in the table below, in table order, with no counts, times or order of use; empty if nothing was used.
   - The message goes out the first time Termlet is used each day, so the list covers the time between the last message and this one and is sent with the next message; once sent, those names are removed from the list on this computer.
@@ -1761,6 +1767,7 @@ Each page explains its settings in a line or so, with the details in this guide:
 ### Crash records
 
 - Crash information stays on this computer by default (in the log folder, keeping the latest 20).
+- Usage statistics only say whether Termlet crashed since the last message (yes or no, see [Usage statistics](#usage-statistics)), with nothing from the records.
 - The next start tells you the previous run had an error, and "Crash records…" under Privacy & Diagnostics shows them.
 - "Send crash reports automatically" (off by default) only sends a scrubbed summary, never memory dumps or logs.
 - The switch is under Privacy & Diagnostics, and reports go to `api.termlet.dev` (the address comes from the signed remote configuration, and the switch is hidden without it).

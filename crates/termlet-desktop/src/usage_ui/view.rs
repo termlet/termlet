@@ -184,10 +184,12 @@ impl Render for UsageView {
                     .child(field("os", t!("usage.view.field.os")))
                     .child(field("osVersion", t!("usage.view.field.os_version")))
                     .child(field("arch", t!("usage.view.field.arch")))
+                    .child(field("install", t!("usage.view.field.install")))
                     .child(field("lang", t!("usage.view.field.lang")))
                     .child(field("age", t!("usage.view.field.age")))
                     .child(field("firstOfWeek", t!("usage.view.field.first_of_week")))
                     .child(field("firstOfMonth", t!("usage.view.field.first_of_month")))
+                    .child(field("crashed", t!("usage.view.field.crashed")))
                     .child(field("features", t!("usage.view.field.features"))),
             )
             .child(

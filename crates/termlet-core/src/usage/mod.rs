@@ -1,13 +1,25 @@
 //! 匿名使用统计（方案见 `docs/rust/使用统计方案.md`，已由用户定稿）。
 //!
 //! - **发什么**：每个 UTC 日最多一条 `POST https://api.termlet.dev/v1/stats`，正文是 [`UsageMessage`] 的 9 个字段
-//!   （格式版本、Termlet 版本、系统、系统大版本、CPU 架构、界面语言、使用时长的档位、本周 / 本月第一次）与功能名单
-//!   `features`（上次发送成功以来用到过的功能，只有名称，见 [`features`]），没有任何 ID、时间与时区。国家或地区由接收端
+//!   （格式版本、Termlet 版本、系统、系统大版本、CPU 架构、界面语言、使用时长的档位、本周 / 本月第一次）、功能名单
+//!   `features`（上次发送成功以来用到过的功能，只有名称，见 [`features`]），以及 0.3.11 起的两项：安装方式 `install`
+//!   （[`Install`]，界面按安装的形式给出，说不清时不带）与 `crashed`（见下），没有任何 ID、时间与时区。国家或地区由接收端
 //!   按 Cloudflare 给出的代码另记，客户端不发。正文只由 [`UsageMessage::to_json`] 生成，“查看内容”对话框显示的
 //!   （[`UsageReporter::preview`]）与实际发出的是同一个函数的结果。
+//! - **`crashed`**：上次发送成功以来，这台电脑上正在运行的这个版本的 Termlet 有没有新的崩溃记录（panic 与 Windows 的
+//!   原生崩溃，见 [`crate::crash`]），只发是否。接收端把它记在正文的版本（`app`）上，算各版本没有崩溃的电脑占多少，
+//!   所以只有记录中的版本（[`crate::crash::CrashReport::version`]）与当前运行的版本（[`crate::VERSION`]）相同时才算：
+//!   别的版本留下的（例如崩溃后接着升级了）照样在发送成功后标为已计入，但不让 `crashed` 为 `true`。判断靠崩溃记录文件
+//!   （`{数据目录}/logs/crash-*.json`）上的标记 `statsPending`：开着使用统计时（[`UsageReporter::set_collecting`]）
+//!   写入的记录带上它；生成正文时有带标记、版本相同的记录即为 `true`，发送成功后去掉这一次看到的全部带标记的记录的标记
+//!   （发送期间新写的留到下一次），所以每份记录最多计入一次，同一天先发送、后崩溃的算进下一次。标记写在记录文件里，
+//!   原生崩溃时进程正在结束也不丢，下次启动后照样读得到。关着使用统计（含被环境变量关掉、调试构建）时写入的记录不带
+//!   标记，关掉时去掉全部标记（[`UsageReporter::forget`]）。不计入的：启动后读到设置之前的崩溃、没有留下记录的
+//!   （快速失败）、用户在发送前删掉的记录、别的版本留下的记录。
 //! - **本机记什么**：`{数据目录}/usage.json` 只有两个 UTC 日期（[`UsageState`]：第一次与上次发送成功），不记时刻、
-//!   历史与服务器的回应；`{数据目录}/usage-features.json` 只有还没发出的功能名单（[`FeatureLog`]，发送成功后去掉已发出的）。
-//!   每次发送成功在程序日志中写一行，含发出的 JSON 原文。关闭后删除这两个文件（[`UsageReporter::forget`]）。
+//!   历史与服务器的回应；`{数据目录}/usage-features.json` 只有还没发出的功能名单（[`FeatureLog`]，发送成功后去掉已发出的）；
+//!   崩溃记录上的标记（见上）。每次发送成功在程序日志中写一行，含发出的 JSON 原文。关闭后删除这两个文件、去掉崩溃记录上
+//!   的标记（[`UsageReporter::forget`]）。
 //! - **什么时候发**（[`UsageReporter::check`]，全部满足）：设置开着（默认开，不另外提示，安装包的许可说明、隐私说明与设置中写明）；
 //!   不是调试构建；没有被环境变量（[`DO_NOT_TRACK_ENV`]、[`USAGE_URL_ENV`]）或远程配置（`usageUrl`）关掉；今天用过
 //!   （[`mark_active`]：窗口获得焦点、处理命令行工具的请求）；今天还没有发送成功。“今天”按 UTC 算，与接收端计数的日期一致。
@@ -37,6 +49,7 @@ use url::Url;
 
 pub use features::{Collecting, Feature, FeatureLog};
 
+use crate::crash::CrashLog;
 use crate::paths::DataDir;
 use crate::remote_config::{RemoteConfigSource, UsageEndpoint};
 use crate::update::http::is_loopback;
@@ -127,13 +140,82 @@ pub struct UsageMessage {
     pub os_version: String,
     /// `x86_64`、`aarch64`
     pub arch: String,
+    /// 安装方式；说不清（自己编译的等）时不带
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install: Option<Install>,
     /// 实际使用的界面语言：[`LANGS`] 之一（其余语言按 `en`）
     pub lang: String,
     pub age: Age,
     pub first_of_week: bool,
     pub first_of_month: bool,
+    /// 上次发送成功以来有没有新的崩溃记录（见模块说明）；不知道崩溃记录在哪时（测试）不带
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crashed: Option<bool>,
     /// 上次发送成功以来用到过的功能（[`Feature::name`]，按清单的顺序）；什么都没用到时为空数组，照样发
     pub features: Vec<&'static str>,
+}
+
+/// 安装方式（正文的 `install`）：取值与接收端的白名单（termlet-api 的 `INSTALL`）一致。加新的取值时先改接收端并部署
+/// （接收端把不认识的记为 `other`，不拒收），再发布发送新值的客户端。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Install {
+    /// Windows 的安装程序
+    Installer,
+    /// Windows 的便携版
+    Portable,
+    /// macOS 的应用
+    App,
+    Deb,
+    Rpm,
+    AppImage,
+    /// Linux 的 tar.gz
+    Tar,
+}
+
+impl Install {
+    pub const ALL: [Install; 7] = [
+        Install::Installer,
+        Install::Portable,
+        Install::App,
+        Install::Deb,
+        Install::Rpm,
+        Install::AppImage,
+        Install::Tar,
+    ];
+
+    /// 正文中的取值。
+    pub fn name(self) -> &'static str {
+        match self {
+            Install::Installer => "installer",
+            Install::Portable => "portable",
+            Install::App => "app",
+            Install::Deb => "deb",
+            Install::Rpm => "rpm",
+            Install::AppImage => "appimage",
+            Install::Tar => "tar",
+        }
+    }
+}
+
+impl Serialize for Install {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
+/// 正文中按本机的情况带上的两项（见模块说明）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extras {
+    pub install: Option<Install>,
+    pub crashed: Option<bool>,
+}
+
+/// 一次发送看的崩溃记录（见模块说明的 `crashed`）。
+struct Crashes {
+    /// 还没计入的记录，哪个版本留下的都算；发送成功后都去掉标记
+    ids: Vec<String>,
+    /// 其中有当前运行的版本（[`crate::VERSION`]）留下的：只有这时 `crashed` 为 `true`
+    current: bool,
 }
 
 impl UsageMessage {
@@ -171,13 +253,14 @@ impl Platform {
 pub const LANGS: [&str; 5] = ["zh-CN", "zh-TW", "en", "ja", "ko"];
 
 /// 生成今天（`today`，UTC）要发送的统计（纯函数）。`lang` 不在 [`LANGS`] 中时按 `en`；`features` 是功能名单的位图
-/// （[`Feature::bit`]）。
+/// （[`Feature::bit`]）；`extras` 中为 `None` 的项不带。
 pub fn build_message(
     platform: &Platform,
     lang: &str,
     state: Option<&UsageState>,
     today: NaiveDate,
     features: u64,
+    extras: Extras,
 ) -> UsageMessage {
     let last_sent = state.map(|s| s.last_sent);
     let lang = if LANGS.contains(&lang) { lang } else { "en" };
@@ -187,10 +270,12 @@ pub fn build_message(
         os: platform.os.clone(),
         os_version: platform.os_version.clone(),
         arch: platform.arch.clone(),
+        install: extras.install,
         lang: lang.into(),
         age: age(state.map(|s| s.since), today),
         first_of_week: first_of_week(last_sent, today),
         first_of_month: first_of_month(last_sent, today),
+        crashed: extras.crashed,
         features: features::names(features),
     }
 }
@@ -459,6 +544,11 @@ pub struct ReporterOptions {
     pub features: Arc<FeatureLog>,
     /// 这台电脑上装着 Termlet 的 Agent Skill 没有（生成正文时调用，读几个小文件；测试中换成固定的结果）
     pub skill_installed: fn() -> bool,
+    /// 崩溃记录（`{数据目录}/logs`）：`crashed` 据此判断（见模块说明）；为 `None` 时不带 `crashed`，也不动全局的
+    /// [`crate::crash::set_usage_counting`]（测试）
+    pub crashes: Option<CrashLog>,
+    /// 安装方式（界面按安装的形式给出，核心不知道）；说不清时为 `None`，不带 `install`
+    pub install: Option<Install>,
 }
 
 /// “查看内容”对话框显示的：今天要发送的正文与本机记的日期。
@@ -497,8 +587,9 @@ struct DayStatus {
 }
 
 impl UsageReporter {
-    /// 正式运行：按环境变量定去向，`usage.json` 在数据目录中；去向是 [`Route::Default`] 时读远程配置。
-    pub fn new(data_dir: &DataDir) -> Self {
+    /// 正式运行：按环境变量定去向，`usage.json` 在数据目录中，崩溃记录在数据目录的 `logs` 中；去向是
+    /// [`Route::Default`] 时读远程配置。`install` 为安装方式（界面判断）。
+    pub fn new(data_dir: &DataDir, install: Option<Install>) -> Self {
         let route = Route::from_env();
         let remote = (route == Route::Default).then(|| RemoteConfigSource::new(data_dir));
         let features = features::global();
@@ -510,6 +601,8 @@ impl UsageReporter {
             builtin: Url::parse(USAGE_URL).expect("内置的使用统计地址"),
             features,
             skill_installed: skill_installed_here,
+            crashes: Some(CrashLog::new(data_dir.logs_dir())),
+            install,
         })
     }
 
@@ -528,11 +621,37 @@ impl UsageReporter {
         self.inner.day.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// 按设置“发送匿名使用统计”开始或停止记功能名单：被环境变量关掉、调试构建时始终不记（不会发出去的不记）。
-    /// 界面在启动时与改了设置时调用；停止时清空名单、删除 `usage-features.json`。
+    /// 按设置“发送匿名使用统计”开始或停止记功能名单与崩溃（新写的崩溃记录带不带标记，见模块说明）：被环境变量关掉、
+    /// 调试构建时始终不记（不会发出去的不记）。界面在启动时与改了设置时调用；停止时清空名单、删除
+    /// `usage-features.json`，并在后台去掉崩溃记录上的标记。
     pub fn set_collecting(&self, enabled: bool) {
         let sends = matches!(self.inner.options.route, Route::Default | Route::Fixed(_));
-        self.inner.options.features.set_collecting(enabled && sends);
+        let on = enabled && sends;
+        self.inner.options.features.set_collecting(on);
+        if let Some(crashes) = &self.inner.options.crashes {
+            crate::crash::set_usage_counting(on);
+            if !on {
+                let crashes = crashes.clone();
+                drop(crate::runtime::runtime().spawn_blocking(move || crashes.forget_stats()));
+            }
+        }
+    }
+
+    /// 这一次的 `crashed` 看的崩溃记录（读几个小文件）；不知道崩溃记录在哪时为 `None`。
+    fn crashes_to_send(&self) -> Option<Crashes> {
+        let records = self.inner.options.crashes.as_ref()?.stats_pending_records();
+        Some(Crashes {
+            current: records.iter().any(|r| r.report.version == crate::VERSION),
+            ids: records.into_iter().map(|r| r.id).collect(),
+        })
+    }
+
+    /// 正文中的两项可选内容（`crashes` 为 [`UsageReporter::crashes_to_send`] 的结果）。
+    fn extras(&self, crashes: Option<&Crashes>) -> Extras {
+        Extras {
+            install: self.inner.options.install,
+            crashed: crashes.map(|c| c.current),
+        }
     }
 
     /// 这一次要带上的功能名单：还没发出的位图，加上生成正文时查到的 Agent Skill（[`Feature::AgentSkill`] 不记在位图中）。
@@ -576,24 +695,29 @@ impl UsageReporter {
             .and_then(|text| UsageState::parse(&text))
     }
 
-    /// 今天（`now_ms` 那一天，UTC）要发送的正文；这个系统或架构不发时为 `None`。读一个小文件，界面在后台调用。
+    /// 今天（`now_ms` 那一天，UTC）要发送的正文；这个系统或架构不发时为 `None`。读几个小文件，界面在后台调用。
     pub fn preview(&self, lang: &str, now_ms: i64) -> Option<Preview> {
         let platform = Platform::current()?;
         let today = utc_day(now_ms);
         let state = self.state();
         let (features, _) = self.features_to_send();
+        let extras = self.extras(self.crashes_to_send().as_ref());
         Some(Preview {
-            json: build_message(&platform, lang, state.as_ref(), today, features).to_json(),
+            json: build_message(&platform, lang, state.as_ref(), today, features, extras).to_json(),
             last_sent: state.map(|s| s.last_sent),
             sent_today: state.is_some_and(|s| s.last_sent == today),
         })
     }
 
-    /// 关闭后：删除 `usage.json` 与功能名单（本机不再保留统计用的任何记录），正在进行的那一次发送成功后也不再写它们。
-    /// 再打开时从头算（`age` 为 `new`，名单从空开始）。
+    /// 关闭后：删除 `usage.json` 与功能名单、去掉崩溃记录上的标记（本机不再保留统计用的任何记录），正在进行的那一次
+    /// 发送成功后也不再写它们。再打开时从头算（`age` 为 `new`，名单从空开始，之前的崩溃不计入）。读写几个小文件，
+    /// 界面在后台调用。
     pub fn forget(&self) {
         self.inner.generation.fetch_add(1, Ordering::SeqCst);
         self.inner.options.features.forget();
+        if let Some(crashes) = &self.inner.options.crashes {
+            crashes.forget_stats();
+        }
         {
             let mut day = self.day();
             day.gave_up = None;
@@ -651,12 +775,25 @@ impl UsageReporter {
             },
         };
         let (features, recorded) = self.features_to_send();
-        let body = build_message(&platform, &input.lang, state.as_ref(), today, features).to_json();
+        let crashes = self.crashes_to_send();
+        let extras = self.extras(crashes.as_ref());
+        let body = build_message(
+            &platform,
+            &input.lang,
+            state.as_ref(),
+            today,
+            features,
+            extras,
+        )
+        .to_json();
         match send(&url, &body).await {
             Ok(()) => {
                 if self.inner.generation.load(Ordering::SeqCst) == generation {
-                    // 发出去的功能从名单中去掉，发送期间新记的留到下一次
+                    // 发出去的功能从名单中去掉、这次算进去的崩溃记录不再计入，发送期间新记的留到下一次
                     self.inner.options.features.sent(recorded);
+                    if let (Some(log), Some(crashes)) = (&self.inner.options.crashes, &crashes) {
+                        log.stats_counted(&crashes.ids);
+                    }
                     let next = UsageState::after_sent(state.as_ref(), today);
                     let path = &self.inner.options.state_file;
                     let written = path
