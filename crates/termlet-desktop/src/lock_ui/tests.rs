@@ -76,6 +76,15 @@ impl Drop for TempDir {
 
 /// 装好应用状态与 [`super::Services`]，返回这个测试的临时目录（崩溃记录在其中的 `logs`）。
 fn setup(cx: &mut TestAppContext, platform: Arc<FakePlatform>) -> TempDir {
+    setup_with(cx, platform, None)
+}
+
+/// 同 [`setup`]，`crash_url_env` 为环境变量 `TERMLET_CRASH_URL` 的值（崩溃报告的接收地址）。
+fn setup_with(
+    cx: &mut TestAppContext,
+    platform: Arc<FakePlatform>,
+    crash_url_env: Option<String>,
+) -> TempDir {
     // 应用锁的哈希、崩溃记录的读写在核心的运行时上，不受测试调度器管理
     cx.executor().allow_parking();
     cx.update(gpui_kit::init);
@@ -97,6 +106,7 @@ fn setup(cx: &mut TestAppContext, platform: Arc<FakePlatform>) -> TempDir {
                 updater: super::offline_updater(updates),
                 logs_dir: logs,
                 remote: None,
+                crash_url_env,
             },
             cx,
         );
@@ -762,6 +772,15 @@ fn crashes_are_announced_once_and_can_be_deleted(cx: &mut TestAppContext) {
                 .try_find("crash-record-crash-20261020-051000123-aaaa")
                 .is_some()
     });
+    cx.update_window(handle, |_, window, _| {
+        assert!(
+            window
+                .try_find("crash-send-crash-20261020-061000123-bbbb")
+                .is_none(),
+            "没有接收地址时不能单独发送"
+        );
+    })
+    .unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.click("crash-delete-crash-20261020-061000123-bbbb", cx)
     })
@@ -814,6 +833,146 @@ fn crashes_are_announced_once_and_can_be_deleted(cx: &mut TestAppContext) {
         );
     })
     .unwrap();
+}
+
+/// 崩溃报告的接收端：依次用 `statuses` 回答，把收到的报告的 `id` 送出来。
+fn crash_receiver(statuses: Vec<u16>) -> (String, std::sync::mpsc::Receiver<String>) {
+    use std::io::{Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/crash", listener.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for status in statuses {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut data = Vec::new();
+            let mut buf = [0u8; 4096];
+            let body = loop {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break Vec::new();
+                }
+                data.extend_from_slice(&buf[..n]);
+                let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") else {
+                    continue;
+                };
+                let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
+                let len: usize = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(0);
+                if data.len() >= end + 4 + len {
+                    break data[end + 4..end + 4 + len].to_vec();
+                }
+            };
+            let id = serde_json::from_slice::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v["id"].as_str().map(str::to_string))
+                .unwrap_or_default();
+            let _ = tx.send(id);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+        }
+    });
+    (url, rx)
+}
+
+/// 单独发送一份：有接收地址时还没发送的各有“发送”；发出后显示“已发送”、不再有按钮，暂时发不出去时提示、
+/// 记录不变；环境变量关掉接收地址时没有按钮。
+#[gpui_kit::test]
+fn a_crash_record_can_be_sent_on_its_own(cx: &mut TestAppContext) {
+    let (url, received) = crash_receiver(vec![200, 503]);
+    let dir = setup_with(cx, FakePlatform::new(false), Some(url));
+    let logs = dir.0.join("logs");
+    let (first, second) = (
+        "crash-20261020-051000123-aaaa",
+        "crash-20261020-061000123-bbbb",
+    );
+    write_crash(&logs, first, 1_760_937_000_123);
+    write_crash(&logs, second, 1_760_940_600_123);
+    let id = |name: &str, record: &str| gpui_kit::SharedString::from(format!("{name}-{record}"));
+    let (handle, _) = open(cx, |_, _| EmptyView);
+    cx.update_window(handle, |_, window, cx| super::open_crash_log(window, cx))
+        .unwrap();
+    wait_until(
+        cx,
+        handle,
+        "列出可以发送的崩溃记录",
+        |window, _| {
+            window.try_find(id("crash-send", first)).is_some()
+                && window.try_find(id("crash-send", second)).is_some()
+        },
+    );
+    cx.update_window(handle, |_, window, _| {
+        assert!(window.try_find(id("crash-state", first)).is_none());
+    })
+    .unwrap();
+
+    // 成功：显示“已发送”，不再有“发送”
+    cx.update_window(handle, |_, window, cx| {
+        window.click(id("crash-send", first), cx)
+    })
+    .unwrap();
+    wait_until(cx, handle, "标为已发送", |window, _| {
+        window.try_find(id("crash-state", first)).is_some()
+            && window.try_find(id("crash-send", first)).is_none()
+    });
+    assert_eq!(
+        received.recv_timeout(Duration::from_secs(5)).unwrap(),
+        first
+    );
+    let crash = CrashLog::new(logs.clone());
+    let runtime = termlet_core::runtime::runtime();
+    let upload = |record: &str| {
+        runtime
+            .block_on(crash.list())
+            .into_iter()
+            .find(|r| r.id == record)
+            .map(|r| r.upload)
+    };
+    assert_eq!(upload(first), Some(termlet_core::crash::Upload::Sent));
+
+    // 接收端暂时不收：提示，记录不变、按钮还在
+    cx.update_window(handle, |_, window, cx| {
+        window.click(id("crash-send", second), cx)
+    })
+    .unwrap();
+    let expected =
+        crate::notify::Notice::error(crate::t!("lock_ui.crash.send_failed_status", status = 503));
+    wait_until(cx, handle, "提示没有发出去", |window, cx| {
+        crate::notify::shown(window, cx).as_ref() == Some(&expected)
+    });
+    assert_eq!(
+        received.recv_timeout(Duration::from_secs(5)).unwrap(),
+        second
+    );
+    wait_until(cx, handle, "按钮还在", |window, _| {
+        window.try_find(id("crash-send", second)).is_some()
+            && window.try_find(id("crash-state", second)).is_none()
+    });
+    assert_eq!(upload(second), Some(termlet_core::crash::Upload::None));
+
+    // 环境变量关掉了接收地址（TERMLET_CRASH_URL=off）：没有“发送”
+    let model = cx.update(|cx| super::update_model(cx)).unwrap();
+    cx.update(|cx| {
+        model.update(cx, |m, cx| {
+            m.crash_url_env = Some("off".into());
+            cx.notify();
+        })
+    });
+    wait_until(
+        cx,
+        handle,
+        "没有接收地址时去掉按钮",
+        |window, _| window.try_find(id("crash-send", second)).is_none(),
+    );
 }
 
 #[gpui_kit::test]

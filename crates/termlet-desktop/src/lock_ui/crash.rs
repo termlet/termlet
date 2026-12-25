@@ -1,5 +1,8 @@
 //! 崩溃记录：窗口打开后有新的记录时提示“Termlet 上次运行时出错了”（[`check_crashes`]，每次运行只提示一次，提示后
-//! 标为已提示）；“查看…”打开崩溃记录对话框（[`open_crash_log`]），可以复制、删除。
+//! 标为已提示）；“查看…”打开崩溃记录对话框（[`open_crash_log`]），可以复制、删除。有接收地址时（远程配置给出、
+//! 环境变量没有关掉），还没发送、没被拒的记录可以单独发送（`CrashLog::send_one`，与“自动发送崩溃报告”无关）。
+
+use std::collections::HashSet;
 
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::AlertDialog;
@@ -10,10 +13,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, TestSupportExt as _,
-    Window, div, prelude::FluentBuilder as _, rems,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
+    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, rems,
 };
-use termlet_core::crash::{CrashLog, CrashRecord, MAX_RECORDS, Upload};
+use termlet_core::crash::{CrashLog, CrashRecord, MAX_RECORDS, SendError, Upload};
 
 use crate::dialog_footer::DialogButtons;
 use crate::prose::prose;
@@ -86,23 +89,70 @@ struct CrashLogView {
     /// `None` 为还在读取
     records: Option<Vec<CrashRecord>>,
     error: Option<SharedString>,
-    /// 复制的结果（写在底部，见 [`crate::notify::show`]）；删除后清掉（说的可能是已删除的记录）
+    /// 复制、发送的结果（写在底部，见 [`crate::notify::show`]）；删除、再次发送时清掉（说的可能是已删除的记录）
     notice: Entity<crate::notify::NoticeLine>,
+    /// 正在单独发送的记录
+    sending: HashSet<String>,
     _load: Task<()>,
     _delete: Option<Task<()>>,
+    /// 接收地址读到后重画（“发送”按钮要看有没有地址）
+    _endpoint: Option<Subscription>,
 }
 
 impl CrashLogView {
     fn new(crash: CrashLog, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let load = Self::load(&crash, window, cx);
+        let endpoint =
+            super::update_model(cx).map(|model| cx.observe(&model, |_, _, cx| cx.notify()));
+        super::ensure_crash_endpoint(cx);
         Self {
             crash,
             records: None,
             error: None,
             notice: crate::notify::NoticeLine::new(cx),
+            sending: HashSet::new(),
             _load: load,
             _delete: None,
+            _endpoint: endpoint,
         }
+    }
+
+    /// 能单独发送：有接收地址（还没读到远程配置时没有）。
+    fn can_send(cx: &App) -> bool {
+        super::update_model(cx).is_some_and(|model| model.read(cx).has_crash_endpoint())
+    }
+
+    /// 单独发送一份：成功、被拒后重新读取（显示“已发送”“发送被拒”）；暂时发不出去时提示，记录不变。
+    fn send(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(url) = super::update_model(cx).and_then(|model| model.read(cx).crash_report_url())
+        else {
+            return;
+        };
+        if !self.sending.insert(id.clone()) {
+            return;
+        }
+        self.notice.update(cx, |line, cx| line.clear(cx));
+        cx.notify();
+        let crash = self.crash.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = crash.send_one(&id, &url).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.sending.remove(&id);
+                // 被拒已记进记录（`Ok(Upload::Rejected)`），记录已删掉的重新读取后就没有了：都不用另外提示
+                let failed = match result {
+                    Ok(_) | Err(SendError::Missing | SendError::Rejected { .. }) => None,
+                    Err(SendError::Status { status, .. }) => {
+                        Some(t!("lock_ui.crash.send_failed_status", status = status))
+                    }
+                    Err(SendError::Network(_)) => Some(t!("lock_ui.crash.send_failed_network")),
+                };
+                if let Some(text) = failed {
+                    crate::notify::show(crate::notify::Notice::error(text), window, cx);
+                }
+                this.reload(window, cx);
+            });
+        })
+        .detach();
     }
 
     fn load(crash: &CrashLog, window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
@@ -170,7 +220,12 @@ impl CrashLogView {
         }));
     }
 
-    fn render_record(&self, record: &CrashRecord, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_record(
+        &self,
+        record: &CrashRecord,
+        can_send: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme();
         let (muted, border, radius, mono, code_bg) = (
             theme.muted_foreground,
@@ -182,6 +237,13 @@ impl CrashLogView {
         let report = &record.report;
         let id = record.id.clone();
         let element_id = |name: &str| ElementId::Name(format!("{name}-{id}").into());
+        // 还没发送、没被拒的可以单独发送（写入时没开自动发送的也可以）
+        let can_send = can_send && matches!(record.upload, Upload::None | Upload::Pending);
+        let state = match record.upload {
+            Upload::Sent => Some(t!("lock_ui.crash.sent")),
+            Upload::Rejected => Some(t!("lock_ui.crash.rejected")),
+            Upload::None | Upload::Pending => None,
+        };
         let line = |label: SharedString, value: &Option<String>| {
             value.as_ref().map(|value| {
                 h_flex()
@@ -220,11 +282,27 @@ impl CrashLogView {
                                 arch = report.arch
                             )))),
                     )
-                    .when(record.upload == Upload::Sent, |this| {
-                        this.child(div().text_color(muted).child(t!("lock_ui.crash.sent")))
+                    .when_some(state, |this, state| {
+                        this.child(
+                            div()
+                                .id(element_id("crash-state"))
+                                .test_support()
+                                .text_color(muted)
+                                .child(state),
+                        )
                     })
-                    .when(record.upload == Upload::Rejected, |this| {
-                        this.child(div().text_color(muted).child(t!("lock_ui.crash.rejected")))
+                    .when(can_send, |this| {
+                        this.child(
+                            Button::new(element_id("crash-send"))
+                                .ghost()
+                                .xsmall()
+                                .label(t!("lock_ui.crash.send"))
+                                .loading(self.sending.contains(&id))
+                                .on_click(cx.listener({
+                                    let id = id.clone();
+                                    move |this, _, window, cx| this.send(id.clone(), window, cx)
+                                })),
+                        )
                     })
                     .child(
                         Button::new(element_id("crash-copy"))
@@ -321,9 +399,10 @@ impl Render for CrashLogView {
                 .child(t!("lock_ui.crash.empty"))
                 .into_any_element(),
             Some(records) => {
+                let can_send = Self::can_send(cx);
                 let rows: Vec<_> = records
                     .iter()
-                    .map(|record| self.render_record(record, cx).into_any_element())
+                    .map(|record| self.render_record(record, can_send, cx).into_any_element())
                     .collect();
                 v_flex().gap_2().children(rows).into_any_element()
             }
@@ -343,7 +422,7 @@ impl Render for CrashLogView {
             .child(
                 div()
                     .max_h(max_height)
-                    // 各条右上角的复制、删除让出滚动条
+                    // 各条右上角的发送、复制、删除让出滚动条
                     .scrollbar_gutter()
                     .overflow_y_scrollbar()
                     .id("crash-list")

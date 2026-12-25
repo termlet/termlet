@@ -642,11 +642,11 @@ lock_ui.diag.crash_report:
   ja: クラッシュレポートを自動的に送信
   ko: 충돌 보고서 자동으로 보내기
 lock_ui.diag.crash_report_hint:
-  zh-CN: 只发送版本、系统与出错位置，去掉主机、用户名与命令内容
-  en: Only the version, system and where the error happened, with hosts, usernames and commands removed
-  zh-TW: 只傳送版本、系統與出錯位置，去除主機、使用者名稱與指令內容
-  ja: 送信するのはバージョン、OS、エラーの発生箇所だけで、ホスト、ユーザー名、コマンドの内容は取り除きます
-  ko: 버전, 운영 체제, 오류가 난 위치만 보내며 호스트, 사용자 이름, 명령 내용은 제거합니다
+  zh-CN: 只发送版本、系统与出错位置，去掉主机、用户名与命令内容；也可在崩溃记录中逐份发送
+  en: Only the version, system and where the error happened, with hosts, usernames and commands removed. You can also send records one at a time from Crash records
+  zh-TW: 只傳送版本、系統與出錯位置，去除主機、使用者名稱與指令內容；也可在當機記錄中逐份傳送
+  ja: 送信するのはバージョン、OS、エラーの発生箇所だけで、ホスト、ユーザー名、コマンドの内容は取り除きます。クラッシュ記録から 1 件ずつ送信することもできます
+  ko: 버전, 운영 체제, 오류가 난 위치만 보내며 호스트, 사용자 이름, 명령 내용은 제거합니다. 충돌 기록에서 하나씩 보낼 수도 있습니다
 lock_ui.crash.notice_title:
   zh-CN: "Termlet 上次运行时出错了"
   en: "Termlet ran into a problem last time"
@@ -749,6 +749,24 @@ lock_ui.crash.rejected:
   zh-TW: "傳送被拒"
   ja: サーバーが拒否
   ko: 서버가 거부함
+lock_ui.crash.send:
+  zh-CN: 发送
+  en: Send
+  zh-TW: 傳送
+  ja: 送信
+  ko: 보내기
+lock_ui.crash.send_failed_network:
+  zh-CN: 崩溃报告没有发出去，请检查网络后重试
+  en: Couldn't send the crash report. Check your network and try again
+  zh-TW: 當機報告沒有傳送出去，請檢查網路後再試一次
+  ja: クラッシュレポートを送信できませんでした。ネットワークを確認してから、もう一度お試しください
+  ko: 충돌 보고서를 보내지 못했습니다. 네트워크를 확인한 후 다시 시도하세요
+lock_ui.crash.send_failed_status:
+  zh-CN: 服务器暂时不收崩溃报告（HTTP %{status}），请稍后重试
+  en: The server isn't accepting crash reports right now (HTTP %{status}). Try again later
+  zh-TW: 伺服器暫時不接收當機報告（HTTP %{status}），請稍後再試
+  ja: サーバーは現在クラッシュレポートを受け付けていません（HTTP %{status}）。しばらくしてからもう一度お試しください
+  ko: 서버가 지금은 충돌 보고서를 받지 않습니다(HTTP %{status}). 잠시 후 다시 시도하세요
 lock_ui.crash.copy:
   zh-CN: "复制"
   en: "Copy"

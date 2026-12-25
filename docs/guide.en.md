@@ -1772,6 +1772,7 @@ Each page explains its settings in a line or so, with the details in this guide:
 - "Send crash reports automatically" (off by default) only sends a scrubbed summary, never memory dumps or logs.
 - The switch is under Privacy & Diagnostics, and reports go to `api.termlet.dev` (the address comes from the signed remote configuration, and the switch is hidden without it).
 - Reports the server rejects are marked "Rejected by the server", are not sent again and do not hold up later reports.
+- Even with automatic sending off, "Send" on a record in "Crash records…" sends just that one (the same scrubbed summary, without the memory dump). Records already sent or rejected have no such button, and neither do any when there is no address. If it can't be sent right now (no network, or the server isn't accepting reports), you are told so and the record stays as it was, so you can try again later.
 
 ### Uninstalling
 

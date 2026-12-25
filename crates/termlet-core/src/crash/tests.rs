@@ -581,6 +581,142 @@ fn rejected_reports_do_not_block_the_rest() {
     }
 }
 
+/// 收下一个请求后不回答就断开（网络错误）。
+fn hang_up() -> Url {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = Url::parse(&format!("http://{}/crash", listener.local_addr().unwrap())).unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+            let _ = stream.read(&mut [0u8; 4096]);
+        }
+    });
+    url
+}
+
+/// 单独发送一份：不看自动上报的设置（写入时没开的也发），只发这一份、只发报告本身；成功、被拒照样标记，已发送、
+/// 被拒的不再发；暂时发不出去（5xx、网络错误、429 与它要求的等待）时记录不变。
+#[test]
+fn send_one_sends_only_that_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = CrashLog::new(dir.path());
+    let native = CrashReport {
+        reason: "native".into(),
+        dump: Some("termlet-1.dmp".into()),
+        ..sample_report("local")
+    };
+    let local = write_record(dir.path(), &native, marks(Upload::None), 1_000).unwrap();
+    let other = write_record(
+        dir.path(),
+        &sample_report("other"),
+        marks(Upload::None),
+        2_000,
+    )
+    .unwrap();
+    let pending = write_record(
+        dir.path(),
+        &sample_report("pending"),
+        marks(Upload::Pending),
+        3_000,
+    )
+    .unwrap();
+    let by_id = |id: &str| record_by_id(dir.path(), id);
+    let invalid = r#"{"error":"invalid_field","field":"message","problem":"too_long"}"#;
+    let (url, bodies) = receiver(vec![
+        (200, "", ""),
+        (422, "Content-Type: application/json\r\n", invalid),
+        (503, "", ""),
+    ]);
+
+    // 成功：只发这一份，不带本机的转储文件名
+    assert_eq!(rt().block_on(log.send_one(&local, &url)), Ok(Upload::Sent));
+    let raw: serde_json::Value = serde_json::from_slice(&bodies.recv().unwrap()).unwrap();
+    assert!(raw.get("dump").is_none(), "不带本机的转储文件名：{raw}");
+    assert_eq!(
+        serde_json::from_value::<CrashReport>(raw).unwrap(),
+        CrashReport {
+            dump: None,
+            ..native
+        }
+    );
+    assert_eq!(by_id("local").upload, Upload::Sent);
+    assert!(by_id("local").sent_at.is_some());
+    assert_eq!(by_id("local").report.dump.as_deref(), Some("termlet-1.dmp"));
+    assert_eq!(by_id("other").upload, Upload::None, "别的不发");
+    assert_eq!(by_id("pending").upload, Upload::Pending);
+    // 已发送的不再发
+    assert_eq!(rt().block_on(log.send_one(&local, &url)), Ok(Upload::Sent));
+
+    // 被拒：标为被拒，不再发
+    assert_eq!(
+        rt().block_on(log.send_one(&other, &url)),
+        Ok(Upload::Rejected)
+    );
+    assert_eq!(by_id("other").upload, Upload::Rejected);
+    assert!(by_id("other").sent_at.is_none());
+    assert_eq!(
+        rt().block_on(log.send_one(&other, &url)),
+        Ok(Upload::Rejected)
+    );
+
+    // 暂时不收：记录不变
+    assert_eq!(
+        rt().block_on(log.send_one(&pending, &url)),
+        Err(SendError::Status {
+            status: 503,
+            retry_after: None
+        })
+    );
+    assert_eq!(by_id("pending").upload, Upload::Pending);
+    let sent: Vec<String> = (0..2)
+        .map(|_| {
+            serde_json::from_slice::<CrashReport>(&bodies.recv().unwrap())
+                .unwrap()
+                .id
+        })
+        .collect();
+    assert_eq!(sent, ["other", "pending"], "已发送、被拒的没有再发");
+    assert!(bodies.try_recv().is_err());
+
+    // 网络错误：记录不变
+    assert!(matches!(
+        rt().block_on(log.send_one(&pending, &hang_up())),
+        Err(SendError::Network(_))
+    ));
+    assert_eq!(by_id("pending").upload, Upload::Pending);
+
+    // 429：记下等待；等待期间不连接，照样返回 429
+    let (busy, bodies) = receiver(vec![(429, "Retry-After: 30\r\n", ""), (200, "", "")]);
+    assert_eq!(
+        rt().block_on(log.send_one(&pending, &busy)),
+        Err(SendError::Status {
+            status: 429,
+            retry_after: Some(Duration::from_secs(30))
+        })
+    );
+    bodies.recv().unwrap();
+    match rt().block_on(log.send_one(&pending, &busy)) {
+        Err(SendError::Status {
+            status: 429,
+            retry_after: Some(wait),
+        }) => assert!(wait <= Duration::from_secs(30), "{wait:?}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(bodies.try_recv().is_err(), "等待期间不发");
+    assert_eq!(by_id("pending").upload, Upload::Pending);
+
+    // 已经删掉的、标识不合法的
+    rt().block_on(log.delete(&pending)).unwrap();
+    assert_eq!(
+        rt().block_on(log.send_one(&pending, &url)),
+        Err(SendError::Missing)
+    );
+    assert_eq!(
+        rt().block_on(log.send_one("../data", &url)),
+        Err(SendError::Missing)
+    );
+}
+
 /// 子进程中开没开着使用统计（`1` 为开着）。
 const CHILD_COUNTING_ENV: &str = "TERMLET_TEST_CRASH_COUNTING";
 

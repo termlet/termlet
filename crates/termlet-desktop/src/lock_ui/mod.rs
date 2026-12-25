@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window, actions};
 use termlet_core::applock::{AppLock, LockPlatform, LockStatus, Verification};
-use termlet_core::crash::CrashLog;
+use termlet_core::crash::{CrashLog, Url};
 use termlet_core::diag::Diagnostics;
 use termlet_core::remote_config::RemoteConfigSource;
 use termlet_core::store::StoreEvent;
@@ -158,11 +158,13 @@ pub(crate) struct UpdateModel {
     /// 下载中的速度与剩余时间（按收到进度的时间记）
     meter: progress::DownloadMeter,
     crash_endpoint: Endpoint,
+    /// 启动时读到的环境变量 `TERMLET_CRASH_URL`（见 `termlet_core::crash::resolve_report_url`）
+    crash_url_env: Option<String>,
     _watch: Task<()>,
 }
 
 impl UpdateModel {
-    fn new(updater: &Updater, cx: &mut Context<Self>) -> Self {
+    fn new(updater: &Updater, crash_url_env: Option<String>, cx: &mut Context<Self>) -> Self {
         let mut changes = updater.subscribe();
         let watch = cx.spawn(async move |this, cx| {
             while changes.changed().await.is_ok() {
@@ -179,6 +181,7 @@ impl UpdateModel {
             state: updater.state(),
             meter: progress::DownloadMeter::default(),
             crash_endpoint: Endpoint::Unknown,
+            crash_url_env,
             _watch: watch,
         }
     }
@@ -239,14 +242,21 @@ impl UpdateModel {
         }
     }
 
-    /// 有可用的崩溃报告接收地址（环境变量优先，见 `termlet_core::crash::report_url`）。
-    pub(crate) fn has_crash_endpoint(&self) -> bool {
+    /// 崩溃报告的接收地址（环境变量优先，见 `termlet_core::crash::report_url`）；还没读到远程配置、没有可用的地址时
+    /// 为 `None`。
+    pub(crate) fn crash_report_url(&self) -> Option<Url> {
         match &self.crash_endpoint {
-            Endpoint::Loaded(endpoint) => {
-                termlet_core::crash::report_url(endpoint.as_deref()).is_some()
-            }
-            _ => false,
+            Endpoint::Loaded(endpoint) => termlet_core::crash::resolve_report_url(
+                self.crash_url_env.as_deref(),
+                endpoint.as_deref(),
+            ),
+            _ => None,
         }
+    }
+
+    /// 有可用的崩溃报告接收地址。
+    pub(crate) fn has_crash_endpoint(&self) -> bool {
+        self.crash_report_url().is_some()
     }
 }
 
@@ -256,6 +266,8 @@ struct Setup {
     updater: Updater,
     logs_dir: PathBuf,
     remote: Option<RemoteConfigSource>,
+    /// 环境变量 `TERMLET_CRASH_URL` 的值（测试中直接给出接收地址）
+    crash_url_env: Option<String>,
 }
 
 /// panic 时写崩溃记录（`logs_dir` 为 `DataDir::logs_dir()`）。主会话在初始化日志之后、打开窗口之前尽早调用。
@@ -289,6 +301,7 @@ pub(crate) fn install(cx: &mut App) {
             updater: Updater::from_env(&data_dir),
             logs_dir: data_dir.logs_dir(),
             remote,
+            crash_url_env: std::env::var(termlet_core::crash::CRASH_URL_ENV).ok(),
         },
         cx,
     );
@@ -308,6 +321,7 @@ pub(crate) fn install_in_memory(cx: &mut App) {
             updater: offline_updater(dir.join("updates")),
             logs_dir: dir.join("logs"),
             remote: None,
+            crash_url_env: None,
         },
         cx,
     );
@@ -354,6 +368,7 @@ fn install_with(setup: Setup, cx: &mut App) {
         updater,
         logs_dir,
         remote,
+        crash_url_env,
     } = setup;
     let store = AppState::store(cx);
     let settings = store.settings();
@@ -362,7 +377,7 @@ fn install_with(setup: Setup, cx: &mut App) {
     let lock_model = cx.new(|cx| LockModel::new(lock.as_ref(), cx));
     crate::cli_bridge::set_app_locked(lock_model.read(cx).is_locked(), cx);
 
-    let update_model = cx.new(|cx| UpdateModel::new(&updater, cx));
+    let update_model = cx.new(|cx| UpdateModel::new(&updater, crash_url_env, cx));
     // 开发构建：按环境变量预览标题栏的更新提示（见 update::start_preview）
     #[cfg(debug_assertions)]
     update::start_preview(&update_model, cx);
@@ -452,8 +467,9 @@ fn flush_crashes(cx: &mut App) {
     let enabled = services.crash_report.get();
     let crash = services.crash.clone();
     let url = if enabled {
-        match services.update_model.read(cx).crash_endpoint.clone() {
-            Endpoint::Loaded(endpoint) => termlet_core::crash::report_url(endpoint.as_deref()),
+        let model = services.update_model.read(cx);
+        match model.crash_endpoint {
+            Endpoint::Loaded(_) => model.crash_report_url(),
             Endpoint::Loading => return,
             Endpoint::Unknown => {
                 ensure_crash_endpoint(cx);

@@ -13,6 +13,8 @@
 //!   覆盖，`off` 表示不发），成功后标为已发送；关闭后待发送的不再发送（本机的记录保留）。
 //!   只发报告本身（不带只在本机有用的 `dump`）。接收端拒收的（4xx，408、429 除外）标为被拒、不再发送，接着发下一份；
 //!   网络错误、超时、408、429 与 5xx 留到下次，429 带的 `Retry-After`（最多 [`MAX_RETRY_AFTER`]）之内不再发。
+//! - **单独发送**（[`CrashLog::send_one`]）：用户在崩溃记录中点“发送”时只发那一份，不看自动上报的设置；内容、
+//!   结果的标记与被拒、等待的规则同上，暂时发不出去时记录不变，由界面提示。
 //! - **原生崩溃**（Windows，[`native`]）：访问冲突、栈溢出等不经过 panic 的崩溃也写一份记录（原因为 `native`，
 //!   说明是异常代码），并在 `{日志目录}/dumps/` 保存小型内存转储（最多 [`native::MAX_DUMPS`] 份，只在本机，不上报）。
 //! - **使用统计的 `crashed`**（[`crate::usage`]）：开着使用统计时（[`set_usage_counting`]）写入的记录带一个标记
@@ -31,7 +33,8 @@
 //!   删除：[`CrashLog::delete`]、[`CrashLog::clear`]。
 //! - 接收地址：`report_url(remote_config.crash_report_endpoint())`（远程配置由更新模块读取并校验签名）。为 `None` 时
 //!   设置中不显示“自动发送崩溃报告”（没有地址时开了也发不出去）。有地址且开启时，启动后与设置改变后调用
-//!   [`CrashLog::flush`]；暂时发不出去的留到下次。
+//!   [`CrashLog::flush`]；暂时发不出去的留到下次。有地址时崩溃记录中还没发送、没被拒的各有“发送”
+//!   （[`CrashLog::send_one`]）。
 //! - 方法都是异步的，内部在核心的运行时上执行，返回的 future 是 `Send`，可以在 GPUI 的任务里直接 `await`。
 
 #[cfg(windows)]
@@ -49,7 +52,8 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use url::Url;
+/// 接收地址的类型（[`report_url`] 返回、[`CrashLog::send_one`] 接受；界面不必另外依赖 `url`）。
+pub use url::Url;
 
 use crate::diag::{Scrubber, system_info};
 
@@ -583,30 +587,30 @@ fn record_ids(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// 读出一份记录（`id` 已经核对过）。
+fn read_record(dir: &Path, id: String) -> Result<CrashRecord, String> {
+    let path = dir.join(format!("{id}{FILE_SUFFIX}"));
+    let data = fs::read(&path).map_err(|e| e.to_string())?;
+    let stored = serde_json::from_slice::<StoredRecord>(&data).map_err(|e| e.to_string())?;
+    Ok(CrashRecord {
+        id,
+        created_at: stored.created_at,
+        seen: stored.seen,
+        upload: stored.upload,
+        sent_at: stored.sent_at,
+        stats_pending: stored.stats_pending,
+        report: stored.report,
+    })
+}
+
 /// 读出全部记录，最新的在前；读不了、格式不对的跳过（记一条警告）。
 pub(crate) fn list_in(dir: &Path) -> Vec<CrashRecord> {
     let mut out: Vec<CrashRecord> = record_ids(dir)
         .into_iter()
         .filter_map(|id| {
-            let path = dir.join(format!("{id}{FILE_SUFFIX}"));
-            let parsed = fs::read(&path).map_err(|e| e.to_string()).and_then(|data| {
-                serde_json::from_slice::<StoredRecord>(&data).map_err(|e| e.to_string())
-            });
-            match parsed {
-                Ok(stored) => Some(CrashRecord {
-                    id,
-                    created_at: stored.created_at,
-                    seen: stored.seen,
-                    upload: stored.upload,
-                    sent_at: stored.sent_at,
-                    stats_pending: stored.stats_pending,
-                    report: stored.report,
-                }),
-                Err(e) => {
-                    tracing::warn!(record = %id, "崩溃记录无法读取：{e}");
-                    None
-                }
-            }
+            read_record(dir, id.clone())
+                .inspect_err(|e| tracing::warn!(record = %id, "崩溃记录无法读取：{e}"))
+                .ok()
         })
         .collect();
     out.sort_by(|a, b| {
@@ -818,50 +822,94 @@ impl CrashLog {
             return out;
         }
         for record in pending {
-            let upload = match send_report(&url, &record.report).await {
-                Ok(()) => Upload::Sent,
-                Err(SendError::Rejected { status, detail }) => {
-                    tracing::warn!(record = %record.id, status, detail, "接收端拒收这份崩溃报告，不再发送");
-                    Upload::Rejected
-                }
+            match self.upload(&url, &record).await {
+                Ok(Upload::Sent) => out.sent += 1,
+                Ok(_) => out.rejected += 1,
                 Err(e) => {
-                    tracing::warn!("发送崩溃报告失败：{e}");
-                    if let SendError::Status {
-                        retry_after: Some(wait),
-                        ..
-                    } = &e
-                    {
-                        set_retry_wait(&url, *wait);
-                    }
                     out.error = Some(e);
                     break;
                 }
-            };
-            let dir = dir.clone();
-            let id = record.id.clone();
-            let now = crate::time::now_ms();
-            let saved = blocking(move || {
-                update_record(&dir, &id, |s| {
-                    s.upload = upload;
-                    if upload == Upload::Sent {
-                        s.sent_at = Some(now);
-                    }
-                })
-            })
-            .await;
-            if let Ok(Err(e)) | Err(e) = saved {
-                tracing::warn!("记下崩溃报告的发送结果失败：{e}");
-            }
-            if upload == Upload::Sent {
-                out.sent += 1;
-            } else {
-                out.rejected += 1;
             }
         }
         if out.sent > 0 {
             tracing::info!(sent = out.sent, "已发送崩溃报告");
         }
         out
+    }
+
+    /// 单独发送一份记录（用户在崩溃记录中点“发送”）：不看“自动发送崩溃报告”的设置，写入时没有开启的也发；只发
+    /// 报告本身，结果与 [`CrashLog::flush`] 一样记进记录（成功为 [`Upload::Sent`]，被拒为 [`Upload::Rejected`]，
+    /// 暂时发不出去时记录不变、返回错误）。已发送、被拒的不再发，直接返回它的状态；接收端要求等待（429 的
+    /// `Retry-After`）期间不连接，返回带剩余时间的 429。记录已经删掉、读不了时返回 [`SendError::Missing`]。
+    pub async fn send_one(&self, id: &str, url: &Url) -> Result<Upload, SendError> {
+        record_path(&self.dir, id).map_err(|_| SendError::Missing)?;
+        let record = {
+            let (dir, id) = (self.dir.clone(), id.to_string());
+            blocking(move || read_record(&dir, id))
+                .await
+                .map_err(|_| SendError::Missing)?
+                .map_err(|e| {
+                    tracing::warn!("读取要发送的崩溃记录失败：{e}");
+                    SendError::Missing
+                })?
+        };
+        if matches!(record.upload, Upload::Sent | Upload::Rejected) {
+            return Ok(record.upload);
+        }
+        if let Some(wait) = retry_wait(url) {
+            return Err(SendError::Status {
+                status: 429,
+                retry_after: Some(wait),
+            });
+        }
+        let upload = self.upload(url, &record).await?;
+        if upload == Upload::Sent {
+            tracing::info!(record = %record.id, "已发送这份崩溃报告");
+        }
+        Ok(upload)
+    }
+
+    /// 发送一份记录的报告并记下结果：成功标为已发送，被拒标为被拒；暂时发不出去时记下接收端要求的等待、记录不变，
+    /// 返回错误。
+    async fn upload(&self, url: &Url, record: &CrashRecord) -> Result<Upload, SendError> {
+        let upload = match send_report(url, &record.report).await {
+            Ok(()) => Upload::Sent,
+            Err(SendError::Rejected { status, detail }) => {
+                tracing::warn!(record = %record.id, status, detail, "接收端拒收这份崩溃报告，不再发送");
+                Upload::Rejected
+            }
+            Err(e) => {
+                tracing::warn!("发送崩溃报告失败：{e}");
+                if let SendError::Status {
+                    retry_after: Some(wait),
+                    ..
+                } = &e
+                {
+                    set_retry_wait(url, *wait);
+                }
+                return Err(e);
+            }
+        };
+        let dir = self.dir.clone();
+        let id = record.id.clone();
+        let now = crate::time::now_ms();
+        let saved = blocking(move || {
+            update_record(&dir, &id, |s| {
+                // 自动上报与单独发送同时发出了同一份时（接收端按报告的标识去重），已发送的不再改
+                if s.upload == Upload::Sent {
+                    return;
+                }
+                s.upload = upload;
+                if upload == Upload::Sent {
+                    s.sent_at = Some(now);
+                }
+            })
+        })
+        .await;
+        if let Ok(Err(e)) | Err(e) = saved {
+            tracing::warn!("记下崩溃报告的发送结果失败：{e}");
+        }
+        Ok(upload)
     }
 }
 
@@ -911,6 +959,9 @@ pub enum SendError {
     /// 接收端拒收这份报告（4xx，408、429 除外），重发也不会收；`detail` 是它的回答（一行，截短）
     #[error("接收地址拒收（HTTP {status}）：{detail}")]
     Rejected { status: u16, detail: String },
+    /// 要单独发送的记录已经删掉或读不了（[`CrashLog::send_one`]）
+    #[error("崩溃记录不存在或无法读取")]
+    Missing,
 }
 
 /// 接收地址：环境变量 [`CRASH_URL_ENV`] 优先（`off` 表示不发送），否则用远程配置给出的地址（传
@@ -921,7 +972,8 @@ pub fn report_url(endpoint: Option<&str>) -> Option<Url> {
     resolve_report_url(env.as_deref(), endpoint)
 }
 
-fn resolve_report_url(env: Option<&str>, endpoint: Option<&str>) -> Option<Url> {
+/// 同 [`report_url`]，环境变量 [`CRASH_URL_ENV`] 的值由调用方传入（启动时读一次；测试中不用改进程的环境变量）。
+pub fn resolve_report_url(env: Option<&str>, endpoint: Option<&str>) -> Option<Url> {
     match env.map(str::trim).filter(|v| !v.is_empty()) {
         Some("off") => None,
         Some(value) => acceptable_url(value, true),

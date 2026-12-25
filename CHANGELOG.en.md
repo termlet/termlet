@@ -6,6 +6,10 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 ## 0.3.11 (unreleased)
 
+### Added
+
+- Each crash record not yet sent can be sent on its own with "Send" in "Crash records…", without turning on "Send crash reports automatically": only that record's scrubbed summary goes out (no memory dump), and it is then marked "Sent", or "Rejected by the server" if refused; if it can't be sent right now you are told so and the record stays as it was, so you can try again later. The button only appears when there is a receiving address.
+
 ### Changed
 
 - Automatic reconnection after a disconnect now lasts at most 5 minutes from the disconnect (the 5 minutes start over when the computer wakes from sleep), then stops and says so; while waiting to reconnect or reconnecting, the notice at the bottom of the terminal offers "Stop reconnecting" to give up without closing the tab, and you can still connect again by hand later.
