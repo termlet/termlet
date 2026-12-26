@@ -41,6 +41,18 @@ sftp.columns.list_separator:
   zh-TW: 、
   ja: 、
   ko: ", "
+sftp.sort.hint_asc:
+  zh-CN: 当前按%{column}升序排列，点击改按名称排列
+  en: "Sorted by %{column}, ascending. Click to sort by name"
+  zh-TW: 目前依%{column}遞增排列，按一下改依名稱排列
+  ja: 現在は%{column}の昇順で並べています。クリックすると名前順に並べ替えます
+  ko: 현재 %{column} 오름차순으로 정렬되어 있습니다. 클릭하면 이름순으로 정렬합니다
+sftp.sort.hint_desc:
+  zh-CN: 当前按%{column}降序排列，点击改按名称排列
+  en: "Sorted by %{column}, descending. Click to sort by name"
+  zh-TW: 目前依%{column}遞減排列，按一下改依名稱排列
+  ja: 現在は%{column}の降順で並べています。クリックすると名前順に並べ替えます
+  ko: 현재 %{column} 내림차순으로 정렬되어 있습니다. 클릭하면 이름순으로 정렬합니다
 sftp.drag_many:
   zh-CN: "%{count} 项"
   en: "%{count} items"

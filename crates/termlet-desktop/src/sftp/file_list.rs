@@ -1,6 +1,10 @@
 //! 文件列表（远程栏与本机栏共用）：固定表头、虚拟滚动、多选、键盘、右键菜单、拖放。
 //!
-//! - 排序固定为目录在前、名称自然排序；每次换目录后清空选择。
+//! - 排序：点名称、大小、修改时间、权限的表头按这一列排，再点同一列切换升降（[`list_model::sort_toggled`]：第一次点
+//!   名称、权限为升序，大小、修改时间为降序），这一列的列名后有 ↑ / ↓。文件夹始终在前、“..”始终在最上面，其余规则见
+//!   [`list_model::sort_entries`]。远程栏、本机栏各记一个（所有 SFTP 面板相同，记在界面状态中），默认按名称升序；
+//!   按的列放不下或没有勾选时照旧按它排，名称列表头的悬停提示写明按什么排。重新排列时选择、当前行（都按名称记）与
+//!   筛选不变；换目录、刷新后照当前的排序排。每次换目录后清空选择。
 //! - 次要的列（[`layout_columns`]）：名称列至少留 [`NAME_MIN`]，修改时间、大小、权限按这个顺序放得下才显示（变窄时
 //!   先藏权限、再藏大小，最后才藏时间）；时间一律用紧凑的写法（今年的 `11-03 14:22`，往年的 `2025-11-03`），两栏
 //!   一致，悬停提示完整到秒。表头的菜单（名称列右端的按钮、表头上右键）勾选显示哪些列，记在本机的界面状态中
@@ -54,10 +58,10 @@ use gpui_kit::{
 };
 use termlet_core::model::IconStyle;
 use termlet_core::time::DateStyle;
-use termlet_core::ui_state::SftpColumns;
+use termlet_core::ui_state::{SftpColumns, SftpSort, SftpSortColumn};
 
 use super::file_icons::{self, IconKind};
-use super::list_model::{self, ClickMods, KeyMove, NameFilter, Selection};
+use super::list_model::{self, ClickMods, KeyMove, NameFilter, Selection, SortFields};
 use crate::app_state::AppState;
 use crate::drag_cancel::EscapeCancels;
 use crate::i18n::LocalizedPlaceholder as _;
@@ -307,6 +311,77 @@ pub fn toggle_hidden(source: &DragSource, cx: &mut App) {
     });
 }
 
+/// 这一栏的排序（界面状态中的，所有 SFTP 面板的这一栏相同）。
+fn sort_of(source: &DragSource, cx: &App) -> SftpSort {
+    let state = AppState::ui(cx).read(cx).state();
+    match source {
+        DragSource::Local => state.sftp_local_sort,
+        DragSource::Remote(_) => state.sftp_remote_sort,
+    }
+}
+
+/// 记下这一栏的排序（所有 SFTP 面板的这一栏一起变）。
+fn set_sort(source: &DragSource, sort: SftpSort, cx: &mut App) {
+    let local = matches!(source, DragSource::Local);
+    AppState::ui(cx).update(cx, |ui, cx| {
+        ui.update(
+            |s| {
+                if local {
+                    s.sftp_local_sort = sort;
+                } else {
+                    s.sftp_remote_sort = sort;
+                }
+            },
+            cx,
+        )
+    });
+}
+
+/// 按 `sort` 排列（规则见 [`list_model::sort_entries`]）。
+fn sort_rows(rows: &mut [FileRow], sort: SftpSort) {
+    list_model::sort_entries(rows, sort, |r| SortFields {
+        is_dir: r.is_dir,
+        name: &r.name,
+        size: r.size,
+        modified: r.modified,
+        mode: r.mode.as_deref(),
+    });
+}
+
+/// 可以排序的列在表头上的名称。
+fn sort_column_name(column: SftpSortColumn) -> SharedString {
+    match column {
+        SftpSortColumn::Name => t!("sftp.column.name"),
+        SftpSortColumn::Size => t!("sftp.column.size"),
+        SftpSortColumn::Modified => t!("sftp.column.modified"),
+        SftpSortColumn::Mode => t!("sftp.column.mode"),
+    }
+}
+
+/// 表头中排序的一格的元素 ID 后缀。
+fn sort_key(column: SftpSortColumn) -> &'static str {
+    match column {
+        SftpSortColumn::Name => "name",
+        SftpSortColumn::Size => "size",
+        SftpSortColumn::Modified => "modified",
+        SftpSortColumn::Mode => "mode",
+    }
+}
+
+/// 名称列表头的悬停提示：不按名称排时写明按哪一列、什么方向（那一列可能放不下或没有勾选，看不到 ↑ / ↓）；按名称排时
+/// 列名后的箭头就说明了，没有提示。
+fn sort_hint(sort: SftpSort) -> Option<SharedString> {
+    if sort.column == SftpSortColumn::Name {
+        return None;
+    }
+    let column = sort_column_name(sort.column);
+    Some(if sort.descending {
+        t!("sftp.sort.hint_desc", column = column)
+    } else {
+        t!("sftp.sort.hint_asc", column = column)
+    })
+}
+
 /// 列表中的一项。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileRow {
@@ -509,8 +584,10 @@ pub(crate) fn date_style() -> DateStyle {
 pub struct FileList {
     /// 元素 ID 的前缀（远程栏与本机栏的行区分开）
     id: &'static str,
-    /// 目录中的全部项（含隐藏的），已排序
+    /// 目录中的全部项（含隐藏的），按 `sort` 排好
     all_rows: Vec<FileRow>,
+    /// 排序（跟随界面状态中这一栏的）
+    sort: SftpSort,
     /// 显示的项在 `all_rows` 中的位置：去掉不显示的隐藏文件与筛掉的项（不含“..”）
     shown: Vec<usize>,
     /// 不算筛选时显示的项数（筛选框中的“显示数 / 总数”）
@@ -576,9 +653,10 @@ impl FileList {
         empty_text: SharedString,
         cx: &mut Context<Self>,
     ) -> Self {
-        // 小眼睛的开关、显示的列在界面状态中：别的面板（或别的窗口）切换时这里一起变
+        // 小眼睛的开关、排序、显示的列在界面状态中：别的面板（或别的窗口）切换时这里一起变
         let ui = cx.observe(&AppState::ui(cx), |this: &mut Self, ui, cx| {
             this.sync_hidden(cx);
+            this.sync_sort(cx);
             let chosen = ui.read(cx).state().sftp_columns;
             if chosen != this.chosen {
                 this.chosen = chosen;
@@ -589,6 +667,7 @@ impl FileList {
         Self {
             id,
             all_rows: Vec::new(),
+            sort: sort_of(&source, cx),
             shown: Vec::new(),
             unfiltered: 0,
             hide_hidden: hides_hidden(&source, cx),
@@ -637,7 +716,7 @@ impl FileList {
         parent: bool,
         cx: &mut Context<Self>,
     ) {
-        list_model::sort_entries(&mut rows, |r| (r.is_dir, r.name.as_str()));
+        sort_rows(&mut rows, self.sort);
         let changed = dir != self.dir;
         let came_from = list_model::child_toward(&dir, &self.dir, self.separators());
         if changed {
@@ -674,7 +753,7 @@ impl FileList {
     /// 同一目录刷新后的内容：保留仍然存在的选择与筛选（新出现的项不匹配时照样不显示）。有要选中的新项时选中它
     /// （见 [`Self::reveal_after_refresh`]）。
     pub fn refresh_entries(&mut self, mut rows: Vec<FileRow>, cx: &mut Context<Self>) {
-        list_model::sort_entries(&mut rows, |r| (r.is_dir, r.name.as_str()));
+        sort_rows(&mut rows, self.sort);
         let old_cursor = self.replace_rows(rows);
         let reveal = self.reveal.take().and_then(|name| {
             let row = self.all_rows.iter().find(|r| r.name == name)?;
@@ -710,6 +789,41 @@ impl FileList {
             self.hide_hidden = hide;
             self.apply_filter(Lost::InPlace);
             cx.notify();
+        }
+    }
+
+    /// 界面状态中这一栏的排序变了（别的面板点了表头）：照新的排序重新排列。
+    fn sync_sort(&mut self, cx: &mut Context<Self>) {
+        let sort = sort_of(&self.source, cx);
+        if sort != self.sort {
+            self.apply_sort(sort);
+            cx.notify();
+        }
+    }
+
+    /// 点了表头的一列：按它排，再点同一列切换升降；记进界面状态，所有 SFTP 面板的这一栏一起变。
+    fn on_sort_click(&mut self, column: SftpSortColumn, cx: &mut Context<Self>) {
+        let sort = list_model::sort_toggled(self.sort, column);
+        tracing::debug!(
+            ?column,
+            descending = sort.descending,
+            "SFTP 文件列表改变排序"
+        );
+        self.apply_sort(sort);
+        cx.notify();
+        set_sort(&self.source, sort, cx);
+    }
+
+    /// 按 `sort` 重新排列现有的项：选择与当前行按名称记，不变；筛选不变；当前行留在看得见的地方。
+    fn apply_sort(&mut self, sort: SftpSort) {
+        self.sort = sort;
+        // `shown` 是排列前的下标：先按它记下当前行的位置，排好后重新取出显示的项
+        let old_cursor = self.cursor_index();
+        sort_rows(&mut self.all_rows, sort);
+        self.shown.clear();
+        self.filter_rows(old_cursor, Lost::InPlace);
+        if let Some(ix) = self.cursor_index() {
+            self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
         }
     }
 
@@ -1335,6 +1449,15 @@ impl FileList {
                 this.tooltip(t!("sftp.filter.open", key = filter_label(cx)))
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_filter(window, cx)));
+        // 名称一格占满按钮左边的地方；放大镜、“…”是它旁边的按钮，点它们不排序
+        let name = self.sort_cell(SftpSortColumn::Name, cx).flex_1().when_some(
+            sort_hint(self.sort),
+            |this, hint| {
+                this.tooltip(crate::menu_tooltip::quiet(move |window, cx| {
+                    Tooltip::new(hint.clone()).build(window, cx)
+                }))
+            },
+        );
         let header = h_flex()
             .id(SharedString::from(format!("{}-header", self.id)))
             .test_support()
@@ -1351,37 +1474,64 @@ impl FileList {
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .justify_between()
-                    .child(div().min_w_0().truncate().child(t!("sftp.column.name")))
+                    .child(name)
                     .child(h_flex().flex_none().child(filter).child(button)),
             )
             .when(layout.size, |this| {
                 this.child(
-                    div()
+                    self.sort_cell(SftpSortColumn::Size, cx)
                         .flex_none()
                         .w(rems(SIZE_WIDTH))
-                        .text_right()
-                        .child(t!("sftp.column.size")),
+                        .text_right(),
                 )
             })
             .when(layout.modified, |this| {
                 this.child(
-                    div()
+                    self.sort_cell(SftpSortColumn::Modified, cx)
                         .flex_none()
-                        .w(rems(TIME_WIDTH))
-                        .child(t!("sftp.column.modified")),
+                        .w(rems(TIME_WIDTH)),
                 )
             })
             .when(layout.mode, |this| {
                 this.child(
-                    div()
+                    self.sort_cell(SftpSortColumn::Mode, cx)
                         .flex_none()
-                        .w(rems(MODE_WIDTH))
-                        .child(t!("sftp.column.mode")),
+                        .w(rems(MODE_WIDTH)),
                 )
             });
         // 表头上右键：同一个菜单（不弹出文件的右键菜单）
         header.context_menu(move |menu, _, _| column_menu(menu, chosen, &squeezed))
+    }
+
+    /// 表头中按 `column` 排序的一格（与主机工具的进程表相同）：正按它排时列名后有 ↑（升序）或 ↓（降序）、用前景色；
+    /// 悬停变色，点了按它排（[`Self::on_sort_click`]）。只接左键，表头上右键照样是选择列的菜单。
+    fn sort_cell(
+        &self,
+        column: SftpSortColumn,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + gpui_kit::Styled + gpui_kit::StatefulInteractiveElement {
+        let foreground = cx.theme().foreground;
+        let active = self.sort.column == column;
+        let name = sort_column_name(column);
+        let text: SharedString = match (active, self.sort.descending) {
+            (true, true) => format!("{name} ↓").into(),
+            (true, false) => format!("{name} ↑").into(),
+            (false, _) => name,
+        };
+        div()
+            .id(SharedString::from(format!(
+                "{}-sort-{}",
+                self.id,
+                sort_key(column)
+            )))
+            .test_support()
+            .min_w_0()
+            .truncate()
+            .cursor_default()
+            .when(active, |this| this.text_color(foreground))
+            .hover(move |s| s.text_color(foreground))
+            .on_click(cx.listener(move |this, _, _, cx| this.on_sort_click(column, cx)))
+            .child(text)
     }
 
     fn render_row(
@@ -2564,5 +2714,174 @@ mod tests {
         assert!(squeezed(&chosen, &layout_columns(40., chosen, true), true).is_empty());
         // 没有权限信息时不算放不下
         assert!(!squeezed(&chosen, &narrow, false).contains(&Column::Mode));
+    }
+
+    /// 排序用的一项：大小、修改时间（毫秒）、权限。
+    fn sized(
+        name: &str,
+        is_dir: bool,
+        size: u64,
+        modified: Option<i64>,
+        mode: Option<&str>,
+    ) -> FileRow {
+        FileRow {
+            size,
+            modified,
+            mode: mode.map(str::to_string),
+            ..row(name, is_dir, false)
+        }
+    }
+
+    /// 两个文件夹、四个文件：有相同的大小，有没有修改时间、权限的项。
+    fn sortable() -> Vec<FileRow> {
+        vec![
+            sized("b.txt", false, 300, Some(20_000), Some("-rw-r--r--")),
+            sized("src", true, 4096, Some(50_000), Some("drwxr-xr-x")),
+            sized("a.log", false, 300, None, None),
+            sized("C.bin", false, 9000, Some(10_000), Some("-rwxr-xr-x")),
+            sized("Docs", true, 0, Some(5_000), Some("drwx------")),
+            sized("z10", false, 1, Some(40_000), Some("-r--------")),
+        ]
+    }
+
+    fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &str) {
+        let id = SharedString::from(id.to_string());
+        cx.update_window(handle, |_, window, cx| window.click(id, cx))
+            .unwrap();
+    }
+
+    fn sorts(cx: &mut TestAppContext) -> (SftpSort, SftpSort) {
+        cx.read(|cx| {
+            let state = AppState::ui(cx).read(cx).state();
+            (state.sftp_local_sort, state.sftp_remote_sort)
+        })
+    }
+
+    // 点表头排序：再点同一列切换升降，记进界面状态（只记这一栏的）；选择、当前行、筛选不变；放大镜不排序，表头上右键
+    // 照样是选择列的菜单
+    #[gpui_kit::test]
+    fn header_click_sorts_the_list(cx: &mut TestAppContext) {
+        use SftpSortColumn::{Modified, Name, Size};
+        let sort = |column, descending| SftpSort { column, descending };
+        let (handle, list, _) = open(cx);
+        cx.update(|cx| list.update(cx, |l, cx| l.set_entries("/w".into(), sortable(), true, cx)));
+        // 第一帧量出宽度，下一帧按它排列出各列
+        shown(cx, handle, "test-list-header");
+        cx.run_until_parked();
+        assert_eq!(
+            visible(&list, cx),
+            ["Docs", "src", "a.log", "b.txt", "C.bin", "z10"],
+            "默认按名称升序，文件夹在前"
+        );
+        assert!(shown(cx, handle, "test-list-sort-size"));
+        assert!(shown(cx, handle, "test-list-sort-mode"));
+        click(cx, handle, "test-list-row-b.txt");
+        press(cx, handle, &list, &["shift-down"]);
+        assert_eq!(selected(&list, cx), names(&["b.txt", "C.bin"]));
+
+        // 大小：第一次降序，大小相同的按名称；再点升序
+        click(cx, handle, "test-list-sort-size");
+        assert_eq!(
+            visible(&list, cx),
+            ["Docs", "src", "C.bin", "a.log", "b.txt", "z10"]
+        );
+        assert_eq!(sorts(cx), (sort(Size, true), SftpSort::default()));
+        assert_eq!(
+            selected(&list, cx),
+            names(&["b.txt", "C.bin"]),
+            "选择按名称保留"
+        );
+        assert_eq!(cursor(&list, cx).as_deref(), Some("C.bin"));
+        click(cx, handle, "test-list-sort-size");
+        assert_eq!(
+            visible(&list, cx),
+            ["Docs", "src", "z10", "a.log", "b.txt", "C.bin"]
+        );
+        // 名称：第一次升序，再点降序
+        click(cx, handle, "test-list-sort-name");
+        assert_eq!(sorts(cx).0, SftpSort::default());
+        click(cx, handle, "test-list-sort-name");
+        assert_eq!(
+            visible(&list, cx),
+            ["src", "Docs", "z10", "C.bin", "b.txt", "a.log"]
+        );
+        assert_eq!(cursor(&list, cx).as_deref(), Some("C.bin"));
+
+        // 放大镜不排序；筛选中按修改时间排，筛选照旧，没有时间的在最后
+        click(cx, handle, "test-list-filter-toggle");
+        assert_eq!(sorts(cx).0, sort(Name, true));
+        typed(cx, handle, ".");
+        assert_eq!(visible(&list, cx), ["C.bin", "b.txt", "a.log"]);
+        click(cx, handle, "test-list-sort-modified");
+        assert_eq!(visible(&list, cx), ["b.txt", "C.bin", "a.log"]);
+        assert!(shown(cx, handle, "test-list-filter"));
+        assert_eq!(cx.read(|cx| list.read(cx).query.clone()), ".");
+        assert_eq!(selected(&list, cx), names(&["b.txt", "C.bin"]));
+
+        // 表头上右键：选择列的菜单，不排序
+        cx.update_window(handle, |_, window, cx| {
+            window.right_click("test-list-sort-size", cx)
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(shown(cx, handle, "popup-menu"));
+        assert_eq!(sorts(cx), (sort(Modified, true), SftpSort::default()));
+    }
+
+    // 别的面板改了这一栏的排序（界面状态）：列表跟着重新排列，另一栏的不影响；之后刷新、换目录照新的排序；新开的列表
+    // 用记下的排序
+    #[gpui_kit::test]
+    fn sort_follows_the_ui_state(cx: &mut TestAppContext) {
+        let (_, list, _) = open(cx);
+        cx.update(|cx| list.update(cx, |l, cx| l.set_entries("/w".into(), sortable(), true, cx)));
+        let by_time = SftpSort {
+            column: SftpSortColumn::Modified,
+            descending: true,
+        };
+        cx.update(|cx| set_sort(&DragSource::Remote(list.entity_id()), by_time, cx));
+        cx.run_until_parked();
+        assert_eq!(
+            visible(&list, cx),
+            ["Docs", "src", "a.log", "b.txt", "C.bin", "z10"],
+            "远程栏的排序不影响本机栏"
+        );
+        cx.update(|cx| set_sort(&DragSource::Local, by_time, cx));
+        cx.run_until_parked();
+        let newest_first = ["src", "Docs", "z10", "b.txt", "C.bin", "a.log"];
+        assert_eq!(visible(&list, cx), newest_first);
+
+        // 刷新（如上传后）：新出现的项照当前的排序放
+        let mut rows = sortable();
+        rows.push(sized("new.txt", false, 5, Some(30_000), Some("-rw-r--r--")));
+        cx.update(|cx| list.update(cx, |l, cx| l.refresh_entries(rows, cx)));
+        assert_eq!(
+            visible(&list, cx),
+            ["src", "Docs", "z10", "new.txt", "b.txt", "C.bin", "a.log"]
+        );
+        // 换目录
+        cx.update(|cx| list.update(cx, |l, cx| l.set_entries("/x".into(), sortable(), true, cx)));
+        assert_eq!(visible(&list, cx), newest_first);
+        // 新开的面板
+        let other = cx.update(|cx| {
+            cx.new(|cx| FileList::new("other-list", DragSource::Local, "空".into(), cx))
+        });
+        assert_eq!(cx.read(|cx| other.read(cx).sort), by_time);
+    }
+
+    // 名称列表头的提示：按别的列排时写明按什么排（那一列可能没显示出来），按名称排时没有
+    #[test]
+    fn name_header_hint_tells_the_sort() {
+        crate::i18n::set_language(crate::i18n::Language::ZhCn);
+        assert_eq!(sort_hint(SftpSort::default()), None);
+        let hint = |column, descending| sort_hint(SftpSort { column, descending });
+        assert_eq!(
+            hint(SftpSortColumn::Modified, true).as_deref(),
+            Some("当前按修改时间降序排列，点击改按名称排列")
+        );
+        assert_eq!(
+            hint(SftpSortColumn::Mode, false).as_deref(),
+            Some("当前按权限升序排列，点击改按名称排列")
+        );
+        assert_eq!(hint(SftpSortColumn::Name, true), None);
     }
 }

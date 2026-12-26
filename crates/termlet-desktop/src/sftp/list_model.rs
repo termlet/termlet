@@ -1,6 +1,8 @@
 //! 文件列表的显示与选择规则（远程栏与本地栏共用）。
 //!
-//! - 排序固定为目录在前，再按名称自然排序（不区分大小写，数字按数值：a、z、B2、b10）。
+//! - 排序（[`sort_entries`]）：按名称、大小、修改时间或权限，升序或降序；文件夹始终在文件前面。名称按自然顺序
+//!   （不区分大小写，数字按数值：a、z、B2、b10）；取值相同的按名称升序，没有取值的放在最后。点表头后的方向见
+//!   [`sort_toggled`]。
 //! - 选择：单击只选这一项并作为锚点；Ctrl 单击增减这一项；Shift 单击从锚点到这里连续选择。
 //! - 键盘：当前行（可以停在“..”上，它不能选中）随方向键移动，规则见 [`Selection::move_to`]；按名字跳转见
 //!   [`type_ahead`]。
@@ -9,6 +11,8 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
+
+use termlet_core::ui_state::{SftpSort, SftpSortColumn};
 
 /// 比较两个名称：不区分大小写，连续的数字按数值比较。
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
@@ -47,13 +51,76 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// 目录在前，再按名称自然排序。
-pub fn sort_entries<T>(entries: &mut [T], key: impl Fn(&T) -> (bool, &str)) {
-    entries.sort_by(|x, y| {
-        let (dx, nx) = key(x);
-        let (dy, ny) = key(y);
-        dy.cmp(&dx).then_with(|| natural_cmp(nx, ny))
-    });
+/// 排序时比较的一项（[`sort_entries`] 从列表的项中取出）。
+#[derive(Clone, Copy, Debug)]
+pub struct SortFields<'a> {
+    /// 目录，或指向目录的符号链接
+    pub is_dir: bool,
+    pub name: &'a str,
+    /// 字节数（文件夹的不显示，不参与排序）
+    pub size: u64,
+    /// 修改时间；不知道时为 `None`
+    pub modified: Option<i64>,
+    /// 权限的写法（`drwxr-xr-x`）；没有时为 `None`
+    pub mode: Option<&'a str>,
+}
+
+/// 按 `sort` 排序：
+///
+/// - 文件夹始终在文件前面（升序、降序都是）；“..”不在其中，由列表放在最上面。
+/// - 名称按 [`natural_cmp`]。按大小排时文件夹没有大小，彼此按名称。
+/// - 修改时间、权限没有取值的放在最后（升序、降序都是）。
+/// - 权限按显示的写法逐个字符比较（类型字符在前；同一类型中 `-` 小于字母，权限少的在前）：简单、稳定，与看到的一致。
+/// - 取值相同时按名称升序；名称只差大小写等时再按名称的原始写法，排出的顺序与原来的先后无关。
+pub fn sort_entries<T>(entries: &mut [T], sort: SftpSort, fields: impl Fn(&T) -> SortFields<'_>) {
+    entries.sort_by(|x, y| compare_entries(&fields(x), &fields(y), sort));
+}
+
+fn compare_entries(a: &SortFields<'_>, b: &SortFields<'_>, sort: SftpSort) -> Ordering {
+    let directed = |order: Ordering| {
+        if sort.descending {
+            order.reverse()
+        } else {
+            order
+        }
+    };
+    let by_name = || natural_cmp(a.name, b.name).then_with(|| a.name.cmp(b.name));
+    // 走到这里时两项都是文件夹或都是文件
+    let by_column = || match sort.column {
+        SftpSortColumn::Name => directed(by_name()),
+        SftpSortColumn::Size if a.is_dir => by_name(),
+        SftpSortColumn::Size => directed(a.size.cmp(&b.size)).then_with(by_name),
+        SftpSortColumn::Modified => {
+            missing_last(a.modified, b.modified, directed).then_with(by_name)
+        }
+        SftpSortColumn::Mode => missing_last(a.mode, b.mode, directed).then_with(by_name),
+    };
+    b.is_dir.cmp(&a.is_dir).then_with(by_column)
+}
+
+/// 都有取值时按方向比较；没有取值的在后面，不看方向。
+fn missing_last<V: Ord>(
+    a: Option<V>,
+    b: Option<V>,
+    directed: impl Fn(Ordering) -> Ordering,
+) -> Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) => directed(a.cmp(&b)),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    }
+}
+
+/// 点了 `column` 的表头后的排序：同一列切换升降；换到别的列时名称、权限从升序开始，大小、修改时间从降序开始
+/// （最大、最新的在上）。
+pub fn sort_toggled(sort: SftpSort, column: SftpSortColumn) -> SftpSort {
+    let descending = if sort.column == column {
+        !sort.descending
+    } else {
+        matches!(column, SftpSortColumn::Size | SftpSortColumn::Modified)
+    };
+    SftpSort { column, descending }
 }
 
 /// 名称中看不见的控制字符与双向控制字符写成 `<U+XXXX>`；远程文件名中解码不了的字节（按主机设置的文件名编码，
@@ -389,14 +456,162 @@ mod tests {
         assert_eq!(names, ["a", "B2", "b10", "file01", "file1", "File2", "z"]);
     }
 
+    /// 排序测试用的一项：名称、是否文件夹、大小、修改时间、权限。
+    type Item = (&'static str, bool, u64, Option<i64>, Option<&'static str>);
+
+    fn sorted(items: &[Item], column: SftpSortColumn, descending: bool) -> Vec<&'static str> {
+        let mut items = items.to_vec();
+        sort_entries(&mut items, SftpSort { column, descending }, |i| {
+            SortFields {
+                is_dir: i.1,
+                name: i.0,
+                size: i.2,
+                modified: i.3,
+                mode: i.4,
+            }
+        });
+        items.iter().map(|i| i.0).collect()
+    }
+
+    /// 两个文件夹、四个文件：大小、时间、权限各不相同，其中有相同的取值与缺的取值。
+    const ITEMS: [Item; 6] = [
+        ("b.txt", false, 300, Some(20), Some("-rw-r--r--")),
+        ("src", true, 4096, Some(50), Some("drwxr-xr-x")),
+        ("a.log", false, 300, None, None),
+        ("C.bin", false, 9000, Some(10), Some("-rwxr-xr-x")),
+        ("Docs", true, 0, Some(5), Some("drwx------")),
+        ("z10", false, 1, Some(40), Some("-r--------")),
+    ];
+
     #[test]
-    fn directories_come_first() {
+    fn default_sort_is_folders_then_names() {
         let mut entries = vec![("b.txt", false), ("z", true), ("a.txt", false), ("A", true)];
-        sort_entries(&mut entries, |(n, d)| (*d, *n));
+        sort_entries(&mut entries, SftpSort::default(), |(n, d)| SortFields {
+            is_dir: *d,
+            name: n,
+            size: 0,
+            modified: None,
+            mode: None,
+        });
         assert_eq!(
             entries.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
             ["A", "z", "a.txt", "b.txt"]
         );
+    }
+
+    // 名称：自然顺序，降序整个倒过来；文件夹在前
+    #[test]
+    fn sort_by_name_both_ways() {
+        use SftpSortColumn::Name;
+        assert_eq!(
+            sorted(&ITEMS, Name, false),
+            ["Docs", "src", "a.log", "b.txt", "C.bin", "z10"]
+        );
+        assert_eq!(
+            sorted(&ITEMS, Name, true),
+            ["src", "Docs", "z10", "C.bin", "b.txt", "a.log"]
+        );
+    }
+
+    // 大小：文件夹不看大小，彼此按名称；大小相同的按名称升序（降序时也是）
+    #[test]
+    fn sort_by_size_keeps_folders_by_name() {
+        use SftpSortColumn::Size;
+        assert_eq!(
+            sorted(&ITEMS, Size, true),
+            ["Docs", "src", "C.bin", "a.log", "b.txt", "z10"]
+        );
+        assert_eq!(
+            sorted(&ITEMS, Size, false),
+            ["Docs", "src", "z10", "a.log", "b.txt", "C.bin"]
+        );
+    }
+
+    // 修改时间：文件夹也按时间；没有时间的放在最后（升降都是）
+    #[test]
+    fn sort_by_time_puts_missing_last() {
+        use SftpSortColumn::Modified;
+        assert_eq!(
+            sorted(&ITEMS, Modified, true),
+            ["src", "Docs", "z10", "b.txt", "C.bin", "a.log"]
+        );
+        assert_eq!(
+            sorted(&ITEMS, Modified, false),
+            ["Docs", "src", "C.bin", "b.txt", "z10", "a.log"]
+        );
+    }
+
+    // 权限：按显示的写法逐个字符比较，权限少的在前；没有权限的放在最后（升降都是）
+    #[test]
+    fn sort_by_mode_compares_the_text() {
+        use SftpSortColumn::Mode;
+        assert_eq!(
+            sorted(&ITEMS, Mode, false),
+            ["Docs", "src", "z10", "b.txt", "C.bin", "a.log"]
+        );
+        assert_eq!(
+            sorted(&ITEMS, Mode, true),
+            ["src", "Docs", "C.bin", "b.txt", "z10", "a.log"]
+        );
+    }
+
+    // 取值相同时按名称升序兜底；名称只差大小写时按原始写法，与原来的先后无关（排序稳定、可重复）
+    #[test]
+    fn ties_fall_back_to_names_whatever_the_input_order() {
+        let same: [Item; 4] = [
+            ("b", false, 7, Some(1), Some("-rw-r--r--")),
+            ("B", false, 7, Some(1), Some("-rw-r--r--")),
+            ("a10", false, 7, Some(1), Some("-rw-r--r--")),
+            ("a9", false, 7, Some(1), Some("-rw-r--r--")),
+        ];
+        let mut reversed = same;
+        reversed.reverse();
+        for column in [
+            SftpSortColumn::Size,
+            SftpSortColumn::Modified,
+            SftpSortColumn::Mode,
+        ] {
+            for descending in [false, true] {
+                assert_eq!(
+                    sorted(&same, column, descending),
+                    ["a9", "a10", "B", "b"],
+                    "{column:?} {descending}"
+                );
+                assert_eq!(
+                    sorted(&reversed, column, descending),
+                    ["a9", "a10", "B", "b"]
+                );
+            }
+        }
+        assert_eq!(
+            sorted(&reversed, SftpSortColumn::Name, false),
+            ["a9", "a10", "B", "b"]
+        );
+        assert_eq!(
+            sorted(&same, SftpSortColumn::Name, true),
+            ["b", "B", "a10", "a9"]
+        );
+    }
+
+    // 点表头：同一列切换升降；换列时名称、权限从升序开始，大小、修改时间从降序开始
+    #[test]
+    fn toggling_starts_in_the_natural_direction() {
+        use SftpSortColumn::*;
+        let sort = |column, descending| SftpSort { column, descending };
+        let name_asc = SftpSort::default();
+        assert_eq!(name_asc, sort(Name, false));
+        assert_eq!(sort_toggled(name_asc, Name), sort(Name, true));
+        assert_eq!(sort_toggled(sort(Name, true), Name), name_asc);
+        assert_eq!(sort_toggled(name_asc, Size), sort(Size, true));
+        assert_eq!(sort_toggled(name_asc, Modified), sort(Modified, true));
+        assert_eq!(sort_toggled(name_asc, Mode), sort(Mode, false));
+        assert_eq!(sort_toggled(sort(Size, true), Size), sort(Size, false));
+        assert_eq!(
+            sort_toggled(sort(Size, false), Modified),
+            sort(Modified, true)
+        );
+        assert_eq!(sort_toggled(sort(Modified, true), Name), name_asc);
+        assert_eq!(sort_toggled(sort(Mode, true), Name), name_asc);
     }
 
     #[test]

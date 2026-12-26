@@ -40,6 +40,10 @@ pub struct UiState {
     pub sftp_remote_hide_hidden: bool,
     /// SFTP：本机栏不显示隐藏的文件（Windows 的隐藏属性；其他系统是以 `.` 开头的）；默认显示
     pub sftp_local_hide_hidden: bool,
+    /// SFTP：远程栏的排序（点表头切换，所有 SFTP 面板的远程栏相同）；默认按名称升序
+    pub sftp_remote_sort: SftpSort,
+    /// SFTP：本机栏的排序（同上，所有 SFTP 面板的本机栏相同）；默认按名称升序
+    pub sftp_local_sort: SftpSort,
     /// SFTP：文件列表显示哪些次要的列（远程栏、本机栏共用）；默认都显示，宽度不够时按权限、大小、修改时间的顺序让位
     pub sftp_columns: SftpColumns,
     /// SFTP：上次停在终端旁边的哪一侧、占多大；从终端打开时照着放。`None` 为作为 Tab 打开（上次在 Tab 组中，或没有拖过）
@@ -197,6 +201,28 @@ impl Default for SftpColumns {
             mode: true,
         }
     }
+}
+
+/// SFTP 文件列表的排序：按哪一列、是否降序。默认按名称升序。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SftpSort {
+    pub column: SftpSortColumn,
+    pub descending: bool,
+}
+
+/// SFTP 文件列表可以排序的列。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SftpSortColumn {
+    Size,
+    Modified,
+    /// 权限
+    Mode,
+    /// 名称（默认）；新版本加的、不认识的列也按它处理（serde 要求 `other` 是最后一项）
+    #[default]
+    #[serde(other)]
+    Name,
 }
 
 /// 窗口的位置与大小：逻辑像素，坐标是所在显示器的（Windows 上各显示器按自己的缩放换算）。最大化（全屏也按最大化
@@ -371,6 +397,71 @@ mod tests {
         let text = std::fs::read_to_string(file.path()).unwrap();
         assert!(text.contains("\"sftpColumns\""), "{text}");
         assert_eq!(file.load().sftp_columns, state.sftp_columns);
+    }
+
+    // SFTP 的排序：默认按名称升序；远程栏、本机栏分开记；以前没有这两项的文件、只记了一部分的、不认识的列都照样读；
+    // camelCase，列名小写
+    #[test]
+    fn sftp_sort_defaults_to_name_and_round_trips() {
+        let name_asc = SftpSort {
+            column: SftpSortColumn::Name,
+            descending: false,
+        };
+        let state = UiState::default();
+        assert_eq!(
+            (state.sftp_remote_sort, state.sftp_local_sort),
+            (name_asc, name_asc)
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = UiStateFile::new(dir.path().join("ui-state.json"));
+        std::fs::write(file.path(), br#"{"sftpRemoteHideHidden":true}"#).unwrap();
+        let mut state = file.load();
+        assert!(state.sftp_remote_hide_hidden);
+        assert_eq!(state.sftp_remote_sort, name_asc, "以前的文件没有这一项");
+        assert_eq!(state.sftp_local_sort, name_asc);
+
+        state.sftp_remote_sort = SftpSort {
+            column: SftpSortColumn::Modified,
+            descending: true,
+        };
+        state.sftp_local_sort = SftpSort {
+            column: SftpSortColumn::Size,
+            descending: false,
+        };
+        file.save(&state).unwrap();
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        assert!(
+            text.contains("\"sftpRemoteSort\"") && text.contains("\"modified\""),
+            "{text}"
+        );
+        let again = file.load();
+        assert_eq!(again.sftp_remote_sort, state.sftp_remote_sort);
+        assert_eq!(again.sftp_local_sort, state.sftp_local_sort);
+
+        std::fs::write(
+            file.path(),
+            br#"{"sftpRemoteSort":{"column":"mode"},"sftpLocalSort":{"column":"type","descending":true},"sidebarWidth":300.0}"#,
+        )
+        .unwrap();
+        let read = file.load();
+        assert_eq!(read.sidebar_width, Some(300.0), "不连累别的界面状态");
+        assert_eq!(
+            read.sftp_remote_sort,
+            SftpSort {
+                column: SftpSortColumn::Mode,
+                descending: false
+            },
+            "缺的方向按升序"
+        );
+        assert_eq!(
+            read.sftp_local_sort,
+            SftpSort {
+                column: SftpSortColumn::Name,
+                descending: true
+            },
+            "不认识的列按名称"
+        );
     }
 
     // SFTP 停在终端旁边的位置：没记过为 None；能存下、读回；比例可以缺

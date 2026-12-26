@@ -1030,6 +1030,13 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 - Hovering shows the full local time to the second.
 - Click "⋯" at the right end of the name column or right-click the header to choose the columns (shared by the remote and local panes, remembered on this computer).
 - Chosen columns that don't fit the pane are noted in the menu and the tooltip.
+- Click the Name, Size, Modified or Permissions header to sort by that column, and click it again to switch between ascending and descending; the column being sorted by shows ↑ or ↓ after its name:
+  - the first click on Name or Permissions sorts ascending, on Size or Modified descending (largest or newest on top);
+  - folders always come before files and ".." always stays on top; when sorting by size, folders are sorted by name among themselves;
+  - items with the same value are sorted by name, and items without a modified time or permissions go last; permissions are compared as shown;
+  - the remote and local panes each remember their own order (the same in every SFTP panel, remembered on this computer), by name ascending by default;
+  - if the sorted column doesn't fit or isn't chosen, the list stays sorted by it, and hovering over the Name header shows how it is sorted;
+  - after sorting, the selected items, the current row and the filter stay as they were, and typing the start of a name still jumps to it.
 
 ### Changing permissions
 

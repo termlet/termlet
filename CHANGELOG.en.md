@@ -9,6 +9,7 @@ This file lists the changes you will notice in each version, newest first. Versi
 ### Added
 
 - Each crash record not yet sent can be sent on its own with "Send" in "Crash records…", without turning on "Send crash reports automatically": only that record's scrubbed summary goes out (no memory dump), and it is then marked "Sent", or "Rejected by the server" if refused; if it can't be sent right now you are told so and the record stays as it was, so you can try again later. The button only appears when there is a receiving address.
+- The SFTP file lists can be sorted by name, size, modified time or permissions by clicking the column header; click again to switch between ascending and descending (the first click on size or modified time puts the largest or newest on top). Folders always stay first, the remote and local panes each remember their own order, and the default is still by name.
 
 ### Changed
 
