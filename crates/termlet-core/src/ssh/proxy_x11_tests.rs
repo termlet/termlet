@@ -154,6 +154,7 @@ fn exited_proxy_command_is_explained() {
                 username: "ops".into(),
                 auth: AuthPlan::Agent,
                 totp: None,
+                sudo_password: None,
                 proxy: Some(ProxyPlan {
                     kind: ProxyKind::Command,
                     address: String::new(),

@@ -134,6 +134,12 @@ fn scrubber_json() {
             r#"[{"Secret":"x\"y"},{"name":"password"},"password"]"#,
             r#"[{"Secret":"<redacted>"},{"name":"password"},"password"]"#,
         ),
+        // 主机的 sudo 密码（秘密字段 `sudo_password`）
+        (
+            "",
+            r#"{"sudo_password":"s3cret","sudoPassword":"s3cret"}"#,
+            r#"{"sudo_password":"<redacted>","sudoPassword":"<redacted>"}"#,
+        ),
         // 不是 JSON 时按文本处理
         ("alice", "alice@db01 failed\n", "<user>@<host> failed\n"),
     ];

@@ -1,5 +1,5 @@
 //! 以 root 身份打开 SFTP 时 sudo 要密码：弹出对话框（与连接时的询问一样，一次一个，回答或关闭后交还核心）。
-//! 这台主机保存了登录密码时可以一键使用它（sudo 问的是登录用户自己的密码）；它刚被证明不对时不再提供。
+//! 这台主机保存了 sudo 密码或登录密码时可以一键使用它（sudo 问的是登录用户自己的密码）；它刚被证明不对时不再提供。
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -41,7 +41,7 @@ pub fn asker(queue: async_channel::Sender<SudoRequest>) -> SudoAsker {
     })
 }
 
-/// 按到达的顺序逐个弹出询问，直到队列关闭。`saved` 为这台主机保存的登录密码。
+/// 按到达的顺序逐个弹出询问，直到队列关闭。`saved` 为这台主机保存的 sudo 密码，没有时为登录密码。
 pub async fn answer_in_order(
     requests: async_channel::Receiver<SudoRequest>,
     saved: Option<SecretString>,

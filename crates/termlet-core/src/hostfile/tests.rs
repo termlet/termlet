@@ -118,6 +118,13 @@ fn sample(m: &Machine) -> Sample {
             Some(&pw("JBSWY3DPEHPK3PXP")),
         )
         .unwrap();
+    store
+        .set_secret(
+            &Owner::host(&web),
+            SecretField::SudoPassword,
+            Some(&pw("sudo-pw")),
+        )
+        .unwrap();
     let db = store
         .create(
             Host {
@@ -249,6 +256,7 @@ fn export_without_secrets() {
         "jump-pass",
         "sw-pass",
         "JBSWY3DPEHPK3PXP",
+        "sudo-pw",
         "PRIVATE KEY",
     ] {
         assert!(
@@ -372,6 +380,10 @@ fn export_and_import_with_secrets() {
     assert_eq!(
         secret(&b.store, &Owner::host(&web.id), SecretField::Totp).as_deref(),
         Some("JBSWY3DPEHPK3PXP")
+    );
+    assert_eq!(
+        secret(&b.store, &Owner::host(&web.id), SecretField::SudoPassword).as_deref(),
+        Some("sudo-pw")
     );
     let chain = b
         .store

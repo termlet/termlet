@@ -47,12 +47,13 @@ const VERSION: i64 = 1;
 const MAX_FILE_SIZE: u64 = 64 << 20;
 
 /// 主机的全部秘密字段（含秘密的文件中按名称写出）。
-const HOST_SECRETS: [SecretField; 8] = [
+const HOST_SECRETS: [SecretField; 9] = [
     SecretField::Password,
     SecretField::PrivateKey,
     SecretField::Passphrase,
     SecretField::Totp,
     SecretField::ProxyPassword,
+    SecretField::SudoPassword,
     SecretField::CliPassword,
     SecretField::CliPrivateKey,
     SecretField::CliPassphrase,

@@ -344,7 +344,7 @@ pub struct TerminalPanel {
     tap: Arc<OutputTap>,
     /// 正停在 sudo 密码提示上（显示提示条，按 Enter 填入）
     password_prompt: bool,
-    /// 这台主机保存的登录密码（sudo 提示时填入）；没有保存或设置关闭时为 `None`
+    /// sudo 提示时填入的密码：这台主机保存的 sudo 密码，没有时为登录密码；都没有保存或设置关闭时为 `None`
     fill_password: Option<SecretString>,
     /// 当前传输的输入端（切换编码用）
     transport: Option<Arc<dyn TerminalInput>>,
@@ -2113,14 +2113,15 @@ impl TerminalPanel {
         cx.notify();
     }
 
-    /// sudo 密码填入：保存的主机用密码登录、保存了密码，并且设置中开启了填入时，检测登录用户的密码提示。
+    /// sudo 密码填入：保存的主机保存了 sudo 密码（任何认证方式）或登录密码，并且设置中开启了填入时，
+    /// 检测登录用户的密码提示。
     fn watch_password(&mut self) {
         let enabled = self.store.settings().terminal.password_fill
             && matches!(self.session, Session::Host { .. });
         let fill = self.spec.as_ref().filter(|_| enabled).and_then(|spec| {
             let target = spec.plan.target();
             target
-                .saved_password()
+                .sudo_fill()
                 .map(|password| (target.username.clone(), password.clone()))
         });
         self.tap

@@ -178,6 +178,7 @@ fn duplicate_host_copies_content_and_login_secrets() {
     for (field, value) in [
         (SecretField::Password, "pw"),
         (SecretField::Totp, "JBSWY3DPEHPK3PXP"),
+        (SecretField::SudoPassword, "sudo"),
         (SecretField::CliPassword, "cli"),
     ] {
         store
@@ -214,6 +215,7 @@ fn duplicate_host_copies_content_and_login_secrets() {
     };
     assert_eq!(read(SecretField::Password).as_deref(), Some("pw"));
     assert_eq!(read(SecretField::Totp).as_deref(), Some("JBSWY3DPEHPK3PXP"));
+    assert_eq!(read(SecretField::SudoPassword).as_deref(), Some("sudo"));
     assert_eq!(read(SecretField::CliPassword), None);
     let forwards = store.list::<Forward>();
     assert_eq!(forwards.len(), 1, "端口转发不复制");

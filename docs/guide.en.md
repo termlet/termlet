@@ -217,7 +217,7 @@ Notes:
 ### Host dialog
 
 - The host dialog has pages by purpose:
-  - General: protocol, name and group, address, port, user, authentication, filling in verification codes automatically (most hosts only need this page)
+  - General: protocol, name and group, address, port, user, authentication, filling in verification codes automatically, sudo password (most hosts only need this page)
   - Connection: jump host, proxy, agent forwarding, X11 forwarding, legacy devices, single channel
   - Terminal: color scheme, encoding and SFTP file name encoding, commands after login, tmux, recording automatically
   - Other: tags, notes, favorite, with an AI & automation section at the end
@@ -228,7 +228,7 @@ Notes:
 ### Copying the address and duplicating hosts
 
 - The host's context menu (and "Host ›" in a terminal's tab menu, and the SFTP tab menu) has "Copy IP address" ("Copy host name" when the address is a domain name); it copies the address only, without the port.
-- "Duplicate" in the context menu creates a copy right after the host ("Name - Copy") with the same settings and saved password, private key and verification-code secret.
+- "Duplicate" in the context menu creates a copy right after the host ("Name - Copy") with the same settings and saved password, private key, verification-code secret and sudo password.
 - Favorites, command-line tool access and its separate credentials, and port forwarding rules are not copied, so a copy pointed at another address doesn't let AI tools connect on its own, and two connected copies don't fight over the same local port.
 
 ### Profiles and group defaults
@@ -588,7 +588,8 @@ Default shortcuts:
 
 ### sudo password filling
 
-- When the host has a saved password and the terminal shows a sudo (or doas) password prompt for the login user, a bar appears at the bottom.
+- When the host has a saved sudo password or login password and the terminal shows a sudo (or doas) password prompt for the login user, a bar appears at the bottom.
+- If the sudo password differs from the login password, or the host logs in with a private key or SSH Agent, tick "Set a separate sudo password" on the host's General page and enter it. It's used when set, otherwise the saved login password is. Untick it to delete the saved sudo password.
 - Press Enter to fill in the saved password (sent straight to the server, never shown in the interface), or ignore it and type the password yourself.
 - su and nested ssh ask for other accounts' passwords and get no bar.
 - It can be turned off under Settings → Terminal.
@@ -930,7 +931,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 
 - "Open SFTP as root" in a host's context menu or the SFTP tab menu ("Open With ›") starts the server's sftp-server through sudo (its location is read from sshd_config, then common locations are tried), so you can edit files only root may write, such as those under `/etc`.
 - Passwordless sudo (including a rule that only allows sftp-server) opens directly.
-- Otherwise you are asked for the password, and a saved login password can be used in one click. The password only goes to sudo and never into the file transfer.
+- Otherwise you are asked for the password, and a saved sudo password or login password can be used in one click (the sudo password when there is one; see [sudo password filling](#sudo-password-filling)). The password only goes to sudo and never into the file transfer.
 - The tab and toolbar show a red root badge.
 - sudo that requires a terminal (requiretty) or a one-time code, and single-channel hosts, are not supported, and you are told why.
 

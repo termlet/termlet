@@ -321,6 +321,7 @@ struct Saved {
     passphrase: bool,
     totp: bool,
     proxy_password: bool,
+    sudo_password: bool,
     cli_password: bool,
     cli_private_key: bool,
     cli_passphrase: bool,
@@ -368,6 +369,9 @@ struct HostForm {
     totp_secret: Entity<InputState>,
     /// 当前验证码与剩余秒数，或密钥不对的原因
     totp_preview: Option<Result<(String, u64), SharedString>>,
+    /// 单独设置 sudo 密码（SSH）：勾选才显示密码框，取消勾选即删除保存的
+    sudo_enabled: bool,
+    sudo_password: Entity<InputState>,
     scheme: Entity<ChoiceState<String>>,
     encoding: Entity<ChoiceState<Encoding>>,
     /// SFTP 文件名的编码（SSH）
@@ -441,6 +445,7 @@ impl HostForm {
             passphrase: has(SecretField::Passphrase),
             totp: has(SecretField::Totp),
             proxy_password: has(SecretField::ProxyPassword),
+            sudo_password: has(SecretField::SudoPassword),
             cli_password: has(SecretField::CliPassword),
             cli_private_key: has(SecretField::CliPrivateKey),
             cli_passphrase: has(SecretField::CliPassphrase),
@@ -598,6 +603,7 @@ impl HostForm {
             window,
             cx,
         );
+        let sudo_password = masked(keep(saved.sudo_password), window, cx);
         let scheme = choice_state(
             Self::scheme_choices(&store, group.as_ref()),
             &h.terminal.color_scheme,
@@ -783,6 +789,8 @@ impl HostForm {
             totp_enabled: saved.totp,
             totp_secret,
             totp_preview: None,
+            sudo_enabled: saved.sudo_password,
+            sudo_password,
             scheme,
             encoding,
             sftp_encoding,
@@ -1106,6 +1114,7 @@ impl HostForm {
             secrets.private_key = clear_if(self.saved.private_key);
             secrets.passphrase = clear_if(self.saved.passphrase);
             secrets.totp = clear_if(self.saved.totp);
+            secrets.sudo_password = clear_if(self.saved.sudo_password);
             secrets.cli_password = clear_if(self.saved.cli_password);
             secrets.cli_private_key = clear_if(self.saved.cli_private_key);
             secrets.cli_passphrase = clear_if(self.saved.cli_passphrase);
@@ -1213,6 +1222,16 @@ impl HostForm {
         } else {
             Totp::parse(&totp).map_err(|e| (Page::General, totp_error(e.reason)))?;
             SecretEdit::Set(SecretString::new(totp))
+        };
+
+        // sudo 密码：勾选了要有填的或保存过的，取消勾选删除保存的
+        let sudo = secret(&self.sudo_password);
+        secrets.sudo_password = if !self.sudo_enabled {
+            clear_if(self.saved.sudo_password)
+        } else if sudo.is_empty() && !self.saved.sudo_password {
+            return Err((Page::General, t!("host.error.sudo_password_required")));
+        } else {
+            secret_edit(&sudo)
         };
 
         // 终端
@@ -1994,7 +2013,8 @@ impl HostForm {
             )
             .child(field().label(t!("host.field.auth")).child(auth_radio))
             .child(field().child(self.render_auth_fields(cx)));
-        self.totp_fields(form, cx)
+        let form = self.totp_fields(form, cx);
+        self.sudo_fields(form, cx)
     }
 
     fn render_auth_fields(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -2319,6 +2339,34 @@ impl HostForm {
             .when_some(preview, |this, preview| this.child(field().child(preview)))
             // 用户接受了才开启的代价，不是要处理的风险：灰字
             .child(field().child(crate::settings::section::hint(t!("host.totp.risk"), cx)))
+        })
+    }
+
+    /// 常规页的“单独设置 sudo 密码”（SSH）：勾选后填 sudo 密码，终端中的 sudo 密码提示与以 root 身份打开 SFTP 时
+    /// 用它代替登录密码（见 `Hop::sudo_fill`）。
+    fn sudo_fields(&mut self, form: Form, cx: &mut Context<Self>) -> Form {
+        form.child(
+            field().child(
+                Checkbox::new("host-sudo")
+                    .label(t!("host.sudo.enable"))
+                    .checked(self.sudo_enabled)
+                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                        this.sudo_enabled = *checked;
+                        cx.notify();
+                    })),
+            ),
+        )
+        .when(self.sudo_enabled, |this| {
+            this.child(
+                field()
+                    .label(t!("host.sudo.password"))
+                    .description(prose(t!("host.sudo.hint")))
+                    .child(
+                        Input::new(&self.sudo_password)
+                            .id("host-sudo-password")
+                            .mask_toggle(),
+                    ),
+            )
         })
     }
 
@@ -3213,6 +3261,97 @@ mod tests {
         });
         assert!(totp, "存了 TOTP 密钥");
         assert!(host.cli.allowed, "允许 AI 工具与脚本使用");
+    }
+
+    // sudo 密码（agent 登录的主机也能设）：默认不勾、没有密码框；勾上没填时不保存，填了存进这台主机；
+    // 编辑时留空保持不变，取消勾选删除
+    #[gpui_kit::test]
+    fn sudo_password_is_saved_kept_and_removed(cx: &mut TestAppContext) {
+        use termlet_core::model::{Auth, Host, SecretField};
+        use termlet_core::store::Owner;
+
+        use crate::app_state::AppState;
+
+        fn sudo_password(cx: &mut TestAppContext) -> Option<String> {
+            cx.update(|cx| {
+                let store = AppState::store(cx);
+                let host = store.list::<Host>().remove(0);
+                store
+                    .secret(&Owner::host(&host.id), SecretField::SudoPassword)
+                    .unwrap()
+                    .map(|s| s.expose().to_string())
+            })
+        }
+
+        let handle = open_workspace(cx);
+        new_ssh_host(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            // 认证方式：SSH Agent
+            window.within("host-auth").click(2usize, cx);
+            window.render_frame(cx);
+            assert!(window.try_find("host-sudo-password").is_none(), "默认不勾");
+            // 常规页下面的字段：滚下去
+            window.scroll("host-page", ScrollDelta::Lines(point(0., -20.)), cx);
+            window.render_frame(cx);
+            window.click("host-sudo", cx);
+            window.render_frame(cx);
+            window.click("host-save", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| AppState::store(cx).list::<Host>().is_empty()),
+            "勾上没填时不保存"
+        );
+        cx.update_window(handle, |_, window, cx| {
+            window.scroll("host-page", ScrollDelta::Lines(point(0., -20.)), cx);
+            window.render_frame(cx);
+            window.click("host-sudo-password", cx);
+            window.input("s3cret", cx);
+            window.click("host-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let host = cx.update(|cx| AppState::store(cx).list::<Host>().remove(0));
+        assert_eq!(host.doc.auth, Auth::Agent);
+        assert_eq!(sudo_password(cx).as_deref(), Some("s3cret"));
+
+        // 编辑：已勾上，留空保存时不变
+        cx.update_window(handle, |_, window, cx| {
+            super::open_edit(host.id.clone(), window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.scroll("host-page", ScrollDelta::Lines(point(0., -20.)), cx);
+            window.render_frame(cx);
+            assert!(window.try_find("host-sudo-password").is_some(), "已保存的");
+            window.click("host-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(sudo_password(cx).as_deref(), Some("s3cret"));
+
+        // 再编辑：取消勾选即删除
+        cx.update_window(handle, |_, window, cx| {
+            super::open_edit(host.id.clone(), window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.scroll("host-page", ScrollDelta::Lines(point(0., -20.)), cx);
+            window.render_frame(cx);
+            window.click("host-sudo", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("host-sudo-password").is_none());
+            window.click("host-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(sudo_password(cx), None);
     }
 
     // “其他”页的小圆点跟着“AI 与自动化”一节：新建主机时不亮，允许 AI 工具与脚本使用、设了单独的凭据时亮，

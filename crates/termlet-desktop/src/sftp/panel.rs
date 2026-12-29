@@ -401,7 +401,8 @@ pub struct SftpPanel {
     _connect: Option<Task<()>>,
     /// 以 root 身份打开时回答 sudo 的密码询问
     _sudo: Option<Task<()>>,
-    /// 上面那个任务读的询问队列与这台主机保存的登录密码：Tab 移到别的窗口时在新窗口中接着回答
+    /// 上面那个任务读的询问队列与填 sudo 用的密码（这台主机保存的 sudo 密码，没有时为登录密码）：
+    /// Tab 移到别的窗口时在新窗口中接着回答
     sudo_answers: Option<(
         async_channel::Receiver<super::sudo_dialog::SudoRequest>,
         Option<termlet_core::secret::SecretString>,
@@ -730,7 +731,7 @@ impl SftpPanel {
         cx.notify();
     }
 
-    /// 以 root 身份打开时回答 sudo 的密码询问：在这个窗口中逐个弹出对话框（保存了登录密码时可以一键使用）。
+    /// 以 root 身份打开时回答 sudo 的密码询问：在这个窗口中逐个弹出对话框（保存了 sudo 密码或登录密码时可以一键使用）。
     fn sudo_asker(
         &mut self,
         spec: &TerminalSpec,
@@ -738,7 +739,7 @@ impl SftpPanel {
         cx: &mut Context<Self>,
     ) -> termlet_core::sftp::SudoAsker {
         let (queue, requests) = async_channel::unbounded();
-        let saved = spec.plan.target().saved_password().cloned();
+        let saved = spec.plan.target().sudo_fill().cloned();
         self.sudo_answers = Some((requests.clone(), saved.clone()));
         self._sudo = Some(Self::answer_sudo(requests, saved, window, cx));
         super::sudo_dialog::asker(queue)

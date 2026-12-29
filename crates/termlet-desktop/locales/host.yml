@@ -545,6 +545,24 @@ host.totp.error.invalid:
   zh-TW: TOTP 金鑰無效。
   ja: TOTP シークレットが無効です。
   ko: TOTP 비밀 키가 잘못되었습니다.
+host.sudo.enable:
+  zh-CN: 单独设置 sudo 密码
+  en: Set a separate sudo password
+  zh-TW: 另外設定 sudo 密碼
+  ja: sudo のパスワードを別に設定
+  ko: sudo 비밀번호 따로 설정
+host.sudo.password:
+  zh-CN: sudo 密码
+  en: sudo password
+  zh-TW: sudo 密碼
+  ja: sudo のパスワード
+  ko: sudo 비밀번호
+host.sudo.hint:
+  zh-CN: 终端中出现 sudo 密码提示时可填入；不设置时用保存的登录密码。
+  en: Can be filled in at sudo password prompts in the terminal. If not set, the saved login password is used.
+  zh-TW: 終端機中出現 sudo 密碼提示時可填入；未設定時使用儲存的登入密碼。
+  ja: ターミナルで sudo のパスワードを求められたときに入力できます。設定しない場合は保存したログインパスワードを使います。
+  ko: 터미널에 sudo 비밀번호 프롬프트가 나타나면 입력할 수 있습니다. 설정하지 않으면 저장된 로그인 비밀번호를 사용합니다.
 host.terminal.scheme:
   zh-CN: 终端配色
   en: Terminal color scheme
@@ -761,6 +779,12 @@ host.error.totp_required:
   zh-TW: 請填寫 TOTP 金鑰。
   ja: TOTP シークレットを入力してください。
   ko: TOTP 비밀 키를 입력하세요.
+host.error.sudo_password_required:
+  zh-CN: 请填写 sudo 密码。
+  en: Enter the sudo password.
+  zh-TW: 請填寫 sudo 密碼。
+  ja: sudo のパスワードを入力してください。
+  ko: sudo 비밀번호를 입력하세요.
 host.error.cli_credential_required:
   zh-CN: 请填写 AI 工具与脚本专用的密码，或选择私钥。
   en: Enter a password for AI tools and scripts, or choose a private key.

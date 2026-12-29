@@ -377,7 +377,7 @@ fn build_plan(
             match is_ssh {
                 None => return Err(SshError::Config("引用的主机已删除".into())),
                 Some(false) => return Err(SshError::Config("跳板机不是 SSH 主机".into())),
-                Some(true) => crate::ssh::plan_for_host(store, jump)?.hops,
+                Some(true) => crate::ssh::plan::plan_without_sudo(store, jump)?.hops,
             }
         }
         None => Vec::new(),

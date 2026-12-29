@@ -5,7 +5,8 @@
 //! su 问的是目标用户的密码，嵌套的 ssh 问的 `user@host's password:` 是另一台主机的，都不能填。
 //! 只看输出的最后一行（去掉控制序列）：提示之后又有了别的输出，就不再停在提示上。
 //!
-//! 用法（界面）：SSH 主机保存了密码、设置 `terminal.password_fill` 开启时，为终端建一个 [`PasswordWatch`]
+//! 用法（界面）：SSH 主机保存了 sudo 密码或登录密码（见 [`crate::ssh::Hop::sudo_fill`]）、设置
+//! `terminal.password_fill` 开启时，为终端建一个 [`PasswordWatch`]
 //! （登录用户名），放在锁里由输出与输入两边共用：
 //! - 每段输出交给 [`PasswordWatch::feed`]：返回 [`PromptEvent::Shown`] 时显示提示条，
 //!   [`PromptEvent::Ended`] 时收起（sudo 等待超时回到 shell 等，否则之后按的回车会被当作"填入密码"）；

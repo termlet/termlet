@@ -344,6 +344,7 @@ fn endpoint_from_plan() {
         username: "ops".into(),
         auth,
         totp: None,
+        sudo_password: None,
         proxy,
         legacy_algorithms: false,
     };

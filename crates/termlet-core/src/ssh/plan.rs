@@ -86,18 +86,28 @@ pub struct Hop {
     pub auth: AuthPlan,
     /// TOTP 密钥：键盘交互认证问验证码时自动回答
     pub totp: Option<SecretString>,
+    /// 主机保存的 sudo 密码：只有 [`plan_for_host`] 的目标主机带，跳板机与其他计划（命令行工具、测试连接等）为 `None`
+    pub sudo_password: Option<SecretString>,
     pub proxy: Option<ProxyPlan>,
     /// 兼容旧设备
     pub legacy_algorithms: bool,
 }
 
 impl Hop {
-    /// 保存的登录密码（认证方式为密码且保存了时）；终端中出现 sudo 密码提示时可以填入。
+    /// 保存的登录密码（认证方式为密码且保存了时）。
     pub fn saved_password(&self) -> Option<&SecretString> {
         match &self.auth {
             AuthPlan::Password { saved } => saved.as_ref(),
             _ => None,
         }
+    }
+
+    /// 填 sudo 时用的密码（终端中的 sudo 密码提示、以 root 身份打开 SFTP）：保存了 sudo 密码时用它（任何认证方式），
+    /// 否则用保存的登录密码。
+    pub fn sudo_fill(&self) -> Option<&SecretString> {
+        self.sudo_password
+            .as_ref()
+            .or_else(|| self.saved_password())
     }
 }
 
@@ -127,14 +137,29 @@ pub fn plan_for_quick(target: &QuickTarget) -> ConnectPlan {
             username: target.username.clone(),
             auth: AuthPlan::AgentThenPassword,
             totp: None,
+            sudo_password: None,
             proxy: None,
             legacy_algorithms: true,
         }],
     }
 }
 
-/// 一台保存的主机的计划。
+/// 一台保存的主机的计划。目标主机带着保存的 sudo 密码（见 [`Hop::sudo_fill`]）。
 pub fn plan_for_host(store: &Store, host: &HostId) -> Result<ConnectPlan, SshError> {
+    let mut plan = plan_without_sudo(store, host)?;
+    let target = plan.hops.last_mut().expect("连接计划至少有一跳");
+    // 连接用不到它：读不出（保险库没有解锁等）时只是不填，照常连接（agent 登录等原本不读保险库的主机不因此连不上）
+    target.sudo_password = store
+        .secret(&Owner::host(host), SecretField::SudoPassword)
+        .unwrap_or_else(|e| {
+            tracing::warn!(host = %host.as_str(), "读不出 sudo 密码，不填：{e}");
+            None
+        });
+    Ok(plan)
+}
+
+/// 与 [`plan_for_host`] 相同，只是不读 sudo 密码：命令行工具的计划，与把这台主机当作跳板机时（Telnet 主机经它连接）。
+pub(crate) fn plan_without_sudo(store: &Store, host: &HostId) -> Result<ConnectPlan, SshError> {
     let mut visited = Vec::new();
     let hops = resolve_chain(store, host, &mut visited)?;
     Ok(finish(hops))
@@ -143,9 +168,10 @@ pub fn plan_for_host(store: &Store, host: &HostId) -> Result<ConnectPlan, SshErr
 /// 命令行工具（`termlet`）连接一台主机的计划：
 /// - 跳板机照常，用各自的凭据（与 TOTP）；
 /// - 目标主机设置了 CLI 专用凭据时用它登录（用户名留空时用主机实际使用的用户名），否则用主机自己的凭据；
-/// - 目标主机不使用 TOTP：否则命令行能在无人值守时登录需要验证码的主机，双重验证形同虚设。
+/// - 目标主机不使用 TOTP：否则命令行能在无人值守时登录需要验证码的主机，双重验证形同虚设；
+/// - 不读 sudo 密码：命令行工具不填 sudo。
 pub fn plan_for_cli(store: &Store, host: &HostId) -> Result<ConnectPlan, SshError> {
-    let mut plan = plan_for_host(store, host)?;
+    let mut plan = plan_without_sudo(store, host)?;
     let record = store
         .get::<Host>(host)
         .ok_or_else(|| SshError::Config("主机已删除".into()))?;
@@ -227,6 +253,7 @@ pub struct SecretEdits {
     pub passphrase: SecretEdit,
     pub totp: SecretEdit,
     pub proxy_password: SecretEdit,
+    pub sudo_password: SecretEdit,
     /// 命令行工具专用的凭据
     pub cli_password: SecretEdit,
     pub cli_private_key: SecretEdit,
@@ -241,6 +268,7 @@ impl SecretEdits {
             SecretField::Passphrase => &self.passphrase,
             SecretField::Totp => &self.totp,
             SecretField::ProxyPassword => &self.proxy_password,
+            SecretField::SudoPassword => &self.sudo_password,
             SecretField::CliPassword => &self.cli_password,
             SecretField::CliPrivateKey => &self.cli_private_key,
             SecretField::CliPassphrase => &self.cli_passphrase,
@@ -255,6 +283,7 @@ impl SecretEdits {
             (SecretField::Passphrase, &self.passphrase),
             (SecretField::Totp, &self.totp),
             (SecretField::ProxyPassword, &self.proxy_password),
+            (SecretField::SudoPassword, &self.sudo_password),
             (SecretField::CliPassword, &self.cli_password),
             (SecretField::CliPrivateKey, &self.cli_private_key),
             (SecretField::CliPassphrase, &self.cli_passphrase),
@@ -398,6 +427,7 @@ fn resolve_hop(
         username,
         auth,
         totp: own(SecretField::Totp)?,
+        sudo_password: None,
         proxy,
         legacy_algorithms: host.ssh.legacy_algorithms,
     })
@@ -738,10 +768,76 @@ mod tests {
         let edits = SecretEdits {
             password: SecretEdit::Set(SecretString::new("p")),
             totp: SecretEdit::Clear,
+            sudo_password: SecretEdit::Set(SecretString::new("s")),
             ..Default::default()
         };
         edits.apply(&store, &owner).unwrap();
         assert!(store.has_secret(&owner, SecretField::Password));
         assert!(!store.has_secret(&owner, SecretField::Totp));
+        assert!(store.has_secret(&owner, SecretField::SudoPassword));
+        let clear = SecretEdits {
+            sudo_password: SecretEdit::Clear,
+            ..Default::default()
+        };
+        clear.apply(&store, &owner).unwrap();
+        assert!(!store.has_secret(&owner, SecretField::SudoPassword));
+    }
+
+    // 填 sudo 用的密码：保存了 sudo 密码时用它（私钥、agent 登录的也有），否则退回保存的登录密码；
+    // 只有目标主机带，跳板机、命令行工具的计划与把它当作 Telnet 主机的跳板机时都不带
+    #[test]
+    fn sudo_fill_prefers_the_sudo_password_on_the_target_only() {
+        let store = memory_store();
+        let set = |id: &HostId, field: SecretField, value: &str| {
+            store
+                .set_secret(&Owner::host(id), field, Some(&SecretString::new(value)))
+                .unwrap();
+        };
+        let fill = |plan: &ConnectPlan| plan.target().sudo_fill().map(|s| s.expose().to_string());
+
+        // 密码登录：没有 sudo 密码时用登录密码，有时用 sudo 密码
+        let web = store.create(host("web"), None, Position::Last).unwrap();
+        set(&web, SecretField::Password, "login");
+        assert_eq!(
+            fill(&plan_for_host(&store, &web).unwrap()).as_deref(),
+            Some("login")
+        );
+        set(&web, SecretField::SudoPassword, "sudo");
+        assert_eq!(
+            fill(&plan_for_host(&store, &web).unwrap()).as_deref(),
+            Some("sudo")
+        );
+
+        // agent 登录：以前填不了，现在用 sudo 密码；没有时仍是没有
+        let mut doc = host("agent");
+        doc.auth = Auth::Agent;
+        let agent = store.create(doc, None, Position::Last).unwrap();
+        assert_eq!(fill(&plan_for_host(&store, &agent).unwrap()), None);
+        set(&agent, SecretField::SudoPassword, "agent-sudo");
+        assert_eq!(
+            fill(&plan_for_host(&store, &agent).unwrap()).as_deref(),
+            Some("agent-sudo")
+        );
+
+        // 经跳板机：跳板机不带 sudo 密码
+        let mut doc = host("behind");
+        doc.jump = Jump::Via { host: web.clone() };
+        let behind = store.create(doc, None, Position::Last).unwrap();
+        let plan = plan_for_host(&store, &behind).unwrap();
+        assert_eq!(plan.hops.len(), 2);
+        assert!(plan.hops[0].sudo_password.is_none(), "跳板机不填 sudo");
+        assert_eq!(fill(&plan), None);
+
+        // 命令行工具不读 sudo 密码
+        let cli = plan_for_cli(&store, &web).unwrap();
+        assert!(cli.target().sudo_password.is_none());
+
+        // Telnet 主机经它连接时，它作为跳板机也不带
+        let mut doc = host("switch");
+        doc.protocol = crate::model::Protocol::Telnet;
+        doc.jump = Jump::Via { host: web.clone() };
+        let switch = store.create(doc, None, Position::Last).unwrap();
+        let telnet = crate::telnet::plan_for_host(&store, &switch).unwrap();
+        assert!(telnet.jumps.iter().all(|hop| hop.sudo_password.is_none()));
     }
 }

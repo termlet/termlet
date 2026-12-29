@@ -239,6 +239,8 @@ pub enum SecretField {
     Totp,
     /// 代理的密码
     ProxyPassword,
+    /// sudo 密码（SSH 主机）：终端中出现 sudo 密码提示、以 root 身份打开 SFTP 时填入，没有时用保存的登录密码
+    SudoPassword,
     /// CLI 专用凭据的密码
     CliPassword,
     /// CLI 专用凭据粘贴的私钥
@@ -255,6 +257,7 @@ impl SecretField {
             SecretField::Passphrase => "passphrase",
             SecretField::Totp => "totp",
             SecretField::ProxyPassword => "proxy_password",
+            SecretField::SudoPassword => "sudo_password",
             SecretField::CliPassword => "cli_password",
             SecretField::CliPrivateKey => "cli_private_key",
             SecretField::CliPassphrase => "cli_passphrase",

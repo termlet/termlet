@@ -601,6 +601,9 @@ impl<'a> Writer<'a> {
         if self.store.has_secret(&owner, SecretField::Totp) {
             secrets.retain(|(f, _)| *f != SecretField::Totp);
         }
+        if self.store.has_secret(&owner, SecretField::SudoPassword) {
+            secrets.retain(|(f, _)| *f != SecretField::SudoPassword);
+        }
         if next.proxy.is_none() {
             next.proxy = old.doc.proxy.clone();
             secrets.retain(|(f, _)| *f != SecretField::ProxyPassword);

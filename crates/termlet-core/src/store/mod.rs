@@ -369,19 +369,21 @@ impl Store {
         Ok(())
     }
 
-    /// 复制一台主机（服务器列表的“复制”）：内容与登录用的秘密照抄，名称为 `name`，放在原来那台的后面（同一分组）。
+    /// 复制一台主机（服务器列表的“复制”）：内容与登录用的秘密（连同 sudo 密码）照抄，名称为 `name`，
+    /// 放在原来那台的后面（同一分组）。
     ///
     /// 不复制的：收藏（副本是新的一项）、命令行工具的访问授权与它单独的凭据（副本改了地址后不应自动允许 AI 工具
     /// 连接）、端口转发规则（两台同时连上时本机端口会冲突）、命令历史。秘密先全部读出（保险库锁着时不留下半份
     /// 副本），写入失败时删掉刚建的副本。
     pub fn duplicate_host(&self, id: &HostId, name: String) -> Result<HostId> {
         use crate::model::SecretField;
-        const COPIED: [SecretField; 5] = [
+        const COPIED: [SecretField; 6] = [
             SecretField::Password,
             SecretField::PrivateKey,
             SecretField::Passphrase,
             SecretField::Totp,
             SecretField::ProxyPassword,
+            SecretField::SudoPassword,
         ];
         let record = self
             .get::<Host>(id)
