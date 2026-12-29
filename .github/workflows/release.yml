@@ -332,7 +332,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Apple 芯片与 Intel 都在 macos-15（Apple 芯片）上编译：arm64 原生，x64 交叉编译到 x86_64-apple-darwin（CI 的 macOS
+  # Apple 芯片与 Intel 都在 macos-26（Apple 芯片）上编译：arm64 原生，x64 交叉编译到 x86_64-apple-darwin（CI 的 macOS
   # 任务也对这个目标跑 clippy）。打包步骤相同，只是程序取自各自的 target 目录、包名与清单名不同（release.mjs manifest 按
   # 包名取：mac-arm64 → latest-mac.yml，mac-x64 → latest-mac-x64.yml），并核对程序是这个架构的（lipo -archs）
   macos:
@@ -350,7 +350,7 @@ jobs:
             target: x86_64-apple-darwin
             lipo: x86_64
             manifest: latest-mac-x64.yml
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120
     # 产物 zip 的 SHA-256，同 windows job：每条腿只填自己那个架构的
     outputs:
