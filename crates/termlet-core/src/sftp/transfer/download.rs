@@ -247,18 +247,20 @@ pub(crate) async fn download_from(
     resume: bool,
 ) -> Result<PathBuf, FileError> {
     let resumable = matches!(source, Source::Sftp(_));
-    let size = size_of(attrs);
+    let expected = attrs.size;
+    let size = expected.unwrap_or(0);
     let mtime = mtime_of(attrs);
-    // 准备：已经下载完的跳过；临时文件是不是本任务的、从哪里接着写
+    // 准备：已经下载完的跳过（远程没报大小时不跳过、也不按偏移续传）；临时文件是不是本任务的、从哪里接着写
     let prep = {
         let t = t.clone();
         let local = local.to_path_buf();
         let remote = remote.to_string();
         blocking(move || {
             if resume
+                && let Some(expected) = expected
                 && let Ok(st) = std::fs::metadata(&local)
                 && st.is_file()
-                && st.len() == size
+                && st.len() == expected
                 && local_mtime(&st) == mtime
             {
                 return None;
@@ -268,9 +270,10 @@ pub(crate) async fn download_from(
             if resume
                 && resumable
                 && own
+                && let Some(expected) = expected
                 && let Ok(st) = std::fs::metadata(local_part(&local))
             {
-                offset = t.resume_offset(&local, &remote, size, mtime, st.len());
+                offset = t.resume_offset(&local, &remote, expected, mtime, st.len());
             }
             Some((own, offset))
         })
@@ -280,7 +283,7 @@ pub(crate) async fn download_from(
         t.done.fetch_add(size, Ordering::Relaxed);
         return Ok(local.to_path_buf());
     };
-    let result = fetch(source, t, ctx, remote, local, size, mtime, own, offset).await;
+    let result = fetch(source, t, ctx, remote, local, expected, mtime, own, offset).await;
     if result.is_err() {
         let t = t.clone();
         let local = local.to_path_buf();
@@ -318,11 +321,12 @@ async fn fetch(
     ctx: &Cancel,
     remote: &str,
     local: &Path,
-    size: u64,
+    expected: Option<u64>,
     mtime: i64,
     own: bool,
     offset: u64,
 ) -> Result<PathBuf, FileError> {
+    let size = expected.unwrap_or(0);
     let handle = match source {
         Source::Sftp(client) => match client
             .open(remote, OpenFlags::READ, FileAttributes::empty())
@@ -413,7 +417,38 @@ async fn fetch(
     let _ = file.flush().await;
     drop(file);
     let failure = match (read, flushed) {
-        (Ok(_), Ok(())) => None,
+        (Ok(end), Ok(())) => {
+            if matches!(source, Source::Sftp(_))
+                && let Some(expected) = expected
+                && end < expected
+            {
+                if ctx.is_canceled() {
+                    let _ = tokio::fs::remove_file(&part).await;
+                    t.set_part(None);
+                    return Err(SftpError::Canceled.into());
+                }
+                // 远程文件在下载期间变短（提前 EOF）：不提交、清空本任务临时文件使安全位归零
+                // （外层 drop_empty_part 会按文件身份删掉空临时文件并释放占用名，命令行入口也会清理）。
+                t.set_safe(0);
+                let part_trunc = part.clone();
+                let part_id = id;
+                let _ = blocking(move || {
+                    if os::same_file(&part_trunc, part_id)
+                        && let Ok(f) = OpenOptions::new().write(true).open(&part_trunc)
+                    {
+                        let _ = f.set_len(0);
+                    }
+                })
+                .await;
+                return Err(SftpError::failed(
+                    Side::Remote,
+                    remote,
+                    format!("文件在下载期间变短（只读到 {end} / {expected} 字节）"),
+                )
+                .into());
+            }
+            None
+        }
         (Ok(end), Err(e)) => Some(ReadFailure::Pipe(end, PipeError::Local(e))),
         (Err(f), _) => Some(f),
     };

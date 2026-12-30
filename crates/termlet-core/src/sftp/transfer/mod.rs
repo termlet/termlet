@@ -242,6 +242,7 @@ impl Partial {
 }
 
 /// 单个文件的失败：来源没有读权限（目录传输中跳过这个文件，单个文件时照常失败），或其他错误。
+#[derive(Debug)]
 pub(crate) enum FileError {
     Unreadable(SftpError),
     Error(SftpError),

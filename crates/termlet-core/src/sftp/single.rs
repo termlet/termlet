@@ -127,7 +127,8 @@ async fn put_inner(
     result
 }
 
-async fn put_with(
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) async fn put_with(
     backend: &Backend,
     local: &Path,
     remote: &str,
@@ -223,7 +224,8 @@ async fn get_inner(
     result
 }
 
-async fn get_with(
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) async fn get_with(
     backend: &Backend,
     remote: &str,
     local: &Path,

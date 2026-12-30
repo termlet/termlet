@@ -20,11 +20,17 @@ use crate::sftp::path;
 
 /// 放行一个停住的操作。
 #[derive(Clone)]
-pub(crate) struct Gate(Arc<watch::Sender<bool>>);
+pub(crate) struct Gate {
+    open: Arc<watch::Sender<bool>>,
+    entered: Arc<watch::Sender<bool>>,
+}
 
 impl Default for Gate {
     fn default() -> Self {
-        Self(Arc::new(watch::channel(false).0))
+        Self {
+            open: Arc::new(watch::channel(false).0),
+            entered: Arc::new(watch::channel(false).0),
+        }
     }
 }
 
@@ -34,12 +40,19 @@ impl Gate {
     }
 
     pub(crate) fn release(&self) {
-        self.0.send_replace(true);
+        self.open.send_replace(true);
+    }
+
+    /// 等到操作真正停在门口。
+    pub(crate) async fn wait_entered(&self) {
+        let mut rx = self.entered.subscribe();
+        let _ = rx.wait_for(|entered| *entered).await;
     }
 
     /// 等到放行。
     pub(crate) async fn wait_open(&self) {
-        let mut rx = self.0.subscribe();
+        self.entered.send_replace(true);
+        let mut rx = self.open.subscribe();
         let _ = rx.wait_for(|open| *open).await;
     }
 }

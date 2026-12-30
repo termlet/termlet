@@ -272,7 +272,26 @@ pub(crate) async fn upload_file(
         .await;
     let closed = client.close_handle(&handle).await;
     let failure = match (written, closed) {
-        (Ok(_), Ok(())) => None,
+        (Ok(end), Ok(())) if end == size => None,
+        (Ok(end), Ok(())) => {
+            if ctx.is_canceled() {
+                let _ = client.remove(&part).await;
+                t.set_part(None);
+                return Err(SftpError::Canceled.into());
+            }
+            // 源文件在上传期间长度变化（截短或增长）：不提交、不提升 safe，下次重试从头传；
+            // 保留 part 记录（safe=0）供单文件入口 put_with 删除本次临时文件。
+            t.set_safe(0);
+            let _ = client.setstat(&part, size_attrs(0)).await;
+            let detail = if end < size {
+                format!("文件在上传期间变短（只读到 {end} / {size} 字节）")
+            } else {
+                format!("文件在上传期间变长（读到 {end} / {size} 字节）")
+            };
+            return Err(
+                SftpError::failed(Side::Local, &local.display().to_string(), detail).into(),
+            );
+        }
         (Ok(end), Err(e)) => Some((end, PipeError::Remote(e))),
         (Err(f), _) => Some((f.safe, f.error)),
     };

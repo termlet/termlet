@@ -556,3 +556,600 @@ fn auto_reconnect_resumes_mem() {
         m.close_all().await;
     });
 }
+
+/// 构造一个仅用于直调底层上传/下载函数的独立传输任务。
+fn raw_transfer(
+    direction: Direction,
+    local: PathBuf,
+    remote: &str,
+    overwrite: bool,
+) -> Arc<crate::sftp::transfer::Transfer> {
+    Arc::new(crate::sftp::transfer::Transfer::new(
+        None,
+        direction,
+        crate::sftp::session::SessionId::new(),
+        "h1".into(),
+        "w1".into(),
+        local
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        local,
+        remote.into(),
+        false,
+        overwrite,
+        0,
+    ))
+}
+
+// FT-02：SFTP 上传提前 EOF（源文件被截短）或变长时拒绝提交，保留远端旧文件，不发布残缺文件；
+// 非零续传偏移按绝对结束位置核对；正常空文件与完整续传照常通过；恢复源后重试能完整传完。
+#[test]
+fn upload_rejects_length_mismatch_and_recovers_on_retry() {
+    use crate::sftp::cancel::Cancel;
+    use crate::sftp::transfer::{PartPath, Partial, upload};
+
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let client_arc = s.client();
+        let client = client_arc.as_ref();
+        let tmp = tempfile::tempdir().unwrap();
+
+        // 1. 取元数据（8192 字节）后本地文件被截短到 3072 字节：应失败，旧远端文件不变
+        let local = tmp.path().join("short.bin");
+        let full = random_bytes(8192);
+        std::fs::write(&local, &full).unwrap();
+        let stale_meta = std::fs::metadata(&local).unwrap();
+        std::fs::write(&local, &full[..3072]).unwrap();
+        fs.put("/target.bin", b"OLD-REMOTE");
+
+        let t = raw_transfer(Direction::Upload, local.clone(), "/target.bin", true);
+        let err = upload::upload_file(
+            None,
+            client,
+            &t,
+            &Cancel::new(),
+            &local,
+            "/target.bin",
+            &stale_meta,
+            false,
+        )
+        .await
+        .unwrap_err()
+        .into_inner();
+        match &err {
+            SftpError::Failed {
+                side: Side::Local,
+                path,
+                message,
+            } => {
+                assert!(path.contains("short.bin"), "{err:?}");
+                assert!(
+                    message.contains("3072") && message.contains("8192"),
+                    "{err:?}"
+                );
+            }
+            other => panic!("期望本机侧长度错误，实际：{other:?}"),
+        }
+        assert_eq!(fs.read("/target.bin").unwrap(), b"OLD-REMOTE");
+        let part_state = t.lock().part.clone().expect("保留临时文件供调用方清理");
+        assert_eq!(part_state.safe, 0, "不得把 safe 提升到旧长度");
+        if let Some(p) = part_state.remote_part() {
+            let _ = client.remove(p).await;
+        }
+
+        // 2. 远端原本不存在时，截短上传不得发布正式文件
+        let t_new = raw_transfer(Direction::Upload, local.clone(), "/absent.bin", true);
+        assert!(
+            upload::upload_file(
+                None,
+                client,
+                &t_new,
+                &Cancel::new(),
+                &local,
+                "/absent.bin",
+                &stale_meta,
+                false,
+            )
+            .await
+            .is_err()
+        );
+        assert!(!fs.exists("/absent.bin"), "不得发布残缺正式文件");
+        let p = t_new
+            .lock()
+            .part
+            .as_ref()
+            .and_then(|p| p.remote_part().map(str::to_string));
+        if let Some(p) = p {
+            let _ = client.remove(&p).await;
+        }
+
+        // 3. 源文件在取元数据后变长：拒绝提交，旧远端文件不变
+        std::fs::write(&local, random_bytes(10240)).unwrap();
+        let t_grow = raw_transfer(Direction::Upload, local.clone(), "/target.bin", true);
+        let err = upload::upload_file(
+            None,
+            client,
+            &t_grow,
+            &Cancel::new(),
+            &local,
+            "/target.bin",
+            &stale_meta,
+            false,
+        )
+        .await
+        .unwrap_err()
+        .into_inner();
+        assert!(
+            matches!(err, SftpError::Failed { side: Side::Local, ref message, .. } if message.contains("10240") && message.contains("8192")),
+            "{err:?}"
+        );
+        assert_eq!(fs.read("/target.bin").unwrap(), b"OLD-REMOTE");
+        let p = t_grow
+            .lock()
+            .part
+            .as_ref()
+            .and_then(|p| p.remote_part().map(str::to_string));
+        if let Some(p) = p {
+            let _ = client.remove(&p).await;
+        }
+
+        // 4. 非零续传偏移：预期 8192、起点 2048，实际截短到 3072（只再写 1024）应按绝对结束位置 3072 失败
+        std::fs::write(&local, &full[..3072]).unwrap();
+        let part_name = "/target.bin.termlet-part";
+        fs.put(part_name, &full[..2048]);
+        let t_off = raw_transfer(Direction::Upload, local.clone(), "/target.bin", true);
+        t_off.set_part(Some(Partial {
+            local: local.clone(),
+            remote: "/target.bin".into(),
+            part: PartPath::Remote(part_name.into()),
+            size: 8192,
+            mtime: upload::local_mtime(&stale_meta),
+            safe: 2048,
+            file: None,
+        }));
+        let err = upload::upload_file(
+            None,
+            client,
+            &t_off,
+            &Cancel::new(),
+            &local,
+            "/target.bin",
+            &stale_meta,
+            true,
+        )
+        .await
+        .unwrap_err()
+        .into_inner();
+        assert!(
+            matches!(err, SftpError::Failed { side: Side::Local, ref message, .. } if message.contains("3072") && message.contains("8192")),
+            "不应二次叠加起点：{err:?}"
+        );
+        assert_eq!(fs.read("/target.bin").unwrap(), b"OLD-REMOTE");
+        assert_eq!(t_off.lock().part.as_ref().unwrap().safe, 0);
+
+        // 对照：恢复到完整 8192 字节，从 2048 续传余下 6144 字节应成功
+        std::fs::write(&local, &full).unwrap();
+        fs.put(part_name, &full[..2048]);
+        t_off.set_safe(2048);
+        upload::upload_file(
+            None,
+            client,
+            &t_off,
+            &Cancel::new(),
+            &local,
+            "/target.bin",
+            &stale_meta,
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(fs.read("/target.bin").unwrap(), full);
+
+        // 5. 正常空文件：长度为 0 时应正常成功
+        let empty = tmp.path().join("empty.bin");
+        std::fs::write(&empty, b"").unwrap();
+        let empty_meta = std::fs::metadata(&empty).unwrap();
+        let t_empty = raw_transfer(Direction::Upload, empty.clone(), "/empty.bin", true);
+        upload::upload_file(
+            None,
+            client,
+            &t_empty,
+            &Cancel::new(),
+            &empty,
+            "/empty.bin",
+            &empty_meta,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(fs.read("/empty.bin").unwrap(), b"");
+
+        // 6. 经任务管理器完整流程：上传 4 MiB 文件（超过读写流水线缓冲）中途截短到 2 MiB -> 失败且旧远端保留；
+        //    恢复完整文件后重试（即使保持原 mtime）-> 从头重传成功。
+        let big_path = tmp.path().join("big-trunc.bin");
+        let big_data = random_bytes(4 * 1024 * 1024);
+        std::fs::write(&big_path, &big_data).unwrap();
+        let orig_mtime = std::fs::metadata(&big_path).unwrap().modified().unwrap();
+        fs.put("/big-trunc.bin", b"KEEP-OLD");
+        let hold = fs.hold_next_write();
+        let views = m.upload(&s, up(&big_path, true)).await.unwrap();
+        let id = views[0].id.clone();
+        hold.wait_entered().await;
+        // 截短文件让后续读块提前 EOF
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&big_path)
+            .unwrap();
+        f.set_len(2 * 1024 * 1024).unwrap();
+        drop(f);
+        hold.release();
+        let failed = wait_finished(&m, &id).await;
+        assert_eq!(failed.state, TransferState::Failed, "{failed:?}");
+        assert_eq!(fs.read("/big-trunc.bin").unwrap(), b"KEEP-OLD");
+
+        // 恢复原文件并还原 mtime 后重试
+        let restored = random_bytes(4 * 1024 * 1024);
+        std::fs::write(&big_path, &restored).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&big_path)
+            .unwrap()
+            .set_modified(orig_mtime)
+            .unwrap();
+        m.resume(&id, ResumeOptions::default()).unwrap();
+        let ok = wait_finished(&m, &id).await;
+        assert_eq!(ok.state, TransferState::Done, "{ok:?}");
+        assert_eq!(fs.read("/big-trunc.bin").unwrap(), restored);
+
+        m.close_all().await;
+    });
+}
+
+// FT-03：SFTP 下载提前 EOF 时拒绝提交，覆盖模式保留本地旧文件、另存模式不发布短文件；
+// 非零续传偏移、空文件、未知长度、活跃增长文件、受限短块及恢复后重试全部符合预期。
+#[test]
+fn download_rejects_short_read_and_handles_edge_cases() {
+    use russh_sftp::protocol::FileAttributes;
+
+    use crate::sftp::cancel::Cancel;
+    use crate::sftp::client::size_attrs;
+    use crate::sftp::names::local_part;
+    use crate::sftp::os::file_id_of;
+    use crate::sftp::transfer::download::{self, Source};
+    use crate::sftp::transfer::{PartPath, Partial};
+
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let s2 = open_mem(&m, &fs, "w2").await;
+        let client_arc = s.client();
+        let client = client_arc.as_ref();
+        let tmp = tempfile::tempdir().unwrap();
+
+        // 1. 覆盖模式（模拟 CLI / MCP / 批量）：取 8192 字节属性后远端截短到 3072 字节 -> 失败，旧本地不变，无残留临时文件
+        let full = random_bytes(8192);
+        fs.put("/r.bin", &full);
+        let stale_attrs = client.stat("/r.bin").await.unwrap();
+        s2.client()
+            .setstat("/r.bin", size_attrs(3072))
+            .await
+            .unwrap();
+        let local = tmp.path().join("r.bin");
+        std::fs::write(&local, b"OLD-LOCAL").unwrap();
+
+        let t = raw_transfer(Direction::Download, local.clone(), "/r.bin", true);
+        let err = download::download_from(
+            Source::Sftp(client),
+            &t,
+            &Cancel::new(),
+            "/r.bin",
+            &local,
+            &stale_attrs,
+            false,
+        )
+        .await
+        .unwrap_err()
+        .into_inner();
+        match &err {
+            SftpError::Failed {
+                side: Side::Remote,
+                path,
+                message,
+            } => {
+                assert_eq!(path, "/r.bin");
+                assert!(
+                    message.contains("3072") && message.contains("8192"),
+                    "{err:?}"
+                );
+            }
+            other => panic!("期望远端侧长度错误，实际：{other:?}"),
+        }
+        assert_eq!(std::fs::read(&local).unwrap(), b"OLD-LOCAL");
+        let leaked: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(PART_SUFFIX))
+            .collect();
+        assert!(leaked.is_empty(), "不应残留临时文件：{leaked:?}");
+
+        // 2. 非零续传偏移：预期 8192、起点 2048，远端只剩 3072 -> 按绝对结束位置 3072 失败
+        let local_res = tmp.path().join("res.bin");
+        std::fs::write(&local_res, b"OLD-RES").unwrap();
+        let part_path = local_part(&local_res);
+        std::fs::write(&part_path, &full[..2048]).unwrap();
+        let id = file_id_of(&std::fs::File::open(&part_path).unwrap());
+        let t_off = raw_transfer(Direction::Download, local_res.clone(), "/r.bin", false);
+        t_off.lock().target = Some(local_res.clone());
+        t_off.set_part(Some(Partial {
+            local: local_res.clone(),
+            remote: "/r.bin".into(),
+            part: PartPath::Local(part_path.clone()),
+            size: 8192,
+            mtime: stale_attrs.mtime.unwrap_or(0) as i64,
+            safe: 2048,
+            file: id,
+        }));
+        let err = download::download_from(
+            Source::Sftp(client),
+            &t_off,
+            &Cancel::new(),
+            "/r.bin",
+            &local_res,
+            &stale_attrs,
+            true,
+        )
+        .await
+        .unwrap_err()
+        .into_inner();
+        assert!(
+            matches!(err, SftpError::Failed { side: Side::Remote, ref message, .. } if message.contains("3072") && message.contains("8192")),
+            "{err:?}"
+        );
+        assert_eq!(std::fs::read(&local_res).unwrap(), b"OLD-RES");
+        assert!(!part_path.exists(), "失效的本机临时文件应被清理");
+
+        // 对照：恢复远端为 8192 字节，从 2048 续传余下 6144 字节应成功（覆盖模式）
+        fs.put("/r.bin", &full);
+        let ok_attrs = client.stat("/r.bin").await.unwrap();
+        std::fs::write(&part_path, &full[..2048]).unwrap();
+        let id2 = file_id_of(&std::fs::File::open(&part_path).unwrap());
+        let t_ok = raw_transfer(Direction::Download, local_res.clone(), "/r.bin", true);
+        t_ok.set_part(Some(Partial {
+            local: local_res.clone(),
+            remote: "/r.bin".into(),
+            part: PartPath::Local(part_path.clone()),
+            size: 8192,
+            mtime: ok_attrs.mtime.unwrap_or(0) as i64,
+            safe: 2048,
+            file: id2,
+        }));
+        download::download_from(
+            Source::Sftp(client),
+            &t_ok,
+            &Cancel::new(),
+            "/r.bin",
+            &local_res,
+            &ok_attrs,
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(&local_res).unwrap(), full);
+
+        // 3. 正向对照：正常空文件、大小缺失但有数据、增长中的日志文件、受限短块补齐
+        fs.put("/zero.bin", b"");
+        let zero_attrs = client.stat("/zero.bin").await.unwrap();
+        let zero_local = tmp.path().join("zero.bin");
+        let t_zero = raw_transfer(Direction::Download, zero_local.clone(), "/zero.bin", true);
+        download::download_from(
+            Source::Sftp(client),
+            &t_zero,
+            &Cancel::new(),
+            "/zero.bin",
+            &zero_local,
+            &zero_attrs,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(&zero_local).unwrap(), b"");
+
+        let unknown_data = random_bytes(4096);
+        fs.put("/unknown.bin", &unknown_data);
+        let mut unknown_attrs = client.stat("/unknown.bin").await.unwrap();
+        unknown_attrs.size = None;
+        let unknown_local = tmp.path().join("unknown.bin");
+        let t_unk = raw_transfer(
+            Direction::Download,
+            unknown_local.clone(),
+            "/unknown.bin",
+            true,
+        );
+        download::download_from(
+            Source::Sftp(client),
+            &t_unk,
+            &Cancel::new(),
+            "/unknown.bin",
+            &unknown_local,
+            &unknown_attrs,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(&unknown_local).unwrap(), unknown_data);
+
+        let grown_data = random_bytes(5000);
+        fs.put("/growing.log", &grown_data);
+        let grown_attrs = FileAttributes {
+            size: Some(4096),
+            ..client.stat("/growing.log").await.unwrap()
+        };
+        let grown_local = tmp.path().join("growing.log");
+        let t_grow = raw_transfer(
+            Direction::Download,
+            grown_local.clone(),
+            "/growing.log",
+            true,
+        );
+        download::download_from(
+            Source::Sftp(client),
+            &t_grow,
+            &Cancel::new(),
+            "/growing.log",
+            &grown_local,
+            &grown_attrs,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(&grown_local).unwrap(), grown_data);
+
+        fs.cap_reads(Some(512));
+        let cap_local = tmp.path().join("capped.bin");
+        let t_cap = raw_transfer(Direction::Download, cap_local.clone(), "/r.bin", true);
+        download::download_from(
+            Source::Sftp(client),
+            &t_cap,
+            &Cancel::new(),
+            "/r.bin",
+            &cap_local,
+            &ok_attrs,
+            false,
+        )
+        .await
+        .unwrap();
+        fs.cap_reads(None);
+        assert_eq!(std::fs::read(&cap_local).unwrap(), full);
+
+        // 4. 经任务管理器（桌面非覆盖另存模式）注入读前截短：不发布原名或编号短文件；恢复后重试完整下载
+        let desk_dir = tempfile::tempdir().unwrap();
+        let live_data = random_bytes(8192);
+        fs.put("/live.bin", &live_data);
+        let hold = fs.hold_next_read();
+        let views = m
+            .download(
+                &s,
+                DownloadRequest {
+                    remote_paths: vec!["/live.bin".into()],
+                    local_dir: desk_dir.path().to_path_buf(),
+                },
+            )
+            .await
+            .unwrap();
+        let dl_id = views[0].id.clone();
+        hold.wait_entered().await;
+        // 通过另一会话原地截短同一文件节点，再放行读取
+        s2.client()
+            .setstat("/live.bin", size_attrs(3072))
+            .await
+            .unwrap();
+        hold.release();
+        let failed = wait_finished(&m, &dl_id).await;
+        assert_eq!(failed.state, TransferState::Failed, "{failed:?}");
+        let entries: Vec<_> = std::fs::read_dir(desk_dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            entries.is_empty(),
+            "桌面模式截短失败不得发布正式或编号短文件，也不应残留临时文件：{entries:?}"
+        );
+
+        // 恢复远端文件后重试下载：完整落盘
+        fs.put("/live.bin", &live_data);
+        m.resume(&dl_id, ResumeOptions::default()).unwrap();
+        let ok = wait_finished(&m, &dl_id).await;
+        assert_eq!(ok.state, TransferState::Done, "{ok:?}");
+        assert_eq!(
+            std::fs::read(desk_dir.path().join("live.bin")).unwrap(),
+            live_data
+        );
+
+        m.close_all().await;
+    });
+}
+
+// 单文件接口（CLI / MCP / 批量任务复用 put_with 与 get_with）：提前 EOF 失败时保留原有目标并删掉一次性临时文件。
+#[test]
+fn single_put_and_get_clean_temp_on_short_read() {
+    use crate::sftp::backend::Backend;
+    use crate::sftp::cancel::Cancel;
+    use crate::sftp::client::size_attrs;
+    use crate::sftp::single;
+
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let s2 = open_mem(&m, &fs, "w2").await;
+        let backend = Backend::Sftp(s.client());
+        let tmp = tempfile::tempdir().unwrap();
+
+        // put_with：取 8192 字节元数据后截短到 3072 -> 失败、远端旧文件不变、远程临时文件已清理
+        let local_up = tmp.path().join("cli-up.bin");
+        let full = random_bytes(8192);
+        std::fs::write(&local_up, &full).unwrap();
+        let stale_meta = std::fs::metadata(&local_up).unwrap();
+        std::fs::write(&local_up, &full[..3072]).unwrap();
+        fs.put("/cli-up.bin", b"OLD-REMOTE");
+        let err = single::put_with(
+            &backend,
+            &local_up,
+            "/cli-up.bin",
+            &stale_meta,
+            &Cancel::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, SftpError::Failed { side: Side::Local, ref message, .. } if message.contains("3072") && message.contains("8192")),
+            "{err:?}"
+        );
+        assert_eq!(fs.read("/cli-up.bin").unwrap(), b"OLD-REMOTE");
+        assert!(
+            remote_names(&fs, "/", PART_SUFFIX).is_empty(),
+            "put_with 失败后应删掉远程临时文件"
+        );
+
+        // get_with：读被挂起后远端原地截短 -> 失败、本机旧文件不变、本机临时文件已清理
+        fs.put("/cli-dl.bin", &full);
+        let local_dl = tmp.path().join("cli-dl.bin");
+        std::fs::write(&local_dl, b"OLD-LOCAL").unwrap();
+        let hold = fs.hold_next_read();
+        let backend_dl = backend.clone();
+        let dl_path = local_dl.clone();
+        let task = crate::runtime::spawn(async move {
+            single::get_with(&backend_dl, "/cli-dl.bin", &dl_path, &Cancel::new()).await
+        });
+        hold.wait_entered().await;
+        s2.client()
+            .setstat("/cli-dl.bin", size_attrs(3072))
+            .await
+            .unwrap();
+        hold.release();
+        let err = task.await.unwrap().unwrap_err();
+        assert!(
+            matches!(err, SftpError::Failed { side: Side::Remote, ref message, .. } if message.contains("3072") && message.contains("8192")),
+            "{err:?}"
+        );
+        assert_eq!(std::fs::read(&local_dl).unwrap(), b"OLD-LOCAL");
+        let leaked: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(PART_SUFFIX))
+            .collect();
+        assert!(
+            leaked.is_empty(),
+            "get_with 失败后应删掉本机临时文件：{leaked:?}"
+        );
+
+        m.close_all().await;
+    });
+}
