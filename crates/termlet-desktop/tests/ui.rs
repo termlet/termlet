@@ -9,12 +9,27 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, ScrollDelta, SharedString, TestAppContext,
     WindowBounds, WindowOptions, point, px, size,
 };
+use termlet_core::keymap::{self, KeyAction, KeyOs, KeyPreset};
 use termlet_core::model::{Group, Host, Snippet};
 use termlet_core::store::Position;
 use termlet_core::usage::Feature;
 use termlet_core::vault::MemoryKeyStore;
 use termlet_desktop::i18n::{self, Language};
 use termlet_desktop::{AppState, Workspace};
+
+/// 当前系统的默认快捷键（第一个）。
+fn default_key(action: KeyAction) -> &'static str {
+    action.defaults(KeyOs::current())[0]
+}
+
+/// 关闭当前 Tab 的固定快捷键。
+fn close_tab_key() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-shift-w"
+    }
+}
 
 fn open_workspace(cx: &mut TestAppContext) -> AnyWindowHandle {
     open_workspace_view(cx).0
@@ -143,7 +158,7 @@ fn settings_tab_validates_saves_and_discards(cx: &mut TestAppContext) {
         window.click("settings-nav-terminal", cx);
         window.render_frame(cx);
         window.click("settings-font-size", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("99", cx);
         window.click("settings-save", cx);
         window.render_frame(cx);
@@ -161,7 +176,7 @@ fn settings_tab_validates_saves_and_discards(cx: &mut TestAppContext) {
 
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-font-size", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("16", cx);
         window.click("settings-save", cx);
         window.render_frame(cx);
@@ -218,6 +233,9 @@ fn settings_tab_validates_saves_and_discards(cx: &mut TestAppContext) {
 fn custom_shortcut_replaces_the_default(cx: &mut TestAppContext) {
     let handle = open_workspace(cx);
     i18n::set_language(Language::ZhCn);
+    let os = KeyOs::current();
+    let orig = KeyAction::CommandPalette.defaults(os)[0];
+    let remove_id = SharedString::from(format!("key-remove-commandPalette-{orig}"));
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("open-settings", cx);
@@ -227,7 +245,7 @@ fn custom_shortcut_replaces_the_default(cx: &mut TestAppContext) {
         // 命令面板在“窗口”组：往下滚到看得见为止
         for _ in 0..40 {
             if window
-                .try_find("key-remove-commandPalette-ctrl-shift-p")
+                .try_find(remove_id.clone())
                 .is_some_and(|row| row.visible())
             {
                 break;
@@ -239,8 +257,8 @@ fn custom_shortcut_replaces_the_default(cx: &mut TestAppContext) {
             );
             window.render_frame(cx);
         }
-        // 命令面板：去掉默认的 Ctrl+Shift+P，录入 Ctrl+Alt+K
-        window.click("key-remove-commandPalette-ctrl-shift-p", cx);
+        // 命令面板：去掉默认的组合，录入 Ctrl+Alt+K
+        window.click(remove_id.clone(), cx);
         window.render_frame(cx);
         window.click("key-add-commandPalette", cx);
         window.render_frame(cx);
@@ -260,7 +278,8 @@ fn custom_shortcut_replaces_the_default(cx: &mut TestAppContext) {
     .unwrap();
     // 存储的变更事件经异步任务转发，之后才重新注册快捷键
     cx.run_until_parked();
-    let saved = cx.update(|cx| AppState::store(cx).settings().keybindings.bindings);
+    let saved = cx
+        .update(|cx| keymap::bindings_of(&AppState::store(cx).settings().keybindings, os).clone());
     assert_eq!(
         saved.get("commandPalette").map(Vec::as_slice),
         Some(&["ctrl-alt-k".to_string()][..])
@@ -268,7 +287,7 @@ fn custom_shortcut_replaces_the_default(cx: &mut TestAppContext) {
 
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("ctrl-shift-p", cx);
+        window.press(orig, cx);
         window.render_frame(cx);
         assert!(
             window.try_find("command-palette").is_none(),
@@ -288,6 +307,19 @@ fn custom_shortcut_replaces_the_default(cx: &mut TestAppContext) {
 fn xshell_key_preset_is_saved_and_works(cx: &mut TestAppContext) {
     let handle = open_workspace(cx);
     i18n::set_language(Language::ZhCn);
+    if !KeyPreset::available(KeyOs::current()) {
+        // macOS 按设计不提供键位方案
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("open-settings", cx);
+            window.render_frame(cx);
+            window.click("settings-nav-shortcuts", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("key-preset-xshell").is_none());
+        })
+        .unwrap();
+        return;
+    }
     start_local_terminal(cx, handle);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -313,12 +345,7 @@ fn xshell_key_preset_is_saved_and_works(cx: &mut TestAppContext) {
     // 关掉设置 Tab（保存后没有修改，直接关），回到终端
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let close = if cfg!(target_os = "macos") {
-            "cmd-w"
-        } else {
-            "ctrl-shift-w"
-        };
-        window.press(close, cx);
+        window.press(close_tab_key(), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -391,7 +418,7 @@ fn local_terminal_opens_and_search_bar_toggles(cx: &mut TestAppContext) {
         assert!(window.try_find("terminal").is_some(), "应打开终端 Tab");
 
         window.click("terminal", cx);
-        window.press("ctrl-shift-f", cx);
+        window.press(default_key(KeyAction::Search), cx);
         window.render_frame(cx);
         assert!(window.try_find("search-close").is_some(), "应打开查找栏");
 
@@ -511,7 +538,7 @@ fn closing_a_local_terminal_asks_first(cx: &mut TestAppContext) {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click("terminal", cx);
-            window.press("ctrl-shift-w", cx);
+            window.press(close_tab_key(), cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -555,7 +582,7 @@ fn duplicate_session_and_reopen_confirmation(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("terminal", cx);
-        window.press("ctrl-shift-d", cx);
+        window.press(default_key(KeyAction::Duplicate), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -567,9 +594,9 @@ fn duplicate_session_and_reopen_confirmation(cx: &mut TestAppContext) {
             "复制会话新开一个 Tab"
         );
 
-        // 会话还在时 Ctrl+Shift+R 先确认
+        // 会话还在时重新连接先确认
         window.click("terminal", cx);
-        window.press("ctrl-shift-r", cx);
+        window.press(default_key(KeyAction::Reconnect), cx);
         window.render_frame(cx);
         assert!(window.try_find("ok").is_some(), "应弹出确认框");
     })
@@ -773,7 +800,7 @@ fn command_palette_filters_and_runs(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("ctrl-shift-p", cx);
+        window.press(default_key(KeyAction::CommandPalette), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -807,7 +834,7 @@ fn split_right_opens_a_pane_beside(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("terminal", cx);
-        window.press("alt-shift-=", cx);
+        window.press(default_key(KeyAction::SplitRight), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -843,7 +870,7 @@ fn workspace_saves_layout_and_reopens_it(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("terminal", cx);
-        window.press("alt-shift-=", cx);
+        window.press(default_key(KeyAction::SplitRight), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -910,7 +937,7 @@ fn command_picker_fills_params_and_sends(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("terminal", cx);
-        window.press("ctrl-shift-space", cx);
+        window.press(default_key(KeyAction::CommandPicker), cx);
         window.render_frame(cx);
         assert!(
             window.try_find("command-picker").is_some(),
@@ -1007,7 +1034,7 @@ fn scheme_picker_previews_reverts_and_applies(cx: &mut TestAppContext) {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click("terminal", cx);
-            window.press("ctrl-shift-p", cx);
+            window.press(default_key(KeyAction::CommandPalette), cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -1841,7 +1868,7 @@ fn sync_input_tiles_terminals_and_types_into_all(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("terminal", cx);
-        window.press("ctrl-shift-d", cx);
+        window.press(default_key(KeyAction::Duplicate), cx);
     })
     .unwrap();
     wait_until(cx, handle, "两个终端都启动", |_, cx| {
@@ -1851,7 +1878,7 @@ fn sync_input_tiles_terminals_and_types_into_all(cx: &mut TestAppContext) {
     wait_until(cx, handle, "开启同步输入", |window, cx| {
         if workspace.read(cx).synced_terminals().is_none() {
             window.click("terminal", cx);
-            window.press("ctrl-shift-i", cx);
+            window.press(default_key(KeyAction::MultiExec), cx);
         }
         workspace.read(cx).synced_terminals().is_some()
     });
@@ -1922,7 +1949,7 @@ fn snippet_bar_sends_to_the_terminal_and_filters_by_group(cx: &mut TestAppContex
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("snippet-bar").is_none(), "默认不显示");
-        window.press("ctrl-shift-p", cx);
+        window.press(default_key(KeyAction::CommandPalette), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1983,7 +2010,7 @@ fn compose_bar_sends_to_all_terminals(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("terminal", cx);
-        window.press("ctrl-shift-d", cx);
+        window.press(default_key(KeyAction::Duplicate), cx);
     })
     .unwrap();
     wait_until(cx, handle, "两个终端都启动", |_, cx| {
@@ -1991,7 +2018,7 @@ fn compose_bar_sends_to_all_terminals(cx: &mut TestAppContext) {
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("ctrl-shift-m", cx);
+        window.press(default_key(KeyAction::Compose), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -2085,7 +2112,7 @@ fn compose_bar_runs_and_compares_on_ssh_terminals(cx: &mut TestAppContext) {
             == 2
     });
     cx.update_window(handle, |_, window, cx| {
-        window.press("ctrl-shift-m", cx);
+        window.press(default_key(KeyAction::Compose), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -2432,7 +2459,7 @@ fn sync_input_continues_after_cancelling_a_paste(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("terminal", cx);
-        window.press("ctrl-shift-d", cx);
+        window.press(default_key(KeyAction::Duplicate), cx);
     })
     .unwrap();
     wait_until(cx, handle, "两个终端都启动", |_, cx| {
@@ -2441,7 +2468,7 @@ fn sync_input_continues_after_cancelling_a_paste(cx: &mut TestAppContext) {
     wait_until(cx, handle, "开启同步输入", |window, cx| {
         if workspace.read(cx).synced_terminals().is_none() {
             window.click("terminal", cx);
-            window.press("ctrl-shift-i", cx);
+            window.press(default_key(KeyAction::MultiExec), cx);
         }
         workspace.read(cx).synced_terminals().is_some()
     });
@@ -2451,7 +2478,7 @@ fn sync_input_continues_after_cancelling_a_paste(cx: &mut TestAppContext) {
     ));
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("ctrl-shift-v", cx);
+        window.press(default_key(KeyAction::Paste), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -2516,7 +2543,7 @@ fn command_picker_ignores_keys_outside_it(cx: &mut TestAppContext) {
     });
     cx.update_window(handle, |_, window, cx| {
         window.press("enter", cx);
-        window.press("ctrl-shift-space", cx);
+        window.press(default_key(KeyAction::CommandPicker), cx);
         window.render_frame(cx);
         assert!(window.try_find("command-picker").is_some());
         // 选择器上面又弹出一个对话框（命令行工具的批准框等）：焦点在它上面（宽度与这里无关，直接用 gpui-kit 的）
@@ -2716,6 +2743,13 @@ fn host_dialog_keeps_spaces_around_the_password(cx: &mut TestAppContext) {
 fn shortcut_recording_rejects_fixed_keys_and_stops_on_leaving_the_page(cx: &mut TestAppContext) {
     let handle = open_workspace(cx);
     i18n::set_language(Language::ZhCn);
+    let os = KeyOs::current();
+    let fixed = if os.is_mac() {
+        "alt-cmd-left"
+    } else {
+        "alt-left"
+    };
+    let fixed_id = SharedString::from(format!("key-remove-commandPalette-{fixed}"));
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("open-settings", cx);
@@ -2736,16 +2770,12 @@ fn shortcut_recording_rejects_fixed_keys_and_stops_on_leaving_the_page(cx: &mut 
             );
             window.render_frame(cx);
         }
-        // Alt+←（切换分屏）是固定的快捷键：不录入
+        // Alt+←（macOS 上 ⌥⌘←，切换分屏）是固定的快捷键：不录入
         window.click("key-add-commandPalette", cx);
         window.render_frame(cx);
-        window.press("alt-left", cx);
+        window.press(fixed, cx);
         window.render_frame(cx);
-        assert!(
-            window
-                .try_find("key-remove-commandPalette-alt-left")
-                .is_none()
-        );
+        assert!(window.try_find(fixed_id).is_none());
         // 没有占用的组合照常录入
         window.click("key-add-commandPalette", cx);
         window.render_frame(cx);
@@ -2774,10 +2804,16 @@ fn shortcut_recording_rejects_fixed_keys_and_stops_on_leaving_the_page(cx: &mut 
     })
     .unwrap();
     cx.run_until_parked();
-    let saved = cx.update(|cx| AppState::store(cx).settings().keybindings.bindings);
+    let saved = cx
+        .update(|cx| keymap::bindings_of(&AppState::store(cx).settings().keybindings, os).clone());
     assert_eq!(
         saved.get("commandPalette").map(Vec::as_slice),
-        Some(&["ctrl-shift-p".to_string(), "ctrl-alt-j".to_string()][..])
+        Some(
+            &[
+                KeyAction::CommandPalette.defaults(os)[0].to_string(),
+                "ctrl-alt-j".to_string()
+            ][..]
+        )
     );
 }
 
@@ -2821,7 +2857,7 @@ fn ctrl_shift_n_opens_a_new_window(cx: &mut TestAppContext) {
     let handle = open_workspace(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("ctrl-shift-n", cx);
+        window.press(default_key(KeyAction::NewWindow), cx);
     })
     .unwrap();
     cx.run_until_parked();

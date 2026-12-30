@@ -239,14 +239,14 @@ fn hits_switch_tabs_and_open_parts(cx: &mut TestAppContext) {
     );
 }
 
-// Ctrl+F 到搜索框
+// Ctrl+F（macOS 上 ⌘F）到搜索框
 #[gpui_kit::test]
 fn ctrl_f_focuses_the_search_box(cx: &mut TestAppContext) {
     let handle = open_workspace(cx);
     let form = open_settings(cx, handle);
     cx.update_window(handle, |_, window, cx| {
         window.click(Page::About.nav_id(), cx);
-        window.press("ctrl-f", cx);
+        window.press("secondary-f", cx);
         window.input("字体", cx);
     })
     .unwrap();

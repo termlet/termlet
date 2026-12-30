@@ -134,7 +134,7 @@ fn editor_opens_and_saves_utf16_files(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("sftp-path", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input(&dir, cx);
         window.press("enter", cx);
     })
@@ -161,7 +161,12 @@ fn editor_opens_and_saves_utf16_files(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         editor.read(cx).focus_handle(cx).focus(window, cx);
-        window.press("ctrl-home", cx);
+        let move_to_start = if cfg!(target_os = "macos") {
+            "cmd-up"
+        } else {
+            "ctrl-home"
+        };
+        window.press(move_to_start, cx);
         window.input("# ", cx);
     })
     .unwrap();

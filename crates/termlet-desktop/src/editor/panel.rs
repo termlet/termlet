@@ -945,13 +945,18 @@ mod tests {
     #[gpui_kit::test]
     fn pasted_line_breaks_follow_the_file(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
+        let move_to_end = if cfg!(target_os = "macos") {
+            "cmd-down"
+        } else {
+            "ctrl-end"
+        };
         let (handle, state, eol) = open_text(cx, "a\r\nb");
         cx.write_to_clipboard(ClipboardItem::new_string("x\r\ny\r\n".into()));
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click("editor", cx);
-            window.press("ctrl-end", cx);
-            window.press("ctrl-v", cx);
+            window.press(move_to_end, cx);
+            window.press("secondary-v", cx);
         })
         .unwrap();
         cx.read(|cx| {
@@ -966,8 +971,8 @@ mod tests {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click("editor", cx);
-            window.press("ctrl-end", cx);
-            window.press("ctrl-v", cx);
+            window.press(move_to_end, cx);
+            window.press("secondary-v", cx);
         })
         .unwrap();
         cx.read(|cx| assert_eq!(state.read(cx).text().to_string(), "a\r\nb\ncx\r\ny"));

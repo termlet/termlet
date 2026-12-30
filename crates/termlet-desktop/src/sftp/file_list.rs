@@ -2186,7 +2186,7 @@ mod tests {
         cx.update_window(handle, |_, window, cx| {
             window.double_click("test-list-parent", cx);
             // 全选不含“..”
-            window.press("ctrl-a", cx);
+            window.press("secondary-a", cx);
         })
         .unwrap();
         assert_eq!(events.borrow().as_slice(), ["up"], "双击“..”回到上一级");
@@ -2217,9 +2217,9 @@ mod tests {
         );
         cx.update_window(handle, |_, window, cx| {
             window.click("test-list-row-src", cx);
-            window.press("ctrl-a", cx);
-            // Ctrl+Alt+H：这一栏不再显示隐藏的文件
-            window.press("ctrl-alt-h", cx);
+            window.press("secondary-a", cx);
+            // 切换隐藏文件（Windows/Linux 上 Ctrl+Alt+H，macOS 上 ⇧⌘.）
+            window.press(toggle_hidden_combo(cx.platform_info().os), cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -2295,13 +2295,18 @@ mod tests {
         press(cx, handle, &list, &["enter"]);
         assert_eq!(events.borrow().as_slice(), ["up"]);
 
-        // End、Shift+↑ 连续选择；Ctrl+↑ 只移动当前行，Ctrl+空格加上它
+        // End、Shift+↑ 连续选择；移动当前行不改选择，再按空格加上它（macOS 上用 Option）
         press(cx, handle, &list, &["end", "shift-up"]);
         assert_eq!(selected(&list, cx), names(&["a.txt", "b.txt"]));
-        press(cx, handle, &list, &["ctrl-up"]);
+        let (cursor_up, toggle_cursor) = if cfg!(target_os = "macos") {
+            ("alt-up", "alt-space")
+        } else {
+            ("ctrl-up", "ctrl-space")
+        };
+        press(cx, handle, &list, &[cursor_up]);
         assert_eq!(cursor(&list, cx).as_deref(), Some("src"));
         assert_eq!(selected(&list, cx), names(&["a.txt", "b.txt"]));
-        press(cx, handle, &list, &["ctrl-space"]);
+        press(cx, handle, &list, &[toggle_cursor]);
         assert_eq!(selected(&list, cx), names(&["src", "a.txt", "b.txt"]));
         // Home 到“..”；PageDown 到底（行数少于一页）
         press(cx, handle, &list, &["home"]);
@@ -2309,13 +2314,18 @@ mod tests {
         press(cx, handle, &list, &["pagedown"]);
         assert_eq!(selected(&list, cx), names(&["b.txt"]));
 
-        // F7 新建文件夹、Ctrl+L / Alt+D 编辑路径交给所在的栏
+        // F7 新建文件夹、Ctrl+L / Alt+D（macOS 上 ⌘L）编辑路径交给所在的栏
         events.borrow_mut().clear();
-        press(cx, handle, &list, &["f7", "ctrl-l", "alt-d"]);
-        assert_eq!(
-            events.borrow().as_slice(),
-            ["new_folder", "focus_path", "focus_path"]
-        );
+        if cfg!(target_os = "macos") {
+            press(cx, handle, &list, &["f7", "cmd-l"]);
+            assert_eq!(events.borrow().as_slice(), ["new_folder", "focus_path"]);
+        } else {
+            press(cx, handle, &list, &["f7", "ctrl-l", "alt-d"]);
+            assert_eq!(
+                events.borrow().as_slice(),
+                ["new_folder", "focus_path", "focus_path"]
+            );
+        }
     }
 
     #[gpui_kit::test]
@@ -2436,7 +2446,7 @@ mod tests {
             ]
         };
         cx.update(|cx| list.update(cx, |l, cx| l.set_entries("/w".into(), rows(), true, cx)));
-        press(cx, handle, &list, &["ctrl-f"]);
+        press(cx, handle, &list, &["secondary-f"]);
         assert!(shown(cx, handle, "test-list-filter"));
         assert!(!list_focused(&list, cx, handle), "焦点到了筛选框");
         typed(cx, handle, "log");
@@ -2455,7 +2465,7 @@ mod tests {
         assert_eq!(events.borrow().as_slice(), ["open"]);
         assert!(shown(cx, handle, "test-list-filter"));
         // 全选只选显示着的
-        key(cx, handle, "ctrl-a");
+        key(cx, handle, "secondary-a");
         assert_eq!(
             selected(&list, cx),
             names(&["logs", "access.log", "error.LOG"])
@@ -2474,7 +2484,7 @@ mod tests {
         assert_eq!(visible(&list, cx).len(), 5);
 
         // 再打开时框是空的；没有匹配时说明；筛选框中 Esc 清空并收起，回到列表
-        key(cx, handle, "ctrl-f");
+        key(cx, handle, "secondary-f");
         let input = cx.read(|cx| list.read(cx).filter_input.as_ref().unwrap().0.clone());
         assert_eq!(cx.read(|cx| input.read(cx).value().to_string()), "");
         typed(cx, handle, "zzz");
@@ -2486,7 +2496,7 @@ mod tests {
         assert_eq!(visible(&list, cx).len(), 5);
 
         // 换目录时清空
-        key(cx, handle, "ctrl-f");
+        key(cx, handle, "secondary-f");
         typed(cx, handle, "src");
         assert_eq!(visible(&list, cx), ["src"]);
         cx.update(|cx| list.update(cx, |l, cx| l.set_entries("/x".into(), rows(), true, cx)));
@@ -2506,7 +2516,7 @@ mod tests {
                 l.set_entries("/w".into(), rows.clone(), true, cx)
             })
         });
-        press(cx, handle, &list, &["ctrl-f"]);
+        press(cx, handle, &list, &["secondary-f"]);
         typed(cx, handle, "a");
         assert_eq!(visible(&list, cx), ["a.txt"]);
         // 上传了 c.txt：不匹配，不显示，总数跟着变
@@ -2527,7 +2537,7 @@ mod tests {
         assert_eq!(selected(&list, cx), names(&["new-dir"]));
         assert_eq!(cursor(&list, cx).as_deref(), Some("new-dir"));
         // 筛选 b 时改名为 b2.txt：匹配，保留筛选并选中它
-        press(cx, handle, &list, &["ctrl-f"]);
+        press(cx, handle, &list, &["secondary-f"]);
         typed(cx, handle, "b");
         rows.retain(|r| r.name != "b.txt");
         rows.push(row("b2.txt", false, false));
@@ -2561,7 +2571,7 @@ mod tests {
                 l.set_entries("/w".into(), vec![row("a", false, false)], true, cx)
             })
         });
-        press(cx, handle, &list, &["ctrl-f"]);
+        press(cx, handle, &list, &["secondary-f"]);
         typed(cx, handle, "zz");
         assert!(!shown(cx, handle, "test-list-find"), "所在的栏没有给出");
         cx.update(|cx| list.update(cx, |l, _| l.set_find_in_terminal(|query, _| query != "no")));
@@ -2570,7 +2580,7 @@ mod tests {
             .unwrap();
         assert_eq!(events.borrow().as_slice(), ["find"]);
         // 所在的栏说不能用（如终端在运行全屏程序）时没有
-        press(cx, handle, &list, &["ctrl-f"]);
+        press(cx, handle, &list, &["secondary-f"]);
         typed(cx, handle, "no");
         assert!(!shown(cx, handle, "test-list-find"));
     }

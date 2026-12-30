@@ -533,7 +533,7 @@ mod tests {
             window.render_frame(cx);
             assert!(window.try_find("title-toggle-theme").is_none());
             assert!(window.try_find("title-highlight").is_some());
-            window.press("ctrl-shift-p", cx);
+            window.press("secondary-shift-p", cx);
         })
         .unwrap();
         cx.run_until_parked();

@@ -253,7 +253,7 @@ fn palette_and_settings_switch_the_position(cx: &mut TestAppContext) {
     let palette = |cx: &mut TestAppContext| {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            window.press("ctrl-shift-p", cx);
+            window.press("secondary-shift-p", cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -1106,8 +1106,8 @@ fn keyboard_moves_switches_and_closes(cx: &mut TestAppContext) {
     let (handle, workspace) = open(cx, 1024., 640.);
     set_position(cx, TabPosition::Left);
     let ids = open_terminals(cx, handle, &workspace, 4);
-    // 默认快捷键（Windows、Linux 上是 Ctrl+Shift+J；焦点在终端里也能用）
-    press(cx, handle, "ctrl-shift-j");
+    // 默认快捷键（Windows、Linux 上是 Ctrl+Shift+J，macOS 上是 ⇧⌘J；焦点在终端里也能用）
+    press(cx, handle, "secondary-shift-j");
     assert_eq!(
         list_focus(cx, handle, &workspace),
         (true, Some(Ok(ids[3]))),

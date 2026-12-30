@@ -212,7 +212,12 @@ fn paste_uses_bracketed_mode_and_strips_controls(cx: &mut TestAppContext) {
         window.click("terminal", cx);
         fixture.recorder.take();
         cx.write_to_clipboard(ClipboardItem::new_string("echo a\x1b[201~\nrm".into()));
-        window.press("ctrl-shift-v", cx);
+        let paste = if cfg!(target_os = "macos") {
+            "cmd-v"
+        } else {
+            "ctrl-shift-v"
+        };
+        window.press(paste, cx);
         // 没有开启括号粘贴：换行变回车，夹带的转义序列被去掉
         assert_eq!(fixture.recorder.take(), b"echo a[201~\rrm");
     })
@@ -456,8 +461,13 @@ fn output_is_rendered_and_copyable(cx: &mut TestAppContext) {
     cx.update_window(fixture.window, |_, window, cx| {
         window.render_frame(cx);
         window.click("terminal", cx);
-        window.press("ctrl-shift-a", cx);
-        window.press("ctrl-shift-c", cx);
+        let (select_all, copy) = if cfg!(target_os = "macos") {
+            ("cmd-a", "cmd-c")
+        } else {
+            ("ctrl-shift-a", "ctrl-shift-c")
+        };
+        window.press(select_all, cx);
+        window.press(copy, cx);
         let copied = cx
             .read_from_clipboard()
             .and_then(|item| item.text())
@@ -1161,8 +1171,13 @@ fn replay_view_keeps_the_recorded_grid(cx: &mut TestAppContext) {
         window.click("terminal", cx);
         window.input("ls", cx);
         window.press("enter", cx);
-        window.press("ctrl-shift-a", cx);
-        window.press("ctrl-shift-c", cx);
+        let (select_all, copy) = if cfg!(target_os = "macos") {
+            ("cmd-a", "cmd-c")
+        } else {
+            ("ctrl-shift-a", "ctrl-shift-c")
+        };
+        window.press(select_all, cx);
+        window.press(copy, cx);
         let copied = cx
             .read_from_clipboard()
             .and_then(|item| item.text())

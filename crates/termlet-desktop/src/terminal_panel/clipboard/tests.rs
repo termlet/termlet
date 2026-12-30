@@ -170,7 +170,12 @@ fn programs_on_the_server_write_the_clipboard(cx: &mut TestAppContext) {
     // 有选中内容时 Ctrl+C 复制，不发给服务器
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("ctrl-shift-a", cx);
+        let select_all = if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-shift-a"
+        };
+        window.press(select_all, cx);
         window.press("ctrl-c", cx);
     })
     .unwrap();

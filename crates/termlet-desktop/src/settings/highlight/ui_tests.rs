@@ -428,7 +428,7 @@ fn editor_changes_a_rule(cx: &mut TestAppContext) {
         window.within("highlight-edit-mode").click(0usize, cx);
         window.render_frame(cx);
         window.click("highlight-edit-pattern", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("WARN", cx);
         window.render_frame(cx);
     })
@@ -500,7 +500,7 @@ fn editor_says_what_is_missing_and_deletes(cx: &mut TestAppContext) {
     assert_eq!(problem(cx).as_deref(), Some("正则表达式无效，改好后再点。"));
     cx.update_window(handle, |_, window, cx| {
         window.click("highlight-edit-pattern", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input(r"\bORA-\d{5}\b", cx);
         window.render_frame(cx);
     })
@@ -552,7 +552,7 @@ fn editor_takes_a_custom_color(cx: &mut TestAppContext) {
     choose_color(cx, handle, false, 26);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("#ff8800", cx);
         window.press("enter", cx);
         window.render_frame(cx);
@@ -578,7 +578,7 @@ fn escape_closes_the_editor_after_a_custom_color(cx: &mut TestAppContext) {
     choose_color(cx, handle, false, 26);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("#ff8800", cx);
         window.press("enter", cx);
         window.render_frame(cx);

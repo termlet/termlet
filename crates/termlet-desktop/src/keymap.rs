@@ -333,17 +333,30 @@ pub(crate) mod tests {
                 terminal_panel::KEY_CONTEXT,
                 termlet_terminal::view::KEY_CONTEXT,
             ];
-            assert_eq!(action_for(cx, "ctrl-shift-c", &terminal), Some(Copy.name()));
+            let key_os = current_os(cx);
             assert_eq!(
-                action_for(cx, "shift-insert", &terminal),
+                action_for(cx, KeyAction::Copy.defaults(key_os)[0], &terminal),
+                Some(Copy.name())
+            );
+            assert_eq!(
+                action_for(
+                    cx,
+                    KeyAction::Paste.defaults(key_os).last().unwrap(),
+                    &terminal
+                ),
                 Some(Paste.name())
             );
             assert_eq!(
-                action_for(cx, "ctrl-shift-p", &terminal),
+                action_for(cx, KeyAction::CommandPalette.defaults(key_os)[0], &terminal),
                 Some(OpenCommandPalette.name())
             );
+            let focus_left = if os == OperatingSystem::Mac {
+                "alt-cmd-left"
+            } else {
+                "alt-left"
+            };
             assert_eq!(
-                action_for(cx, "alt-left", &[workspace::KEY_CONTEXT]),
+                action_for(cx, focus_left, &[workspace::KEY_CONTEXT]),
                 Some(workspace::FocusPaneLeft.name())
             );
         });
@@ -352,6 +365,13 @@ pub(crate) mod tests {
     #[gpui_kit::test]
     fn moved_shortcut_works_while_the_terminal_has_focus(cx: &mut TestAppContext) {
         cx.update(|cx| {
+            let os = current_os(cx);
+            let orig = KeyAction::Duplicate.defaults(os)[0];
+            let moved = if os.is_mac() {
+                "cmd-shift-k"
+            } else {
+                "ctrl-shift-k"
+            };
             let mut settings = KeybindingSettings::default();
             apply(&settings, cx);
             let stack = [
@@ -359,33 +379,22 @@ pub(crate) mod tests {
                 terminal_panel::KEY_CONTEXT,
                 termlet_terminal::view::KEY_CONTEXT,
             ];
-            assert_eq!(
-                action_for(cx, "ctrl-shift-d", &stack),
-                Some(DuplicateSession.name())
-            );
-            // 复制会话改为 Ctrl+Shift+K，Ctrl+Shift+D 给工作区层的“向右分屏”
-            settings
-                .bindings
-                .insert("duplicate".into(), vec!["ctrl-shift-k".into()]);
-            settings
-                .bindings
-                .insert("splitRight".into(), vec!["ctrl-shift-d".into()]);
+            assert_eq!(action_for(cx, orig, &stack), Some(DuplicateSession.name()));
+            // 复制会话改到新组合，原组合给工作区层的“向右分屏”
+            let bindings = if os.is_mac() {
+                &mut settings.mac_bindings
+            } else {
+                &mut settings.bindings
+            };
+            bindings.insert("duplicate".into(), vec![moved.into()]);
+            bindings.insert("splitRight".into(), vec![orig.into()]);
             apply(&settings, cx);
-            assert_eq!(
-                action_for(cx, "ctrl-shift-d", &stack),
-                Some(SplitRight.name())
-            );
-            assert_eq!(
-                action_for(cx, "ctrl-shift-k", &stack),
-                Some(DuplicateSession.name())
-            );
+            assert_eq!(action_for(cx, orig, &stack), Some(SplitRight.name()));
+            assert_eq!(action_for(cx, moved, &stack), Some(DuplicateSession.name()));
             // 改回去：原来的绑定重新生效
             apply(&KeybindingSettings::default(), cx);
-            assert_eq!(
-                action_for(cx, "ctrl-shift-d", &stack),
-                Some(DuplicateSession.name())
-            );
-            assert_eq!(action_for(cx, "ctrl-shift-k", &stack), None);
+            assert_eq!(action_for(cx, orig, &stack), Some(DuplicateSession.name()));
+            assert_eq!(action_for(cx, moved, &stack), None);
         });
     }
 

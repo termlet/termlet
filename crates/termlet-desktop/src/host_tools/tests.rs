@@ -2319,14 +2319,19 @@ fn keyboard_moves_opens_menus_and_switches_pages(cx: &mut TestAppContext) {
     press(cx, "escape");
     assert!(focused(cx, list.clone()), "Esc 回到列表");
     assert_eq!(cx.read(|cx| processes.read(cx).query(cx)), "ngi");
-    // Ctrl+F 也到搜索框，Enter 回到列表
-    press(cx, "ctrl-f");
+    // Ctrl+F（macOS 上 ⌘F）也到搜索框，Enter 回到列表
+    press(cx, "secondary-f");
     assert!(!focused(cx, list.clone()));
     press(cx, "enter");
     assert!(focused(cx, list.clone()));
 
     // 切换页：焦点进那一页的列表
-    press(cx, "ctrl-pagedown");
+    let (next_page, prev_page) = if cfg!(target_os = "macos") {
+        ("cmd-}", "cmd-{")
+    } else {
+        ("ctrl-pagedown", "ctrl-pageup")
+    };
+    press(cx, next_page);
     assert_eq!(page_of(cx, &panel), Page::Services);
     let services = cx.read(|cx| panel.read(cx).services()).unwrap();
     let service_list = cx.read(|cx| services.read(cx).list_focus());
@@ -2338,17 +2343,17 @@ fn keyboard_moves_opens_menus_and_switches_pages(cx: &mut TestAppContext) {
     );
     press(cx, "l");
     assert_eq!(events.borrow().last().copied(), Some("logs"));
-    press(cx, "ctrl-pageup");
+    press(cx, prev_page);
     assert_eq!(page_of(cx, &panel), Page::Processes);
     assert!(focused(cx, list.clone()));
-    press(cx, "ctrl-pageup");
-    press(cx, "ctrl-pageup");
+    press(cx, prev_page);
+    press(cx, prev_page);
     assert_eq!(
         page_of(cx, &panel),
         Page::Network,
         "循环：概览的上一页是网络"
     );
-    press(cx, "ctrl-pagedown");
+    press(cx, next_page);
     assert_eq!(page_of(cx, &panel), Page::Overview);
 
     // Esc：焦点还给终端

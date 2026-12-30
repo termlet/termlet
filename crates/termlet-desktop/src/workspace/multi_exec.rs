@@ -1111,16 +1111,17 @@ mod tests {
             })
             .unwrap();
         };
+        let os = termlet_core::keymap::KeyOs::current();
         assert_eq!(focused(cx), Some(2), "最后打开的在前面");
         press(cx, "ctrl-tab");
         assert_eq!(focused(cx), Some(0), "最后一个之后回到第一个");
-        press(cx, "ctrl-alt-2");
+        press(cx, termlet_core::keymap::KeyAction::Tab2.defaults(os)[0]);
         assert_eq!(focused(cx), Some(1));
         press(cx, "ctrl-shift-tab");
         assert_eq!(focused(cx), Some(0));
         press(cx, "ctrl-shift-tab");
         assert_eq!(focused(cx), Some(2), "第一个之前是最后一个");
-        press(cx, "ctrl-alt-9");
+        press(cx, termlet_core::keymap::KeyAction::Tab9.defaults(os)[0]);
         assert_eq!(focused(cx), Some(2), "只有三个 Tab 时第九个不动");
     }
 

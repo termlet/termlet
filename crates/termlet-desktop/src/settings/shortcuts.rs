@@ -1088,7 +1088,9 @@ mod tests {
         search(cx, handle, "Paste");
         assert!(shown(cx, "key-add-paste"), "英文的动作名");
         assert!(!shown(cx, "key-add-copy"));
-        search(cx, handle, "ctrl+shift+c");
+        let os = KeyOs::current();
+        let copy_key = keymap::label_of(KeyAction::Copy.defaults(os)[0], os).to_lowercase();
+        search(cx, handle, &copy_key);
         assert!(shown(cx, "key-add-copy"), "按键");
 
         search(cx, handle, "没有这样的快捷键");

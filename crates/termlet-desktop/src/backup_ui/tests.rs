@@ -135,7 +135,7 @@ fn host_names(cx: &mut TestAppContext) -> Vec<String> {
 /// 在输入框中填入文字（先清空）。
 fn type_into(window: &mut Window, cx: &mut gpui_kit::App, id: &'static str, text: &str) {
     window.click(id, cx);
-    window.press("ctrl-a", cx);
+    window.press("secondary-a", cx);
     window.input(text, cx);
 }
 

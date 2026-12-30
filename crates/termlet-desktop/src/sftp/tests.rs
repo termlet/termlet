@@ -267,7 +267,7 @@ fn keyboard_switches_panes_and_edits_path(cx: &mut TestAppContext) {
         window.press("shift-tab", cx);
         assert!(remote.is_focused(window), "再切回远程栏");
         local.focus(window, cx);
-        window.press("ctrl-l", cx);
+        window.press("secondary-l", cx);
     })
     .unwrap();
     // 列表发出的事件在这次更新结束后才送到本机栏
@@ -306,7 +306,7 @@ fn local_pane_filters_and_selects_the_new_folder(cx: &mut TestAppContext) {
     let (_, local) = cx.read(|cx| panel.read(cx).list_focus(cx));
     cx.update_window(handle, |_, window, cx| {
         local.focus(window, cx);
-        window.press("ctrl-f", cx);
+        window.press("secondary-f", cx);
         assert!(!local.is_focused(window), "焦点到了筛选框");
         window.input("LOG", cx);
     })
@@ -758,7 +758,7 @@ fn root_sftp_uses_the_saved_password(cx: &mut TestAppContext) {
     });
     cx.update_window(handle, |_, window, cx| {
         window.click("sftp-path", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("/root", cx);
         window.press("enter", cx);
     })

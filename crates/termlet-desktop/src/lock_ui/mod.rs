@@ -268,6 +268,9 @@ struct Setup {
     remote: Option<RemoteConfigSource>,
     /// 环境变量 `TERMLET_CRASH_URL` 的值（测试中直接给出接收地址）
     crash_url_env: Option<String>,
+    /// 启动时是否自动检查更新、定时轮询并处理待发送的崩溃报告；[`install_in_memory`] 关掉它，
+    /// 免得 `termlet-io` 线程在严格测试调度器中跨线程唤醒主线程触发非确定性 panic。
+    background_startup: bool,
 }
 
 /// panic 时写崩溃记录（`logs_dir` 为 `DataDir::logs_dir()`）。主会话在初始化日志之后、打开窗口之前尽早调用。
@@ -302,6 +305,7 @@ pub(crate) fn install(cx: &mut App) {
             logs_dir: data_dir.logs_dir(),
             remote,
             crash_url_env: std::env::var(termlet_core::crash::CRASH_URL_ENV).ok(),
+            background_startup: true,
         },
         cx,
     );
@@ -322,6 +326,7 @@ pub(crate) fn install_in_memory(cx: &mut App) {
             logs_dir: dir.join("logs"),
             remote: None,
             crash_url_env: None,
+            background_startup: false,
         },
         cx,
     );
@@ -369,6 +374,7 @@ fn install_with(setup: Setup, cx: &mut App) {
         logs_dir,
         remote,
         crash_url_env,
+        background_startup,
     } = setup;
     let store = AppState::store(cx);
     let settings = store.settings();
@@ -382,27 +388,34 @@ fn install_with(setup: Setup, cx: &mut App) {
     #[cfg(debug_assertions)]
     update::start_preview(&update_model, cx);
     // 启动后检查一次（检查时先清理下载目录）；不检查时只清理
-    if settings.general.auto_check_update {
-        spawn_check(&updater, CheckTrigger::Auto);
-    } else {
-        let updater = updater.clone();
-        cx.background_spawn(async move { updater.clean_downloads() })
-            .detach();
-    }
-    let poll = cx.spawn({
-        let updater = updater.clone();
-        async move |cx| {
-            loop {
-                cx.background_executor().timer(UPDATE_POLL).await;
-                let auto = cx.update(|cx| AppState::store(cx).settings().general.auto_check_update);
-                if auto {
-                    spawn_check(&updater, CheckTrigger::Auto);
-                }
-                // 使用统计也每小时检查一次（今天还没发成功时再试）
-                cx.update(crate::usage_ui::check);
-            }
+    if background_startup {
+        if settings.general.auto_check_update {
+            spawn_check(&updater, CheckTrigger::Auto);
+        } else {
+            let updater = updater.clone();
+            cx.background_spawn(async move { updater.clean_downloads() })
+                .detach();
         }
-    });
+    }
+    let poll = if background_startup {
+        cx.spawn({
+            let updater = updater.clone();
+            async move |cx| {
+                loop {
+                    cx.background_executor().timer(UPDATE_POLL).await;
+                    let auto =
+                        cx.update(|cx| AppState::store(cx).settings().general.auto_check_update);
+                    if auto {
+                        spawn_check(&updater, CheckTrigger::Auto);
+                    }
+                    // 使用统计也每小时检查一次（今天还没发成功时再试）
+                    cx.update(crate::usage_ui::check);
+                }
+            }
+        })
+    } else {
+        Task::ready(())
+    };
 
     termlet_core::crash::set_reporting(local.logs.crash_report);
     cx.set_global(Services {
@@ -425,8 +438,10 @@ fn install_with(setup: Setup, cx: &mut App) {
         on_store_event(event, cx)
     })
     .detach();
-    // 开启了自动上报：读到接收地址后发送待发送的；关闭时把待发送的标为不发送
-    flush_crashes(cx);
+    if background_startup {
+        // 开启了自动上报：读到接收地址后发送待发送的；关闭时把待发送的标为不发送
+        flush_crashes(cx);
+    }
 }
 
 fn spawn_check(updater: &Updater, trigger: CheckTrigger) {

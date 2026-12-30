@@ -413,8 +413,10 @@ fn overview_shortcut_opens_the_panel_and_esc_returns_to_the_terminal(cx: &mut Te
         .unwrap()
     };
     assert!(terminal_focused(cx));
-    cx.update_window(handle, |_, window, cx| window.press("ctrl-shift-o", cx))
-        .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("secondary-shift-o", cx)
+    })
+    .unwrap();
     cx.run_until_parked();
     let (open, page) = cx.update(|cx| {
         let state = AppState::global(cx).ui.read(cx).state();

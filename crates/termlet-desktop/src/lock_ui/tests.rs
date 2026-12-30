@@ -107,6 +107,7 @@ fn setup_with(
                 logs_dir: logs,
                 remote: None,
                 crash_url_env,
+                background_startup: true,
             },
             cx,
         );
@@ -379,7 +380,7 @@ fn security_state(cx: &mut TestAppContext, page: &Entity<SecurityPage>) -> (Opti
 /// 点一个输入框，换成新的内容。
 fn type_into(window: &mut Window, id: &'static str, text: &str, cx: &mut gpui_kit::App) {
     window.click(id, cx);
-    window.press("ctrl-a", cx);
+    window.press("secondary-a", cx);
     window.input(text, cx);
 }
 

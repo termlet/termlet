@@ -1031,7 +1031,7 @@ fn page_drafts_rules_and_validates(cx: &mut TestAppContext) {
         assert_eq!(page.test_result, Some(None), "关掉的内置规则不再命中");
     });
     cx.update_window(handle, |_, window, cx| {
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("apt purge nginx", cx);
     })
     .unwrap();
