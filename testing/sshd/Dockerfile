@@ -5,7 +5,7 @@
 # 同时在 23 端口运行 busybox 的 telnetd（测试 Telnet 主机），与 SSH 使用同一个测试账号。
 
 # lrzsz：Alpine 的软件仓库里没有，从源码编译（校验源码包的 SHA-256）；老代码按 gnu89 编译
-FROM alpine:latest AS lrzsz
+FROM alpine:3.22 AS lrzsz
 RUN apk add --no-cache build-base curl \
  && curl -fsSL https://ohse.de/uwe/releases/lrzsz-0.12.20.tar.gz -o /tmp/lrzsz.tgz \
  && echo "c28b36b14bddb014d9e9c97c52459852f97bd405f89113f30bee45ed92728ff1  /tmp/lrzsz.tgz" | sha256sum -c - \
@@ -20,7 +20,7 @@ RUN apk add --no-cache build-base curl \
 FROM golang:1.26-alpine AS trzsz
 RUN CGO_ENABLED=0 go install github.com/trzsz/trzsz-go/cmd/trz@v1.2.0 github.com/trzsz/trzsz-go/cmd/tsz@v1.2.0
 
-FROM alpine:latest
+FROM alpine:3.22
 
 # PerSourcePenalties no：OpenSSH 9.8 起默认在认证失败后暂时拒绝该来源的连接（10.2 为 15 秒以上），
 # 测试中故意的认证失败会让之后的用例连不上（所有连接都来自 Docker 网关的同一个地址），测试容器中关闭。
