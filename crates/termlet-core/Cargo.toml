@@ -62,10 +62,10 @@ redb = "5.0"
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 # HTTP 客户端（云同步、更新、崩溃报告、使用统计）：精确固定版本（升级时逐项核对锁文件的变化；
-# GPUI 用的 gpui-pre-reqwest 自己固定版本，与这里无关）；rustls-no-provider 只开 rustls 与系统证书校验
+# GPUI 用的 gpui-reqwest 自己固定版本，与这里无关）；rustls-no-provider 只开 rustls 与系统证书校验
 # （rustls-platform-verifier），不带入 aws-lc-rs，加密后端在建客户端前统一装入 ring（经 tokio-rustls 启用）；
 # system-proxy：读 Windows 的代理设置（更新、崩溃报告与使用统计用）
-reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+reqwest = { version = "=0.13.6", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 # 自动更新与远程配置的签名校验（minisign 格式）；MIT，没有依赖
 minisign-verify = "0.3"
 # MCP 的 HTTP 接入（cli::http，只有 HTTP/1.1、只在 127.0.0.1 上）：reqwest 已带来的同一版本，只多开服务端的特性

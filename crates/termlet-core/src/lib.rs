@@ -81,11 +81,18 @@ pub const SESSION_ENV: &str = "LC_TERMLET_SESSION";
 /// 应用版本，取自 workspace 的版本号。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// TLS 的加密后端（ring）：Termlet 统一使用 ring（不用需要 NASM 的 aws-lc-rs），
+/// rustls 0.23.48 因 ring 不含后量子算法而标记为 deprecated，此处有意保留。
+#[allow(deprecated)]
+pub(crate) fn tls_crypto_provider() -> tokio_rustls::rustls::crypto::CryptoProvider {
+    tokio_rustls::rustls::crypto::ring::default_provider()
+}
+
 /// 构造 HTTP 客户端：reqwest 0.13 开了 `rustls-no-provider`（不用 aws-lc-rs），建客户端前先装好 ring 加密后端。
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
-        let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
+        let _ = tls_crypto_provider().install_default();
     });
     reqwest::Client::builder()
 }

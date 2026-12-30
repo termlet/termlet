@@ -324,7 +324,7 @@ async fn tls(
         let _ = roots.add(cert);
     }
     let config = tokio_rustls::rustls::ClientConfig::builder_with_provider(Arc::new(
-        tokio_rustls::rustls::crypto::ring::default_provider(),
+        crate::tls_crypto_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|e| SshError::Proxy(e.to_string()))?
