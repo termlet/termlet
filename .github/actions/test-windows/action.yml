@@ -1,0 +1,53 @@
+# Windows x64 全量检查与测试（ci.yml 与 release.yml 共用）：共享一份 windows-x64 缓存，
+# 使用 Git Bash（PATH 中有 sh、sed、awk，与本机跑测试一致），按 clippy → ConPTY 预编译 → 核心/CLI/MCP → 界面与终端分步执行。
+# 两个 nextest 步骤与 conpty --beside-tests 一样都传 --workspace --locked，确保 Cargo 特性统一完全一致、
+# 测试二进制与放入的 conpty.dll / OpenConsole.exe 在同一目录。
+name: Test Windows
+description: 在 Windows x64 上运行 clippy 与随带 ConPTY 的全工作区测试
+
+inputs:
+  save-cache:
+    description: 缓存写入策略（ci.yml 用 auto，release.yml 传 false 只读复用）
+    required: false
+    default: 'auto'
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-rust
+      with:
+        cache-key: windows-x64
+        save-cache: ${{ inputs.save-cache }}
+        nextest: 'true'
+
+    - name: clippy
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+      run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+    # 本地终端的测试与发布版一样经随带的 ConPTY：Cargo 1.100 起测试程序各在自己的目录中，
+    # 这里按与下面相同的 --workspace --locked 编译测试并把 ConPTY 放进每个测试程序的目录
+    - name: 编译测试、放入随带的 ConPTY
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+      run: node scripts/release.mjs conpty --arch x64 --beside-tests -- --workspace --locked
+
+    - name: 核心 / CLI / MCP 测试
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+        TERMLET_TEST_CONPTY: '1'
+      run: cargo nextest run --workspace --locked --profile ci -E 'not (package(termlet-desktop) | package(termlet-terminal))'
+
+    - name: 界面与终端测试
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+        TERMLET_TEST_CONPTY: '1'
+      run: cargo nextest run --workspace --locked --profile ci -E 'package(termlet-desktop) | package(termlet-terminal)'

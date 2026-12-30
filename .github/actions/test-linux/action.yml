@@ -1,0 +1,58 @@
+# Linux x64 全量检查与测试（ci.yml 与 release.yml 共用）：装一次系统库、共享一份 linux-ci 缓存，
+# 按 clippy → 核心/CLI/MCP → 界面与终端 → 文档测试四个独立步骤运行，出错时可直接定位到具体层次。
+# 两个 nextest 步骤都带 --workspace 并用 -E 过滤，保证 Cargo 特性统一结果一致、不重复编译。
+name: Test Linux
+description: 在 Linux x64 上运行 clippy、全工作区测试与文档测试
+
+inputs:
+  save-cache:
+    description: 缓存写入策略（ci.yml 用 auto，release.yml 传 false 只读复用）
+    required: false
+    default: 'auto'
+
+runs:
+  using: composite
+  steps:
+    # GPUI 在 Linux 上编译时链接的系统库（xkbcommon 含 x11、xcb、fontconfig、freetype）；wayland、vulkan 运行时加载。
+    # 与 release.yml、testing/linux/Dockerfile 的相同
+    - name: 安装系统库
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev
+
+    - uses: ./.github/actions/setup-rust
+      with:
+        cache-key: linux-ci
+        save-cache: ${{ inputs.save-cache }}
+        nextest: 'true'
+
+    - name: clippy
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+      run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+    - name: 核心 / CLI / MCP 测试
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+      run: cargo nextest run --workspace --locked --profile ci -E 'not (package(termlet-desktop) | package(termlet-terminal))'
+
+    - name: 界面与终端测试
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+      run: cargo nextest run --workspace --locked --profile ci -E 'package(termlet-desktop) | package(termlet-terminal)'
+
+    # 全部 crate 的文档测试（这时各个库都已编好，只编文档中的示例）
+    - name: 文档测试
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+      run: cargo test --workspace --locked --doc

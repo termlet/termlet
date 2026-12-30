@@ -1,21 +1,20 @@
-# 持续集成：推送与合并请求时检查格式、clippy、测试、依赖与秘密。
+# 持续集成：按「快检 + 平台维度」分为 6 个 job，内部按检查层次拆成独立步骤，兼顾定位清晰与 GitHub 10 GB 缓存上限。
 #
-# 每次推送（任何分支）在 Linux 上并行跑：clippy（格式与 clippy）、ui（界面与终端的测试、文档测试）、core（核心、
-# 命令行工具、协议的测试，不依赖 GPUI，不用装系统库）、deny（依赖检查，不编译）、gitleaks（秘密扫描）。缓存按 job
-# 分开，各存自己用到的依赖（clippy 只有检查的产物，core 不含 GPUI）；core 的那份用 shared-key linux-core，与
-# sshd.yml 共用。
+#   checks   每次推送与 fork PR：格式、依赖安全公告、提交历史秘密扫描、工作流语法（不编译，约 35 秒一次性报全）
+#   linux    每次推送与 fork PR：Linux x64 全工作区 clippy、核心/CLI/MCP、界面与终端、文档测试（共用 1 份缓存）
+#   sshd     main、PR 与手动：起 testing/sshd 容器跑真实 SSH / Telnet 集成测试（独立缓存，不依赖 GPUI）
+#   windows  main、PR 与手动：Windows x64 全工作区 clippy 与随带 ConPTY 的全量测试
+#   macos    main、PR 与手动：Apple 芯片全量 clippy、Intel 交叉 clippy（生产目标）与全工作区无头测试
+#   arm64    main、PR 与手动：Windows arm64 与 Linux arm64 原生工具链校验及核心/CLI/MCP 测试
 #
-# 推送到默认分支与合并请求时另跑 Windows 的全量 clippy 与测试（windows.yml）、Linux 上连真实 sshd 的集成测试
-# （sshd.yml）、arm64 上的核心测试（arm64.yml）与 macOS 的 clippy、核心测试（macos job）；其他分支的推送不跑这四项，
-# 开合并请求时再跑。打版本标签时 release.yml 在打包前也调用前两项（arm64 的测试在它的 arm64 打包 job 中跑）。
-# 同一仓库的合并请求不再跑 Linux 的几项（推送时已经跑过）；来自 fork 的合并请求全部都跑（拿不到任何 Secrets，
-# 工作流也只有读权限）。
+# 同一仓库的合并请求不再重复跑 checks 与 linux（推送分支时已跑过）；fork 的合并请求全部都跑（零 Secrets、只读权限）。
+# 手动触发（workflow_dispatch）可通过 scope 下拉选择只跑单项或全部。
+# 缓存写入策略统一在 .github/actions/setup-rust 中控制（仅默认分支非 PR 写入），避免 PR 与多分支打爆 10 GB 缓存上限。
 #
-# 测试用 cargo-nextest（每个测试一个进程，配置见 .config/nextest.toml），文档测试 nextest 不跑，另用 cargo test --doc。
+# 测试用 cargo-nextest（每个测试一个进程，配置见 .config/nextest.toml），文档测试另用 cargo test --doc。
+# 本机复现 Linux：见 testing/linux/Dockerfile。
 #
-# 本机复现：testing/linux/Dockerfile 的镜像（同样的系统库、工具链与编译设置，以普通用户运行），用法见其中的注释。
-#
-# action 都固定到提交哈希（注释中是对应的版本）：不跟随会被改写的标签；.github/dependabot.yml 每周提议更新。
+# action 都固定到提交哈希（注释中是对应的版本）：.github/dependabot.yml 每周提议更新（含 .github/actions/*）。
 name: CI
 
 # 只改文档时不跑（两处的 paths 相同）：后面的模式优先，crates 下的 .md（如命令行工具的技能说明）与程序图标用的
@@ -43,148 +42,102 @@ on:
       - 'crates/**'
       - 'docs/brand/logo.svg'
   workflow_dispatch:
+    inputs:
+      scope:
+        description: 运行范围（默认全部）
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - checks
+          - linux
+          - sshd
+          - windows
+          - macos
+          - arm64
 
 permissions:
   contents: read
 
-# 同一分支连续推送时只跑最新的一次
+# 同一分支或 PR 连续推送时立刻取消旧运行，只跑最新一次（不浪费并发与 macOS 配额）
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
-  # 不生成调试信息、不增量编译：编译与链接更快，缓存也小得多（测试失败时的文件与行号来自 panic 信息，不受影响）
+  # 不生成调试信息、不增量编译：编译与链接更快，缓存与 14 GB 磁盘占用也小得多（panic 仍保留文件与行号）
   CARGO_PROFILE_DEV_DEBUG: '0'
   CARGO_INCREMENTAL: '0'
-  # GPUI 在 Linux 上编译时链接的系统库（xkbcommon 含 x11、xcb、fontconfig、freetype）；wayland、vulkan 运行时加载。
-  # 与 release.yml、testing/linux/Dockerfile 的相同
-  LINUX_DEPS: libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev
 
 jobs:
-  clippy:
-    name: 格式、clippy
-    # 同一仓库的合并请求在推送时已经跑过
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # 检查时也要：-sys 的构建脚本用 pkg-config 找它们
-      - name: 安装系统库
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_DEPS
-      - name: 安装 Rust（rust-toolchain.toml 指定的版本与组件）
-        run: |
-          rustup set profile minimal
-          rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: 格式
-        run: cargo fmt --all --check
-      - name: clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  ui:
-    name: 界面与终端的测试
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: 安装系统库
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_DEPS
-      - name: 安装 Rust（rust-toolchain.toml 指定的版本与组件）
-        run: |
-          rustup set profile minimal
-          rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # 预编译的二进制（校验发布页的 SHA-256），不从源码编译；与 testing/linux/Dockerfile 的版本相同
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-nextest@0.9.150
-          fallback: none
-      - name: 测试
-        run: cargo nextest run --locked --profile ci -p termlet-desktop -p termlet-terminal
-      # 全部 crate 的文档测试（这时各个库都已编好，只编文档中的示例）
-      - name: 文档测试
-        run: cargo test --workspace --locked --doc
-
-  core:
-    name: 核心与命令行工具的测试
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: 安装 Rust（rust-toolchain.toml 指定的版本与组件）
-        run: |
-          rustup set profile minimal
-          rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux-core
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-nextest@0.9.150
-          fallback: none
-      - name: 测试
-        run: cargo nextest run --locked --profile ci -p termlet-core -p termlet-cli -p termlet-proto -p termlet-io
-
-  deny:
-    name: 依赖（许可、来源、安全公告）
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+  checks:
+    name: 静态与安全检查
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.scope == 'all' || inputs.scope == 'checks'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 安装 Rust（rust-toolchain.toml 指定的版本与组件）
-        run: |
-          rustup set profile minimal
-          rustup toolchain install
-      # 预编译的二进制（校验发布页的 SHA-256），不从源码编译；与本机用的版本相同
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-deny@0.20.2
-          fallback: none
-      # 含安全公告：出现新的公告时这个 job 失败，处理（升级或在 deny.toml 中写明理由忽略）之前一直失败
-      - run: cargo deny --locked check
+          fetch-depth: 0
+      - uses: ./.github/actions/checks
 
-  # 推送到默认分支、合并请求与手动运行时：其他分支的推送不跑（开合并请求时再跑）。
-  # 同一仓库的可复用工作流按本次运行的提交解析，不经工作区；zizmor 建议的 `$/…` 写法（GitHub 2026-07 才有）
-  # actionlint 1.7.12 还不认，先不换
-  windows:
-    name: Windows
-    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    uses: ./.github/workflows/windows.yml # zizmor: ignore[self-repository]
+  linux:
+    name: Linux x64
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.scope == 'all' || inputs.scope == 'linux'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-linux
 
   sshd:
-    name: sshd
-    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    uses: ./.github/workflows/sshd.yml # zizmor: ignore[self-repository]
+    name: sshd 集成测试
+    if: >-
+      (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.scope == 'all' || inputs.scope == 'sshd'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-sshd
 
-  arm64:
-    name: arm64
-    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    uses: ./.github/workflows/arm64.yml # zizmor: ignore[self-repository]
+  windows:
+    name: Windows x64
+    if: >-
+      (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.scope == 'all' || inputs.scope == 'windows'))
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-windows
 
-  # macOS：其余的 job 都不编译 #[cfg(target_os = "macos")] 的代码。在 Apple 芯片的运行器上对两种架构跑 clippy（Intel
-  # 版交叉编译检查：只在 Intel 机型上出现的问题，例如带 Touch Bar 的 Mac，至少要编译得过），再跑不依赖界面与网络的
-  # 测试（与 core job 相同的范围）；界面的测试先不跑。运行器与 release.yml 的 macOS 打包相同，最低系统版本也相同。
-  # 触发条件同上面三项；缓存只在默认分支上保存（两种架构的检查产物都在里面），合并请求读默认分支的那份
+  # macOS：在 Apple 芯片（macos-26）上保持单 job（GitHub 公开仓 macOS 并发上限仅 5），分步检查 Apple 芯片全量 clippy、
+  # Intel 交叉 clippy（生产二进制与库目标，避免多编一套测试目标撑大缓存与磁盘），并分层跑全工作区无头测试。
+  # 运行器与最低系统版本均与 release.yml 保持一致
   macos:
-    name: macOS clippy、核心测试
-    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    name: macOS
+    if: >-
+      (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.scope == 'all' || inputs.scope == 'macos'))
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -193,49 +146,67 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 安装 Rust（rust-toolchain.toml 指定的版本与组件，加上 Intel 版的目标）
-        run: |
-          rustup set profile minimal
-          rustup toolchain install
-          rustup target add x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/setup-rust
         with:
-          save-if: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-nextest@0.9.150
-          fallback: none
+          target: x86_64-apple-darwin
+          cache-key: macos
+          nextest: 'true'
       - name: clippy（Apple 芯片）
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: clippy（Intel）
-        run: cargo clippy --workspace --all-targets --locked --target x86_64-apple-darwin -- -D warnings
-      - name: 测试
-        run: cargo nextest run --locked --profile ci -p termlet-core -p termlet-cli -p termlet-proto -p termlet-io
+        run: cargo clippy --workspace --bins --lib --locked --target x86_64-apple-darwin -- -D warnings
+      - name: 核心 / CLI / MCP 测试
+        run: cargo nextest run --workspace --locked --profile ci -E 'not (package(termlet-desktop) | package(termlet-terminal))'
+      - name: 界面与终端测试
+        run: cargo nextest run --workspace --locked --profile ci -E 'package(termlet-desktop) | package(termlet-terminal)'
 
-  # 秘密扫描：gitleaks 的命令行（官方发布的预编译二进制，固定版本、核对 SHA-256；gitleaks-action 在组织账号下要付费
-  # 许可证，不用）。规则用仓库的 .gitleaks.toml，已确认的误报记在 .gitleaksignore（git 模式的指纹带提交号）。
-  # 扫描全部历史而不是只扫本次推送的提交：历史很小（几十个提交），全部扫一遍只要几秒，也省掉新分支、强推时
-  # “本次推送的范围”算不出来的情况；历史变大后再改成 --log-opts="<推送前>..<推送后>"。--redact：日志中不显示找到的内容
-  gitleaks:
-    name: 秘密扫描（gitleaks）
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      GITLEAKS_VERSION: 8.30.1
-      # 与发布页的 gitleaks_8.30.1_checksums.txt 中的相同
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  # arm64 原生编译与核心测试（Windows arm64 缓存同时供 release.yml 只读复用；Linux arm64 不与 Debian 12 打包容器跨 glibc 共享）
+  arm64:
+    name: ${{ matrix.name }}
+    if: >-
+      (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.scope == 'all' || inputs.scope == 'arm64'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows arm64
+            runner: windows-11-arm
+            host: aarch64-pc-windows-msvc
+            cache-key: arm64-core-windows
+          - name: Linux arm64
+            runner: ubuntu-24.04-arm
+            host: aarch64-unknown-linux-gnu
+            cache-key: arm64-core-linux
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    # Windows 上用 Git Bash（PATH 中有 sh、sed、awk），与 test-windows 相同
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: 安装 gitleaks
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: ${{ matrix.cache-key }}
+          nextest: 'true'
+      - name: 核对工具链是 arm64 原生的
+        env:
+          EXPECTED_HOST: ${{ matrix.host }}
         run: |
-          archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "$GITLEAKS_SHA256  $archive" | sha256sum -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
-      - name: 扫描
-        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact -c .gitleaks.toml .'
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          if [ "$host" != "$EXPECTED_HOST" ]; then
+            echo "::error::Rust 工具链的主机是 $host，应为 $EXPECTED_HOST"
+            exit 1
+          fi
+      # Windows arm64 与 x64 一样经随带的 ConPTY 测试，编译参数与下面的 nextest 完全一致
+      - name: 编译测试、放入随带的 ConPTY
+        if: runner.os == 'Windows'
+        run: node scripts/release.mjs conpty --arch arm64 --beside-tests -- --workspace --exclude termlet-desktop --exclude termlet-terminal --locked
+      - name: 核心 / CLI / MCP 测试
+        env:
+          TERMLET_TEST_CONPTY: '1'
+        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal

@@ -105,18 +105,15 @@ gitleaks git .                                          # 不要提交秘密
 
 ## CI
 
-- 每次推送：在 Linux 上检查格式、clippy、测试、依赖与秘密。
-- 推送到 main 与合并请求时另跑：Windows 的全量 clippy 与测试、Linux 上连真实 sshd 的集成测试、arm64 上的核心测试、macOS 的 clippy（Apple 芯片与 Intel 两种架构）与核心测试。
-- 只改文档时都不跑。
+- 每次推送：在 Linux 上做静态与安全快检（格式、`cargo deny`、`gitleaks`、`actionlint`）以及 Linux x64 全工作区 clippy、核心/CLI/MCP、界面与终端、文档测试。
+- 推送到 main 与合并请求时另跑：Linux 上连真实 sshd 的集成测试、Windows x64 全量 clippy 与测试、macOS（Apple 芯片全量 clippy、Intel 交叉 clippy 与全工作区无头测试）、Windows/Linux arm64 核心测试。
+- 只改文档时都不跑；手动触发 `ci.yml` 时可通过 `scope` 下拉只跑单项。
 - 测试用 cargo-nextest，本机也可以用（见[常用命令](#常用命令)）。
 
 | 工作流 | 作用 |
 |---|---|
-| `ci.yml` | 每次推送在 Linux 上检查；推送到 main 与合并请求时另跑 macOS 的 clippy 与核心测试，并调用下面三个 |
-| `windows.yml` | Windows 的 clippy 与测试 |
-| `sshd.yml` | 连真实 sshd 的集成测试 |
-| `arm64.yml` | arm64 上的核心测试 |
-| `release.yml` | 打版本标签时测试、三个平台的发布构建，批准后签名与发布 |
+| `ci.yml` | 持续集成（`checks`、`linux`、`sshd`、`windows`、`macos`、`arm64`；跨工作流复用步骤在 `.github/actions/`） |
+| `release.yml` | 打版本标签时先跑门禁（`checks`、Linux/Windows 全量与 sshd 测试），再构建六平台发布版，批准后签名与发布 |
 | `remote-config.yml` | 远程配置的签名与发布 |
 
 ## 约定
@@ -152,7 +149,7 @@ Termlet 的宗旨是“功能都在，用时随手可得，不用时绝不打扰
 1. **准备**：`node scripts/release.mjs prepare <版本>` 改版本号，并把 `CHANGELOG.md` / `CHANGELOG.en.md` 最上面“未发布”的一节改成版本号与日期；核对后提交、推送。
    - 使用统计的接收端（`api.termlet.dev`）按白名单校验各项的取值。
    - 客户端要发新的取值（如界面语言的 `ja`、`ko`）时，先改好接收端并部署，再发布客户端，否则新客户端的统计会被整条拒收。
-2. **推送标签 `v<版本>`**：`release.yml` 先核对标签、版本号与更新日志，跑 Windows 的全量测试与连 sshd 的集成测试。都通过后打未签名的包：
+2. **推送标签 `v<版本>`**：`release.yml` 先核对标签、版本号与更新日志，并行跑静态与安全检查、Linux/Windows 全量测试与连 sshd 的集成测试。都通过后打未签名的包：
    - Windows x64、arm64 的安装包与便携版 zip（同一架构的两个包用同一个暂存目录）；
    - Linux x64、arm64 的 tar.gz、deb、rpm、AppImage（`packaging/linux/package.sh`；deb、rpm 用 nfpm，AppImage 用 appimagetool，工具按架构固定版本并核对校验和）；
    - macOS 的 Termlet.app（zip，ad-hoc 签名）；

@@ -1,0 +1,61 @@
+# 统一准备 Rust 工具链、依赖缓存与 cargo-nextest：各工作流与复合 action 共用，工具版本与缓存写入规则只在此处维护。
+# 缓存默认只在默认分支的非合并请求上写入（auto），防止 PR / 特性分支 / 标签打爆 GitHub 10 GB 仓库缓存上限；
+# 发布工作流传 save-cache: 'false' 只读复用默认分支的缓存。
+name: Setup Rust
+description: 安装 rust-toolchain.toml 指定的工具链，按需配置 rust-cache 与 cargo-nextest
+
+inputs:
+  install-rust:
+    description: 是否经 rustup 安装工具链（官方 rust:* 容器中已预装时传 'false'）
+    required: false
+    default: 'true'
+  target:
+    description: 额外添加的交叉编译目标（如 x86_64-apple-darwin）
+    required: false
+    default: ''
+  cache:
+    description: 是否启用 Swatinem/rust-cache
+    required: false
+    default: 'true'
+  cache-key:
+    description: Swatinem/rust-cache 的 shared-key（用于按平台/场景分槽与跨工作流只读复用）
+    required: false
+    default: ''
+  save-cache:
+    description: 缓存写入策略：auto（仅默认分支非 PR 保存）、true、false（只读）
+    required: false
+    default: 'auto'
+  nextest:
+    description: 是否安装预编译的 cargo-nextest（与 testing/linux/Dockerfile 的版本相同）
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: 安装 Rust（rust-toolchain.toml 指定的版本与组件）
+      if: inputs.install-rust == 'true'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        rustup set profile minimal
+        rustup toolchain install
+        if [ -n "$TARGET" ]; then
+          rustup target add "$TARGET"
+        fi
+
+    - name: 恢复 / 保存 Rust 缓存
+      if: inputs.cache == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        save-if: ${{ inputs.save-cache == 'true' || (inputs.save-cache == 'auto' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
+
+    # 预编译的二进制（校验发布页的 SHA-256），不从源码编译；与 testing/linux/Dockerfile 的版本相同
+    - name: 安装 cargo-nextest
+      if: inputs.nextest == 'true'
+      uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      with:
+        tool: cargo-nextest@0.9.150
+        fallback: none

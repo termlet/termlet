@@ -1,49 +1,34 @@
-# 发布：推送 v* 标签时测试、构建 Windows x64 与 arm64、Linux x64 与 arm64、macOS arm64 与 x64 的发布版，经用户批准后签名、
-# 生成构建来源证明并发布到下载站 dl.termlet.dev（R2）与本仓库的 GitHub Releases，最后让官网重建。
+# 发布：推送 v* 标签时做发布前门禁、构建 Windows x64/arm64、Linux x64/arm64、macOS arm64/x64 发布版，
+# 经用户批准后签名、生成构建来源证明并发布到下载站 dl.termlet.dev（R2）与本仓库的 GitHub Releases，最后让官网重建。
 #
 # 发版前先运行 node scripts/release.mjs prepare <版本>（改版本号，把更新日志最上面“未发布”的一节改成版本号与日期），
-# 提交、推送，再推送标签 v<版本>。各 job：
-#   check          核对标签与 Cargo.toml 的版本一致、更新日志中这一版已写上日期（release.mjs notes，还是“未发布”时
-#                  在这里失败，不白跑构建），在日志中打印 GitHub Release 的说明。
-#   windows-test、sshd  Windows 的全量 clippy 与测试、Linux 上连 sshd 的集成测试（与推送到 main 时 ci.yml 跑的相同）。
-#   windows、linux、macos  各平台的打包，等上面三个都通过。这几个 job（连同测试）只有 contents: read，不接触
-#                  任何秘密：依赖的构建脚本只在这里运行。arm64 的打包 job 先在 arm64 上跑核心测试（与 arm64.yml 相同），
-#                  失败不挡 x64 与 macOS 的发布：设为 continue-on-error，失败不算运行失败，只是没有它的产物，这一版
-#                  不出那个 arm64 的清单与包（下载站上原有的不动，arm64 的客户端停在旧版本）。各自把上传的产物 zip 的
-#                  SHA-256（upload-artifact 的 artifact-digest）作为 job 的输出交给 release job。
-#   release        签名与发布，只在推送 v* 标签时运行。用 GitHub Environment `release`：要用户在网页或手机上批准（Required
-#                  reviewers）才开始，批准前拿不到这个环境的 Secrets（签名私钥与口令、R2 与清缓存的令牌、官网的部署钩子）；
-#                  环境的部署规则是 v* 标签加 main 分支（main 给 remote-config.yml 用；这个 job 的 if 只认推送的 v* 标签）。
-#                  只下载上一步的产物（zip 原样），不编译、不运行 npm / pnpm install 与任何依赖的构建脚本（只运行
-#                  scripts/release.mjs，它只用 Node 自带的模块，加上运行器自带的 unzip、gh）：
-#                  collect 先用构建 job 报告的摘要核对每个 zip、再解开核对内容（这之前不碰任何秘密），sign 签更新清单与
-#                  SHA256SUMS（私钥写进 $RUNNER_TEMP 下权限 600 的临时文件，下一步无论成败都删掉），actions/attest 生成构建
-#                  来源证明（SHA256SUMS 中的每个文件），publish 依次传到 R2（先包、最后清单）、清 CDN 缓存、经 https 取回
-#                  核对，建 GitHub Release（说明取更新日志中这一版的中英文两节），最后调用 Cloudflare Pages 的部署钩子让
-#                  官网重建。每个秘密只放在用它的那一步的 env 中。
-#                  签名与发布合在一个 job 中：GitHub 的环境审批按 job 算，分成两个 job 要批准两次。中途失败时在网页上
-#                  重新运行这个 job（要再批准一次；同名的文件覆盖，签名不变）。
-# 也可以手动运行：验证构建，版本号取 Cargo.toml 的，不核对标签，不签名、不发布（产物可用 release.mjs fetch --run 下载）。
+# 提交、推送，再推送标签 v<版本>。各阶段：
+#   1. check          核对标签与 Cargo.toml 的版本一致、更新日志已写上日期（release.mjs notes），并输出版本号供打包 job 共用。
+#   2. 门禁（并行）    checks（fmt / deny / gitleaks / actionlint）、linux-test、windows-test、sshd，均复接 .github/actions/*
+#                     且只读复用默认分支的缓存（save-cache: false）；任一项失败都不进入打包。
+#   3. 打包（六平台）  windows、linux、macos 只有 contents: read，不接触任何秘密；依赖的构建脚本只在这里运行。
+#                     arm64 打包前先跑核心/CLI/MCP 测试（Windows arm64 只读复用 arm64-core-windows 缓存，Linux arm64 在
+#                     Debian 12 容器内独立编译避免跨 glibc 复用；测完立即清理 target/debug 防 14 GB 磁盘爆盘），
+#                     arm64 设为 continue-on-error，失败不挡 x64 与 macOS 的发布。各腿把上传的产物 zip 的 SHA-256
+#                     （upload-artifact 的 artifact-digest）输出给 release job。
+#   4. release        签名与发布，只在推送 v* 标签时运行。用 GitHub Environment `release`：要维护者在网页或手机上批准
+#                     （Required reviewers）才开始，批准前拿不到这个环境的 Secrets（签名私钥与口令、R2 与清缓存令牌、
+#                     官网部署钩子）；只运行 scripts/release.mjs（仅用 Node 内置模块）与运行器自带的 unzip、gh，不编译、
+#                     不跑 npm/pnpm install：collect 先核对每个 zip 的摘要再解开核对内容（这之前不碰秘密），sign 签清单
+#                     与 SHA256SUMS（私钥写进 $RUNNER_TEMP 权限 600 临时文件，下一步无论成败都删掉），actions/attest 生成
+#                     构建来源证明，publish 传到 R2、清缓存、经 https 取回核对、建 GitHub Release 并触发官网重建。
+# 也可以手动运行（workflow_dispatch）：验证构建，版本号取 Cargo.toml 的，不核对标签，不签名、不发布（产物可用 release.mjs fetch --run 下载）。
 #
 # 产物（每个是一个 zip，保留 14 天；release job 与本机的 release.mjs fetch 下载后合进一个目录）：
 #   windows-x64   termlet-<版本>-win-x64.exe、termlet-<版本>-win-x64-portable.zip（便携版），latest.yml（依次列出这两个），
-#                 stage/（打包用的暂存目录：程序、随带的 ConPTY、许可文本、version.txt；collect 核对 ConPTY 与固定的摘要
-#                 相同，sign 核对其中的 Termlet.exe 内置了公钥，以后有了代码签名证书时在本机签名其中的程序后
-#                 build --stage 重新打安装包与便携版）
+#                 stage/（暂存目录：程序、随带 ConPTY、许可文本、version.txt）
 #   windows-arm64 termlet-<版本>-win-arm64.exe、termlet-<版本>-win-arm64-portable.zip，latest-arm64.yml，stage-arm64/
-#                 （job 失败不挡发布，失败时没有这个产物）
 #   linux-x64     termlet-<版本>-linux-x64.tar.gz、.deb、.rpm、.AppImage，latest-linux.yml（依次列出这四个）
-#   linux-arm64   termlet-<版本>-linux-arm64.tar.gz、.deb、.rpm、.AppImage，latest-linux-arm64.yml（同上，job 失败时没有这个产物）
+#   linux-arm64   termlet-<版本>-linux-arm64.tar.gz、.deb、.rpm、.AppImage，latest-linux-arm64.yml
 #   macos-arm64   termlet-<版本>-mac-arm64.zip、latest-mac.yml
-#   macos-x64     termlet-<版本>-mac-x64.zip、latest-mac-x64.yml（Intel，在 Apple 芯片的运行器上交叉编译）
-# 安装包与其中的程序都没有代码签名；macOS 只做 ad-hoc 签名（没有开发者证书、不公证）。
-# 每个平台、每种架构的包旁边有它的版本描述文件（应用读取，release.mjs build / manifest 生成；x64 的沿用最初的文件名，
-# arm64 的另起一份，各架构的客户端只读自己的）：Windows 安装版据此自动下载、安装（x64 读 latest.yml，arm64 读
-# latest-arm64.yml）；Linux、macOS 不自动安装，读 latest-linux.yml / latest-linux-arm64.yml、latest-mac.yml /
-# latest-mac-x64.yml 只提示
-# 新版本、打开下载页。
+#   macos-x64     termlet-<版本>-mac-x64.zip、latest-mac-x64.yml（Intel，在 Apple 芯片运行器上交叉编译）
 #
-# action 都固定到提交哈希（注释中是对应的版本）：不跟随会被改写的标签；.github/dependabot.yml 每周提议更新。
+# action 都固定到提交哈希（注释中是对应的版本）：.github/dependabot.yml 每周提议更新（含 .github/actions/*）。
 name: Release
 
 on:
@@ -68,39 +53,90 @@ jobs:
     name: 核对版本与更新日志
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 核对标签、版本号与更新日志
-        if: github.ref_type == 'tag'
+      - name: 读取并核对版本与更新日志
+        id: version
         env:
+          REF_TYPE: ${{ github.ref_type }}
           TAG: ${{ github.ref_name }}
-        run: node scripts/release.mjs notes --tag "$TAG"
-      - name: 手动运行
-        if: github.ref_type != 'tag'
-        run: echo "::notice::手动运行：只做验证构建，不核对标签，不签名、不发布"
+        run: |
+          version=$(node -e '
+            const fs = require("fs");
+            const m = fs.readFileSync("Cargo.toml", "utf8").match(/^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m);
+            if (!m) process.exit(1);
+            console.log(m[1]);
+          ')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$REF_TYPE" = tag ]; then
+            node scripts/release.mjs notes --tag "$TAG"
+          else
+            echo "::notice::手动运行：只做验证构建（版本 $version），不核对标签，不签名、不发布"
+          fi
 
-  # 打包之前先跑 Windows 的全量 clippy 与测试、Linux 上连真实 sshd 的集成测试，各平台的打包都等两者通过（同一份代码，
-  # 任何一个不过都不该出包）。arm64 的核心测试在 arm64 的打包 job 中跑（不单独成 job：只挡那一个架构的打包）。
-  # 同一仓库的可复用工作流按本次运行的提交解析，不经工作区；zizmor 建议的 `$/…` 写法（GitHub 2026-07 才有）
-  # actionlint 1.7.12 还不认，先不换
-  windows-test:
-    name: Windows 测试
+  # 打包前门禁（四项并行，全部只读复用默认分支的缓存）：不增加发版总耗时，防止直接打标签漏过安全公告、秘密扫描或平台回归
+  checks:
+    name: 静态与安全检查
     needs: check
-    uses: ./.github/workflows/windows.yml # zizmor: ignore[self-repository]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/checks
+
+  linux-test:
+    name: Linux x64 测试
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-linux
+        with:
+          save-cache: 'false'
+
+  windows-test:
+    name: Windows x64 测试
+    needs: check
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-windows
+        with:
+          save-cache: 'false'
 
   sshd:
-    name: sshd 测试
+    name: sshd 集成测试
     needs: check
-    uses: ./.github/workflows/sshd.yml # zizmor: ignore[self-repository]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-sshd
+        with:
+          save-cache: 'false'
 
-  # x64 在 windows-2025 上、arm64 在 windows-11-arm 上各自原生编译（先核对 Rust 工具链的主机就是这个架构），打包的
-  # 步骤相同：release.mjs build --arch 按架构取暂存目录名、包名与清单名，并核对程序的 PE 头是这个架构的。
-  # arm64 先跑核心测试；失败不挡发布（continue-on-error，不算运行失败），只是没有 windows-arm64 的产物
+  # x64 在 windows-2025 上、arm64 在 windows-11-arm 上各自原生编译（先核对 Rust 工具链主机架构），打包步骤相同：
+  # release.mjs build --arch 按架构取暂存目录名、包名与清单名，并核对程序的 PE 头架构。
+  # arm64 先只读复用 arm64-core-windows 缓存跑核心/CLI/MCP 测试，测完清理 target/debug（防 14 GB 磁盘爆盘，保留
+  # target/conpty），失败不挡发布（continue-on-error）
   windows:
     name: Windows ${{ matrix.arch }}
-    needs: [check, windows-test, sshd]
+    needs: [check, checks, linux-test, windows-test, sshd]
     strategy:
       fail-fast: false
       matrix:
@@ -133,10 +169,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 安装 Rust（rust-toolchain.toml 指定的版本）
-        run: |
-          rustup set profile minimal
-          rustup toolchain install
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: ${{ matrix.arch == 'arm64' && 'true' || 'false' }}
+          cache-key: ${{ matrix.arch == 'arm64' && 'arm64-core-windows' || '' }}
+          save-cache: 'false'
+          nextest: ${{ matrix.arch == 'arm64' && 'true' || 'false' }}
       - name: 核对工具链的架构
         env:
           EXPECTED_HOST: ${{ matrix.host }}
@@ -146,37 +184,25 @@ jobs:
             echo "::error::Rust 工具链的主机是 $host，应为 $EXPECTED_HOST"
             exit 1
           fi
-      - name: 核对版本
-        id: version
-        run: |
-          version=$(cargo pkgid -p termlet-desktop | sed 's/.*[#@]//')
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::标签 $GITHUB_REF_NAME 与 Cargo.toml 的版本 $version 不一致"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      # arm64 的核心测试（与 arm64.yml 相同；x64 的由 windows.yml 测过）：预编译的 cargo-nextest，与 ci.yml 的版本相同
-      - if: matrix.arch == 'arm64'
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-nextest@0.9.150
-          fallback: none
-      # 测试经随带的 ConPTY（与 arm64.yml 相同：按与下面的测试相同的参数与编译设置先编译测试，再放进每个测试程序的
-      # 目录）；打包时 build 再取一次放进暂存目录（用同一个缓存的包）
+      # arm64 核心测试（x64 已由 windows-test 测过）；测试经随带的 ConPTY，参数与下面的 nextest 完全一致
       - name: 编译测试、放入随带的 ConPTY（arm64）
         if: matrix.arch == 'arm64'
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
-        run: node scripts/release.mjs conpty --arch arm64 --beside-tests -- --locked -p termlet-core -p termlet-cli -p termlet-proto -p termlet-io
-      - name: 核心测试（arm64）
+        run: node scripts/release.mjs conpty --arch arm64 --beside-tests -- --workspace --exclude termlet-desktop --exclude termlet-terminal --locked
+      - name: 核心 / CLI / MCP 测试（arm64）
         if: matrix.arch == 'arm64'
         timeout-minutes: 45
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
           TERMLET_TEST_CONPTY: '1'
-        run: cargo nextest run --locked --profile ci -p termlet-core -p termlet-cli -p termlet-proto -p termlet-io
+        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal
+      # 释放 debug 测试产物占用的空间（target/conpty 保留供下方打包复用），防止 14 GB 磁盘爆盘
+      - name: 清理测试构建产物（arm64）
+        if: matrix.arch == 'arm64'
+        run: rm -rf target/debug
       # release.mjs 先看环境变量 MAKENSIS
       - name: 安装 NSIS
         shell: pwsh
@@ -187,24 +213,26 @@ jobs:
           if ($hash -ne $env:NSIS_SHA256) { throw "NSIS 的 SHA-256 不符：$hash" }
           Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
           "MAKENSIS=$env:RUNNER_TEMP\nsis-$env:NSIS_VERSION\makensis.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-      # 发布构建（Cargo.toml 的发布配置）、确认程序内置了更新公钥且是这个架构的、准备暂存目录（其中这个架构的 ConPTY
-      # 按固定的版本从 nuget.org 下载、核对摘要，见 release.mjs 的 CONPTY）、打安装包与便携版 zip（同一个暂存目录，
-      # 便携版的内容见 release.mjs 的 buildPortableZip）、写这个架构的清单（latest.yml 或 latest-arm64.yml）
+      # 发布构建（Cargo.toml 的发布配置）、确认程序内置了更新公钥且是这个架构的、准备暂存目录（ConPTY 校验摘要）、
+      # 打安装包与便携版 zip、写这个架构的清单（latest.yml 或 latest-arm64.yml）
       - name: 构建与打包
         run: node scripts/release.mjs build --arch "$TERMLET_ARCH" --out dist
+      # 安装包与便携版均已高压缩，上传产物免二次压缩
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-${{ matrix.arch }}
           path: dist/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14
 
-  # x64 在 ubuntu-24.04 上、arm64 在 ubuntu-24.04-arm 上，用同一个容器镜像（多架构的镜像，按运行器的架构取对应的
-  # 那份）原生编译；打包工具按架构下载各自的二进制。arm64 与 Windows 的一样先跑核心测试，失败不算运行失败
+  # x64 在 ubuntu-24.04 上、arm64 在 ubuntu-24.04-arm 上，用同一个多架构 Debian 12 容器镜像原生编译；
+  # arm64 在容器内独立编跑核心/CLI/MCP 测试（不与宿主机 ubuntu-24.04-arm 跨 glibc 复用缓存），测完清理 target/debug，
+  # 失败不挡发布（continue-on-error）
   linux:
     name: Linux ${{ matrix.arch }}
-    needs: [check, windows-test, sshd]
+    needs: [check, checks, linux-test, windows-test, sshd]
     strategy:
       fail-fast: false
       matrix:
@@ -224,25 +252,17 @@ jobs:
             appimagetool-sha256: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
             appimage-runtime-sha256: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
     runs-on: ${{ matrix.runner }}
-    # 在 Debian 12（glibc 2.36）中构建，比在 ubuntu-24.04（glibc 2.39）上构建能在更多系统上运行：实测程序用到的
-    # glibc 符号最高是 2.35（hypotf），Ubuntu 22.04、Debian 12 及更新的发行版都能运行（package.sh 打包前核对，两种
-    # 架构都不能超过 2.35）。工具链与 rust-toolchain.toml 一致（rust-toolchain.toml 升级时这里一起改），与本机验证用的
-    # 镜像相同。固定到镜像的摘要（多架构的索引，含 amd64 与 arm64）：同一个标签会被重新构建（Debian 的安全更新），
-    # 摘要不变才是同一个镜像；与 testing/linux/Dockerfile 的 FROM 相同，升级时一起改
+    # 在 Debian 12（glibc 2.36）中构建，比在 ubuntu-24.04（glibc 2.39）上构建能在更多系统上运行（package.sh 核对符号 <= 2.35）。
+    # 固定到多架构镜像摘要（含 amd64 与 arm64），与 testing/linux/Dockerfile 相同，升级工具链时一起改
     container: rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
     continue-on-error: ${{ matrix.arch == 'arm64' }}
     timeout-minutes: 150
-    # 产物 zip 的 SHA-256，同 windows job
     outputs:
       digest-x64: ${{ matrix.arch == 'x64' && steps.upload.outputs.artifact-digest || '' }}
       digest-arm64: ${{ matrix.arch == 'arm64' && steps.upload.outputs.artifact-digest || '' }}
     env:
-      # 不叫 ARCH：一些构建脚本与打包工具（package.sh 中的 appimagetool）会读这个名字
       TERMLET_ARCH: ${{ matrix.arch }}
-      # 打 deb、rpm、AppImage 的工具（都不进 Rust 依赖）：固定版本并核对 SHA-256（各架构的在 matrix 中）。nfpm（MIT）
-      # 的与它发布的 checksums.txt 相同；appimagetool（MIT）与 AppImage 的 type2 运行时（MIT，静态链接的库见
-      # packaging/licenses/appimage-runtime.txt）的是下载后算的（与发布页记录的摘要相同），运行时另用它发布的 GPG
-      # 公钥（570C77ACEA40C0F1B758902CBF96CCA56490F695）核对过签名
+      # 打 deb、rpm、AppImage 的工具（都不进 Rust 依赖）：固定版本并核对 SHA-256（各架构在 matrix 中）
       NFPM_VERSION: '2.48.0'
       NFPM_ARCH: ${{ matrix.nfpm-arch }}
       NFPM_SHA256: ${{ matrix.nfpm-sha256 }}
@@ -255,34 +275,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 核对版本
-        id: version
-        run: |
-          version=$(cargo pkgid -p termlet-desktop | sed 's/.*[#@]//')
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::标签 $GITHUB_REF_NAME 与 Cargo.toml 的版本 $version 不一致"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      # 系统库与 ci.yml 的 LINUX_DEPS、testing/linux/Dockerfile 的相同；nodejs 用来运行 scripts/release.mjs 写许可文本
+      # 系统库与 test-linux、testing/linux/Dockerfile 相同；nodejs 用来运行 scripts/release.mjs 写许可文本与清单
       - name: 安装系统库
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
             libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev nodejs
-      # arm64 的核心测试（与 arm64.yml 相同；x64 的由 ci.yml 测过）。install-action 在容器中缺 jq 时自己用 apt 装上
+      # arm64 核心测试（x64 已由 linux-test 测过）；容器已预装 rustc，仅经 setup-rust 安装 cargo-nextest
       - if: matrix.arch == 'arm64'
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: ./.github/actions/setup-rust
         with:
-          tool: cargo-nextest@0.9.150
-          fallback: none
-      - name: 核心测试（arm64）
+          install-rust: 'false'
+          cache: 'false'
+          nextest: 'true'
+      - name: 核心 / CLI / MCP 测试（arm64）
         if: matrix.arch == 'arm64'
         timeout-minutes: 45
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
-        run: cargo nextest run --locked --profile ci -p termlet-core -p termlet-cli -p termlet-proto -p termlet-io
+        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal
+      - name: 清理测试构建产物（arm64）
+        if: matrix.arch == 'arm64'
+        run: rm -rf target/debug
       - name: 构建
         run: cargo build --release --locked -p termlet-desktop -p termlet-cli
       # appimagetool 本身是 AppImage：容器中没有 FUSE，解开后运行（APPIMAGE_EXTRACT_AND_RUN）
@@ -290,7 +305,7 @@ jobs:
         run: |
           tools="$RUNNER_TEMP/packaging-tools"
           mkdir -p "$tools"
-          cd "$tools"
+          cd "$tools" || exit 1
           curl -fsSL --retry 3 -o nfpm.tar.gz \
             "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_${NFPM_ARCH}.tar.gz"
           curl -fsSL --retry 3 -o appimagetool \
@@ -307,11 +322,10 @@ jobs:
             echo "APPIMAGE_RUNTIME=$tools/appimage-runtime"
             echo "APPIMAGE_EXTRACT_AND_RUN=1"
           } >> "$GITHUB_ENV"
-      # tar.gz、deb、rpm、AppImage（内容见 packaging/linux/package.sh 的说明），再写这个架构的版本描述文件
-      # latest-linux.yml 或 latest-linux-arm64.yml：依次列出这四个，tar.gz 在前（清单的 path）
+      # tar.gz、deb、rpm、AppImage（内容见 packaging/linux/package.sh），再写 latest-linux.yml 或 latest-linux-arm64.yml
       - name: 打包
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           sh packaging/linux/package.sh "$VERSION" target/release dist "$TERMLET_ARCH"
           name="dist/termlet-$VERSION-linux-$TERMLET_ARCH"
@@ -323,21 +337,20 @@ jobs:
         with:
           name: linux-${{ matrix.arch }}
           path: |
-            dist/termlet-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
-            dist/termlet-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}.deb
-            dist/termlet-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}.rpm
-            dist/termlet-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}.AppImage
+            dist/termlet-${{ needs.check.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
+            dist/termlet-${{ needs.check.outputs.version }}-linux-${{ matrix.arch }}.deb
+            dist/termlet-${{ needs.check.outputs.version }}-linux-${{ matrix.arch }}.rpm
+            dist/termlet-${{ needs.check.outputs.version }}-linux-${{ matrix.arch }}.AppImage
             dist/latest-linux*.yml
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
 
-  # Apple 芯片与 Intel 都在 macos-26（Apple 芯片）上编译：arm64 原生，x64 交叉编译到 x86_64-apple-darwin（CI 的 macOS
-  # 任务也对这个目标跑 clippy）。打包步骤相同，只是程序取自各自的 target 目录、包名与清单名不同（release.mjs manifest 按
-  # 包名取：mac-arm64 → latest-mac.yml，mac-x64 → latest-mac-x64.yml），并核对程序是这个架构的（lipo -archs）
+  # Apple 芯片与 Intel 都在 macos-26（Apple 芯片）上编译：arm64 原生，x64 交叉编译到 x86_64-apple-darwin，
+  # 打包后用 lipo -archs 核对架构并做 ad-hoc 签名
   macos:
     name: macOS ${{ matrix.arch }}
-    needs: [check, windows-test, sshd]
+    needs: [check, checks, linux-test, windows-test, sshd]
     strategy:
       fail-fast: false
       matrix:
@@ -352,44 +365,29 @@ jobs:
             manifest: latest-mac-x64.yml
     runs-on: macos-26
     timeout-minutes: 120
-    # 产物 zip 的 SHA-256，同 windows job：每条腿只填自己那个架构的
     outputs:
       digest-arm64: ${{ matrix.arch == 'arm64' && steps.upload.outputs.artifact-digest || '' }}
       digest-x64: ${{ matrix.arch == 'x64' && steps.upload.outputs.artifact-digest || '' }}
     env:
-      # 与 Info.plist 的 LSMinimumSystemVersion 一致（Apple 芯片的 Mac 最早就是 macOS 11；Intel 版用同一个下限）
+      # 与 Info.plist 的 LSMinimumSystemVersion 一致
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 安装 Rust（rust-toolchain.toml 指定的版本）
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          rustup set profile minimal
-          rustup toolchain install
-          rustup target add "$TARGET"
-      - name: 核对版本
-        id: version
-        run: |
-          version=$(cargo pkgid -p termlet-desktop | sed 's/.*[#@]//')
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::标签 $GITHUB_REF_NAME 与 Cargo.toml 的版本 $version 不一致"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Cargo.toml 的发布配置（与 Windows、Linux 相同：thin LTO、一个代码生成单元）
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: ${{ matrix.target }}
+          cache: 'false'
+      # Cargo.toml 的发布配置（thin LTO、一个代码生成单元）
       - name: 构建
         env:
           TARGET: ${{ matrix.target }}
         run: cargo build --release --locked --target "$TARGET" -p termlet-desktop -p termlet-cli
-      # Termlet.app：程序在 Contents/MacOS/Termlet，命令行工具在 Contents/MacOS/bin/termlet（命令行工具在上一级找
-      # Termlet；APFS 默认不分大小写，两者不能在同一目录），图标与许可文本在 Contents/Resources。图标 Termlet.icns
-      # 由 iconutil 从仓库中的图标集生成（packaging/render-icons.mjs 渲染的各尺寸 PNG）。最后写这个架构的清单
+      # Termlet.app：程序在 Contents/MacOS/Termlet，命令行工具在 Contents/MacOS/bin/termlet，图标与许可在 Contents/Resources
       - name: 打包
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
           ARCH: ${{ matrix.arch }}
           TARGET: ${{ matrix.target }}
           LIPO_ARCH: ${{ matrix.lipo }}
@@ -400,7 +398,6 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           install -m 755 "target/$TARGET/release/termlet-desktop" "$app/Contents/MacOS/Termlet"
           install -m 755 "target/$TARGET/release/termlet" "$app/Contents/MacOS/bin/termlet"
-          # 程序是这个架构的（交叉编译时取错 target 目录就会打进本机架构的程序）
           for bin in "$app/Contents/MacOS/Termlet" "$app/Contents/MacOS/bin/termlet"; do
             actual=$(lipo -archs "$bin")
             if [ "$actual" != "$LIPO_ARCH" ]; then
@@ -410,29 +407,25 @@ jobs:
           done
           iconutil -c icns -o "$app/Contents/Resources/Termlet.icns" packaging/macos/Termlet.iconset
           node scripts/release.mjs notices --target "$TARGET" --out "$app/Contents/Resources"
-          # ad-hoc 签名：先签里面的命令行工具，再签整个应用包（封存 Info.plist 与 Resources）。
-          # 不开 hardened runtime（公证时才需要，以后有了开发者证书再开）
           codesign --force --sign - "$app/Contents/MacOS/bin/termlet"
           codesign --force --sign - "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           ditto -c -k --keepParent "$app" "dist/termlet-$VERSION-mac-$ARCH.zip"
           node scripts/release.mjs manifest --file "dist/termlet-$VERSION-mac-$ARCH.zip"
           ls -l dist
-      # 已经压缩过，产物的 zip 不再压缩
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-${{ matrix.arch }}
           path: |
-            dist/termlet-${{ steps.version.outputs.version }}-mac-${{ matrix.arch }}.zip
+            dist/termlet-${{ needs.check.outputs.version }}-mac-${{ matrix.arch }}.zip
             dist/${{ matrix.manifest }}
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
 
-  # 签名与发布：要用户批准（release 环境的 Required reviewers），Secrets 只在这个 job 中。只用上一步的产物与仓库中的
-  # scripts/release.mjs（及它读取的 keys.rs、更新日志；只用 Node 自带的模块）与运行器自带的 node、unzip、gh，不运行
-  # npm / pnpm install，不编译。先核对产物的摘要与内容，之后的步骤才用到秘密
+  # 签名与发布：要维护者批准（release 环境的 Required reviewers），Secrets 只在这个 job 中。不编译、不跑 npm/pnpm install，
+  # 先核对产物的摘要与内容，之后的步骤才用到秘密
   release:
     name: 签名与发布
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -450,14 +443,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 这次运行的全部产物，原样（zip，不解开）各自放到 artifacts/<产物名>/（download-artifact 也按 GitHub 记录的摘要核对，
-      # 不一致时失败）
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/artifacts
           skip-decompress: true
-      # 碰任何秘密之前：每个 zip 的 SHA-256 与构建 job 报告的（job 的输出）一致，报告了的都下载到；解开后做与本机 fetch
-      # 相同的核对（各平台的包与清单齐全、版本与标签一致、暂存目录中的程序是那个架构的）；arm64 缺了时警告
       - name: 核对产物的摘要与内容
         env:
           TAG: ${{ github.ref_name }}
@@ -472,8 +461,6 @@ jobs:
             --digest "windows-x64=$DIGEST_WINDOWS_X64" --digest "windows-arm64=$DIGEST_WINDOWS_ARM64" \
             --digest "linux-x64=$DIGEST_LINUX_X64" --digest "linux-arm64=$DIGEST_LINUX_ARM64" \
             --digest "macos-arm64=$DIGEST_MACOS_ARM64" --digest "macos-x64=$DIGEST_MACOS_X64"
-      # 在用的密钥（70538B50651A6352）：密钥文件的内容与口令分开存。私钥写进 $RUNNER_TEMP 下权限 600 的临时文件（写完即从
-      # 这一步的 shell 环境中去掉），签完由下一步删掉。签名前核对公钥在 keys.rs 中、Windows 的程序内置了它
       - name: 签名
         env:
           UPDATE_KEY_JSON: ${{ secrets.TERMLET_UPDATE_KEY_JSON }}
@@ -487,12 +474,10 @@ jobs:
       - name: 删除签名密钥的临时文件
         if: always()
         run: rm -f "$RUNNER_TEMP/update-key.json"
-      # SHA256SUMS 中的每个文件（各平台的包与清单）：gh attestation verify <文件> -R <本仓库> 核对
       - name: 构建来源证明
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: ${{ runner.temp }}/release/SHA256SUMS
-      # R2 令牌只能读写桶 termlet-dl 的对象，清缓存的令牌只能清 termlet.dev 的缓存；zone ID 不是秘密，存为环境的变量
       - name: 发布
         env:
           GH_TOKEN: ${{ github.token }}

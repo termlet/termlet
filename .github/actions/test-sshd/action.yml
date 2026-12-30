@@ -1,0 +1,39 @@
+# 连真实 sshd / telnetd 的集成测试（ci.yml 与 release.yml 共用）：在 Linux 上起 testing/sshd 容器
+# （SSH 2222、Telnet 2323），只编译核心与命令行工具（不依赖 GPUI、不用装系统库），独立维护 linux-sshd 缓存。
+name: Test SSHD Integration
+description: 启动 testing/sshd 容器并运行 SSH / Telnet 集成测试
+
+inputs:
+  save-cache:
+    description: 缓存写入策略（ci.yml 用 auto，release.yml 传 false 只读复用）
+    required: false
+    default: 'auto'
+
+runs:
+  using: composite
+  steps:
+    - name: 启动测试容器
+      shell: bash
+      run: |
+        docker build -t termlet-e2e-sshd testing/sshd
+        docker run -d --name termlet-sshd -p 2222:22 -p 2323:23 termlet-e2e-sshd
+
+    - uses: ./.github/actions/setup-rust
+      with:
+        cache-key: linux-sshd
+        save-cache: ${{ inputs.save-cache }}
+        nextest: 'true'
+
+    - name: 连真实 sshd / telnetd 测试
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_INCREMENTAL: '0'
+        TERMLET_TEST_SSH: 127.0.0.1:2222
+        TERMLET_TEST_TELNET: 127.0.0.1:2323
+      run: cargo nextest run --locked --profile ci -p termlet-core -p termlet-cli
+
+    - name: 测试容器的日志
+      if: failure()
+      shell: bash
+      run: docker logs termlet-sshd

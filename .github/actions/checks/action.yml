@@ -1,0 +1,96 @@
+# 静态与安全快检（不编译项目代码，约 35 秒出结果；ci.yml 与 release.yml 共用）：
+#   1. 格式（cargo fmt --all --check）
+#   2. 依赖许可、来源与安全公告（cargo deny --locked check）
+#   3. 提交历史秘密扫描（gitleaks，固定版本并校验 SHA-256；调用方需 checkout fetch-depth: 0）
+#   4. GitHub Actions 工作流语法与 shellcheck 校验（actionlint，固定版本并校验 SHA-256）
+# 四项检查互不阻断，全部跑完后由最后一步汇总报错，一次暴露全部问题。
+name: Static and Security Checks
+description: 运行格式、依赖安全公告、秘密扫描与工作流语法检查
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-rust
+      with:
+        cache: 'false'
+
+    # 预编译的二进制（校验发布页的 SHA-256），不从源码编译；与本机用的版本相同
+    - name: 安装 cargo-deny
+      uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      with:
+        tool: cargo-deny@0.20.2
+        fallback: none
+
+    # gitleaks（官方预编译，gitleaks-action 在组织账号下要付费许可证）与 actionlint 均固定版本、核对发布页 SHA-256
+    - name: 安装 gitleaks 与 actionlint
+      shell: bash
+      env:
+        GITLEAKS_VERSION: 8.30.1
+        GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        ACTIONLINT_VERSION: 1.7.12
+        ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      run: |
+        gitleaks_tgz="$RUNNER_TEMP/gitleaks.tar.gz"
+        actionlint_tgz="$RUNNER_TEMP/actionlint.tar.gz"
+        curl -fsSL --retry 3 -o "$gitleaks_tgz" \
+          "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+        curl -fsSL --retry 3 -o "$actionlint_tgz" \
+          "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+        printf '%s  %s\n%s  %s\n' \
+          "$GITLEAKS_SHA256" "$gitleaks_tgz" \
+          "$ACTIONLINT_SHA256" "$actionlint_tgz" | sha256sum -c -
+        tar -xzf "$gitleaks_tgz" -C "$RUNNER_TEMP" gitleaks
+        tar -xzf "$actionlint_tgz" -C "$RUNNER_TEMP" actionlint
+
+    - name: 格式（cargo fmt）
+      id: fmt
+      continue-on-error: true
+      shell: bash
+      run: cargo fmt --all --check
+
+    # 含安全公告：出现新公告时失败，处理（升级或在 deny.toml 中写明理由忽略）之前一直失败
+    - name: 依赖与安全公告（cargo deny）
+      id: deny
+      continue-on-error: true
+      shell: bash
+      run: cargo deny --locked check
+
+    # 扫描全部历史：历史很小只要几秒，也省掉新分支、强推时范围算不出来的情况；--redact 不打印找到的内容
+    - name: 秘密扫描（gitleaks）
+      id: gitleaks
+      continue-on-error: true
+      shell: bash
+      run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact -c .gitleaks.toml .'
+
+    - name: 工作流语法（actionlint）
+      id: actionlint
+      continue-on-error: true
+      shell: bash
+      run: '"$RUNNER_TEMP/actionlint"'
+
+    - name: 汇总检查结果
+      shell: bash
+      env:
+        FMT_OUTCOME: ${{ steps.fmt.outcome }}
+        DENY_OUTCOME: ${{ steps.deny.outcome }}
+        GITLEAKS_OUTCOME: ${{ steps.gitleaks.outcome }}
+        ACTIONLINT_OUTCOME: ${{ steps.actionlint.outcome }}
+      run: |
+        failed=0
+        if [ "$FMT_OUTCOME" != success ]; then
+          echo "::error::格式检查（cargo fmt --all --check）未通过"
+          failed=1
+        fi
+        if [ "$DENY_OUTCOME" != success ]; then
+          echo "::error::依赖检查（cargo deny --locked check）未通过"
+          failed=1
+        fi
+        if [ "$GITLEAKS_OUTCOME" != success ]; then
+          echo "::error::秘密扫描（gitleaks）未通过"
+          failed=1
+        fi
+        if [ "$ACTIONLINT_OUTCOME" != success ]; then
+          echo "::error::工作流语法检查（actionlint）未通过"
+          failed=1
+        fi
+        exit "$failed"

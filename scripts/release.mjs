@@ -1243,7 +1243,7 @@ function findReleaseRun(values, repo) {
 }
 
 /**
- * 核对这次运行可以拿来发布：成功结束；用的工作流是 release.yml，调用的可复用工作流（windows.yml、sshd.yml）取自
+ * 核对这次运行可以拿来发布：成功结束；用的工作流是 release.yml，如有调用可复用工作流也取自
  * 同一个提交；按标签找时，还要是推送这个标签触发的、构建的是本机这个标签的提交。GitHub 按触发的提交取工作流文件，
  * 所以运行用的就是本机这个标签中的 release.yml。
  */
@@ -1253,7 +1253,7 @@ function checkReleaseRun(run, values, repo) {
   // path 形如 .github/workflows/release.yml（可能带 @<ref>）
   if (run.path?.split('@')[0] !== CI_WORKFLOW_PATH)
     fail(`运行 ${run.id} 用的工作流不是 ${CI_WORKFLOW_PATH}（${run.path}）：${run.html_url}`)
-  // 调用的工作流：path 形如 termlet/termlet/.github/workflows/windows.yml@<ref>
+  // 如有调用可复用工作流：path 形如 termlet/termlet/.github/workflows/<name>.yml@<ref>
   for (const called of run.referenced_workflows ?? []) {
     if (!called.path.startsWith(`${repo}/.github/workflows/`) || called.sha !== run.head_sha) {
       fail(`这次运行调用的工作流 ${called.path}（${called.sha}）不是构建的提交 ${run.head_sha} 中的`)
