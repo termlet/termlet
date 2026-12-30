@@ -1529,7 +1529,7 @@ impl DockerPage {
             .min_w_0()
             .truncate()
             .child(visible_name(&c.name))
-            .tooltip(shared::row_tooltip(id));
+            .tooltip(crate::menu_tooltip::text(id));
         let health = health.map(|badge| {
             badge
                 .id(SharedString::from(format!(
@@ -1558,7 +1558,7 @@ impl DockerPage {
                     status_color
                 })
                 .child(status)
-                .tooltip(shared::row_tooltip(status_tip))
+                .tooltip(crate::menu_tooltip::text(status_tip))
                 .into_any_element(),
         };
         let row = v_flex()
@@ -1624,7 +1624,7 @@ impl DockerPage {
                             .truncate()
                             .text_color(muted)
                             .child(c.image.clone())
-                            .tooltip(shared::row_tooltip(c.image.clone().into())),
+                            .tooltip(crate::menu_tooltip::text(c.image.clone().into())),
                     )
                     .child(
                         div()
@@ -1639,7 +1639,7 @@ impl DockerPage {
                             .text_color(muted)
                             .child(ports)
                             .when(!c.ports.is_empty(), |this| {
-                                this.tooltip(shared::row_tooltip(ports_tip))
+                                this.tooltip(crate::menu_tooltip::text(ports_tip))
                             }),
                     )
                     .child(
@@ -1698,7 +1698,7 @@ impl DockerPage {
                             .truncate()
                             .text_color(muted.opacity(0.8))
                             .child(detail)
-                            .tooltip(shared::row_tooltip(detail_tip)),
+                            .tooltip(crate::menu_tooltip::text(detail_tip)),
                     )
                     .children(stats.map(|s| self.render_usage(&c.id, s, cx))),
             )
@@ -1798,7 +1798,7 @@ impl DockerPage {
                     .text_color(color(s.mem_percent))
                     .child(s.mem_used.map(format_size).unwrap_or_else(|| "-".into())),
             )
-            .tooltip(shared::row_tooltip(tip))
+            .tooltip(crate::menu_tooltip::text(tip))
             .into_any_element()
     }
 
@@ -2763,7 +2763,7 @@ impl Render for DockerPage {
             .test_support()
             .gap_2()
             .child(engine.clone())
-            .tooltip(shared::row_tooltip(engine))
+            .tooltip(crate::menu_tooltip::text(engine))
             .when(self.is_paused(), |this| {
                 this.child(
                     div()

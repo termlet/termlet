@@ -764,7 +764,7 @@ impl NetworkPage {
                             .flex()
                             .flex_none()
                             .child(Icon::new(icon).xsmall().text_color(muted))
-                            .tooltip(shared::row_tooltip(tip))
+                            .tooltip(crate::menu_tooltip::text(tip))
                     }))
                     .child(
                         div()
@@ -801,7 +801,7 @@ impl NetworkPage {
                             .when(!peer, |this| {
                                 this.child(div().flex_none().child(port_text(conn.local_port)))
                             })
-                            .tooltip(shared::row_tooltip(local_tip.into())),
+                            .tooltip(crate::menu_tooltip::text(local_tip.into())),
                     )
                     .children(browser),
             )
@@ -832,7 +832,7 @@ impl NetworkPage {
                                 .child(address_text(&conn.peer_addr)),
                         )
                         .child(div().flex_none().child(port_text(conn.peer_port)))
-                        .tooltip(shared::row_tooltip(remote_tip.into())),
+                        .tooltip(crate::menu_tooltip::text(remote_tip.into())),
                 )
             })
             .child(
@@ -955,7 +955,7 @@ impl NetworkPage {
                             .truncate()
                             .font_family(mono)
                             .child(scope)
-                            .tooltip(shared::row_tooltip(scope_tip)),
+                            .tooltip(crate::menu_tooltip::text(scope_tip)),
                     )
                     .children(browser),
             )

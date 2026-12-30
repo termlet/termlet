@@ -23,13 +23,12 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, ClickEvent, ClipboardItem, Context, DismissEvent,
+    AnyElement, App, AppContext as _, ClickEvent, ClipboardItem, Context, DismissEvent,
     DragMoveEvent, ElementId, Entity, EntityId, FocusHandle, Focusable as _, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Pixels,
     Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
@@ -465,13 +464,6 @@ pub(super) fn resume<P: ToolPage>(page: &mut P, cx: &mut Context<P>) {
     cx.notify();
 }
 
-/// 行上的悬停提示（地址、容器名等）：右键菜单打开期间不显示（见 [`crate::menu_tooltip::quiet`]）。
-pub(super) fn row_tooltip(
-    text: SharedString,
-) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    crate::menu_tooltip::quiet(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
-}
-
 /// 行的右键菜单建好时调用（各页 `context_menu` 的回调中）：菜单关闭时调用 `on_close`（菜单建好之后才能订阅它的
 /// 事件）。
 pub(super) fn on_menu_dismiss(
@@ -858,7 +850,7 @@ pub(super) fn sudo_badge(id: SharedString, hint: SharedString, cx: &App) -> AnyE
         .text_color(theme.muted_foreground)
         .font_family(theme.mono_font_family.clone())
         .child("sudo")
-        .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+        .tooltip(crate::menu_tooltip::text(hint))
         .into_any_element()
 }
 
@@ -1555,7 +1547,7 @@ pub(super) fn detail_pane(
         .cursor_row_resize()
         .hover(|s| s.bg(drag.opacity(0.5)))
         .focus(|s| s.bg(drag))
-        .tooltip(|window, cx| Tooltip::new(t!("tools.detail.resize")).build(window, cx))
+        .tooltip(crate::menu_tooltip::text(t!("tools.detail.resize")))
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             let step = match event.keystroke.key.as_str() {
                 "up" => DETAIL_STEP,

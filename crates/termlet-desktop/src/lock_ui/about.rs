@@ -13,7 +13,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -481,9 +480,7 @@ impl AboutExtras {
                             .child(prose(text))
                             // 完整的说明放在悬停提示中，详细内容见日志
                             .when_some(error, |this, error| {
-                                this.tooltip(move |window, cx| {
-                                    Tooltip::new(error.clone()).build(window, cx)
-                                })
+                                this.tooltip(crate::menu_tooltip::text(error))
                             }),
                     )
                     .when(restart, |this| {

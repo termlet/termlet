@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -466,9 +465,7 @@ impl Render for TransferBar {
                             .truncate()
                             .child(prose(text))
                             .when(!skipped.is_empty(), |this| {
-                                this.tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                                    Tooltip::new(skipped.clone()).build(window, cx)
-                                }))
+                                this.tooltip(crate::menu_tooltip::text(skipped))
                             }),
                     )
                     .when_some(first.filter(|_| !info.upload), |this, first| {

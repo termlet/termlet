@@ -159,7 +159,11 @@ impl Workspace {
                         window.on_next_frame(|window, _| window.refresh());
                     }
                 })
-                .child(self.render_title_left(cx).flex_none().mr_2())
+                .child(
+                    self.render_title_left(state.menu_open, cx)
+                        .flex_none()
+                        .mr_2(),
+                )
                 .child(
                     div()
                         .relative()
@@ -198,7 +202,7 @@ impl Workspace {
     }
 
     /// 标题栏左边：侧边栏的开关、应用名称、打开本地终端（“+”与全部本地终端的菜单）。
-    fn render_title_left(&self, cx: &mut Context<Self>) -> Div {
+    fn render_title_left(&self, menu_open: bool, cx: &mut Context<Self>) -> Div {
         let hidden = self.sidebar_hidden(cx);
         h_flex()
             .gap_2()
@@ -212,15 +216,17 @@ impl Workspace {
                         } else {
                             IconName::PanelLeftClose
                         })
-                        .tooltip_with_action(
-                            if hidden {
-                                t!("title_bar.show_sidebar")
-                            } else {
-                                t!("title_bar.hide_sidebar")
-                            },
-                            &ToggleSidebar,
-                            Some(KEY_CONTEXT),
-                        )
+                        .when(!menu_open, |b| {
+                            b.tooltip_with_action(
+                                if hidden {
+                                    t!("title_bar.show_sidebar")
+                                } else {
+                                    t!("title_bar.hide_sidebar")
+                                },
+                                &ToggleSidebar,
+                                Some(KEY_CONTEXT),
+                            )
+                        })
                         .on_click(
                             cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)),
                         ),
@@ -241,11 +247,13 @@ impl Workspace {
                             .ghost()
                             .small()
                             .icon(IconName::Plus)
-                            .tooltip_with_action(
-                                t!("title_bar.new_local_terminal"),
-                                &NewLocalTerminal,
-                                Some(KEY_CONTEXT),
-                            )
+                            .when(!menu_open, |b| {
+                                b.tooltip_with_action(
+                                    t!("title_bar.new_local_terminal"),
+                                    &NewLocalTerminal,
+                                    Some(KEY_CONTEXT),
+                                )
+                            })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_local_terminal(window, cx)
                             })),
@@ -257,7 +265,7 @@ impl Workspace {
                             .ghost()
                             .small()
                             .icon(IconName::ChevronDown)
-                            .tooltip(t!("title_bar.local_terminals"))
+                            .when(!menu_open, |b| b.tooltip(t!("title_bar.local_terminals")))
                             .dropdown_menu(move |menu, window, cx| {
                                 // 本地终端多（WSL 发行版、VS 的开发者终端）时窗口矮也点得到
                                 let menu = crate::menu_fit::fit(menu, window);

@@ -605,7 +605,7 @@ impl Render for SnippetList {
                             .ghost()
                             .small()
                             .icon(IconName::Plus)
-                            .tooltip(t!("snippets.new_title"))
+                            .when(!menu_open, |b| b.tooltip(t!("snippets.new_title")))
                             .on_click(|_, window, cx| {
                                 editor::open_new(String::new(), String::new(), window, cx)
                             }),
@@ -615,7 +615,7 @@ impl Render for SnippetList {
                             .ghost()
                             .small()
                             .icon(IconName::Ellipsis)
-                            .tooltip(t!("hosts.toolbar.more"))
+                            .when(!menu_open, |b| b.tooltip(t!("hosts.toolbar.more")))
                             .dropdown_menu(|menu, _, _| {
                                 menu.item(PopupMenuItem::new(t!("snippets.import")).on_click(
                                     |_, window, cx| {
@@ -638,10 +638,12 @@ impl Render for SnippetList {
                             .small()
                             .icon(IconName::PanelBottom)
                             .selected(open)
-                            .tooltip(if open {
-                                t!("snippets.bar.hide")
-                            } else {
-                                t!("snippets.bar.show")
+                            .when(!menu_open, |b| {
+                                b.tooltip(if open {
+                                    t!("snippets.bar.hide")
+                                } else {
+                                    t!("snippets.bar.show")
+                                })
                             })
                             .on_click(|_, _, cx| super::bar::toggle(cx))
                     }),

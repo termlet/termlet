@@ -36,7 +36,6 @@ use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
     VirtualListScrollHandle, h_flex, v_flex, v_virtual_list,
@@ -1505,9 +1504,10 @@ impl ProcessPage {
                     .w(rems(CPU_WIDTH))
                     .pr_2()
                     .justify_end()
-                    .child(cell(ProcSort::Cpu, "CPU".into(), cx).tooltip(|window, cx| {
-                        Tooltip::new(t!("tools.process.cpu_hint")).build(window, cx)
-                    })),
+                    .child(
+                        cell(ProcSort::Cpu, "CPU".into(), cx)
+                            .tooltip(crate::menu_tooltip::text(t!("tools.process.cpu_hint"))),
+                    ),
             )
     }
 
@@ -1601,7 +1601,7 @@ impl ProcessPage {
             shared::tag(icon, text.into(), !columns.tag_text, cx)
                 .id((id, pid as usize))
                 .test_support()
-                .tooltip(shared::row_tooltip(hint))
+                .tooltip(crate::menu_tooltip::text(hint))
         })
         .collect::<Vec<_>>();
         let menu = self.menu_builder(process, data, docker, cx);
@@ -1635,7 +1635,7 @@ impl ProcessPage {
                         .xsmall()
                         .text_color(color),
                 )
-                .tooltip(shared::row_tooltip(hint))
+                .tooltip(crate::menu_tooltip::text(hint))
                 .into_any_element()
         } else {
             dot(state_color).into_any_element()
@@ -1758,7 +1758,7 @@ impl ProcessPage {
                         .text_color(muted)
                         .child(command.clone())
                         .when(!command.is_empty(), |this| {
-                            this.tooltip(shared::row_tooltip(command))
+                            this.tooltip(crate::menu_tooltip::text(command))
                         }),
                 )
             })
@@ -1789,7 +1789,7 @@ impl ProcessPage {
                         .truncate()
                         .text_color(muted)
                         .child(state_label(state).unwrap_or_else(|| state.to_string().into()))
-                        .tooltip(shared::row_tooltip(state.to_string().into())),
+                        .tooltip(crate::menu_tooltip::text(state.to_string().into())),
                 )
             })
             .child(

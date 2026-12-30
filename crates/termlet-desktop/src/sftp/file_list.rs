@@ -43,7 +43,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{self as text_input, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Selectable as _, Sizable as _, VirtualListScrollHandle, h_flex, v_flex,
     v_virtual_list,
@@ -1450,14 +1449,12 @@ impl FileList {
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_filter(window, cx)));
         // 名称一格占满按钮左边的地方；放大镜、“…”是它旁边的按钮，点它们不排序
-        let name = self.sort_cell(SftpSortColumn::Name, cx).flex_1().when_some(
-            sort_hint(self.sort),
-            |this, hint| {
-                this.tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                    Tooltip::new(hint.clone()).build(window, cx)
-                }))
-            },
-        );
+        let name = self
+            .sort_cell(SftpSortColumn::Name, cx)
+            .flex_1()
+            .when_some(sort_hint(self.sort), |this, hint| {
+                this.tooltip(crate::menu_tooltip::text(hint))
+            });
         let header = h_flex()
             .id(SharedString::from(format!("{}-header", self.id)))
             .test_support()
@@ -1684,9 +1681,7 @@ impl FileList {
                     .text_xs()
                     .text_color(muted)
                     .when(!modified_full.is_empty(), |this| {
-                        this.tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                            Tooltip::new(modified_full.clone()).build(window, cx)
-                        }))
+                        this.tooltip(crate::menu_tooltip::text(modified_full))
                     })
                     .child(modified),
             )

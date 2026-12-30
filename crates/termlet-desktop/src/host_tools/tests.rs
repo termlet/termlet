@@ -24,11 +24,10 @@ use termlet_core::id::HostId;
 use super::model::{ConnChip, Page, ProcSort, conn_keys};
 use super::panel::{HostToolsEvent, HostToolsPanel};
 use super::processes::ProcView;
-use super::shared::row_tooltip;
 use super::shared::{Cached, ToolPage as _};
 use super::target::{ToolsState, ToolsTarget};
 use crate::app_state::AppState;
-use crate::menu_tooltip::{is_quiet, menu_open};
+use crate::menu_tooltip::{is_quiet, menu_open, text as menu_tooltip_text};
 use crate::t;
 use crate::testkit::{poll_until, test_server, wait_until};
 
@@ -1432,7 +1431,9 @@ fn row_tooltips_stay_hidden_while_the_menu_is_open(cx: &mut TestAppContext) {
             .unwrap()
     };
     cx.update_window(handle, |_, window, cx| {
-        assert!(is_quiet(row_tooltip("0.0.0.0:8080".into())(window, cx)));
+        assert!(is_quiet(menu_tooltip_text("0.0.0.0:8080".into())(
+            window, cx
+        )));
     })
     .unwrap();
     assert!(!menu_shown(cx), "平时照常显示");

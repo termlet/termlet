@@ -222,7 +222,12 @@ impl SnippetBar {
         }
     }
 
-    fn render_group_menu(&self, groups: Vec<String>, current: Option<String>) -> impl IntoElement {
+    fn render_group_menu(
+        &self,
+        groups: Vec<String>,
+        current: Option<String>,
+        menu_open: bool,
+    ) -> impl IntoElement {
         let label: SharedString = match &current {
             None => t!("snippets.bar.all"),
             Some(g) if g.is_empty() => t!("snippets.ungrouped"),
@@ -233,7 +238,7 @@ impl SnippetBar {
             .xsmall()
             .label(label)
             .dropdown_caret(true)
-            .tooltip(t!("snippets.bar.group"))
+            .when(!menu_open, |b| b.tooltip(t!("snippets.bar.group")))
             .dropdown_menu(crate::menu_fit::fitted(move |menu, _, _| {
                 let pick = |group: Option<String>| {
                     move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
@@ -266,6 +271,7 @@ impl SnippetBar {
 impl Render for SnippetBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.finish_drag_if_cancelled(window, cx);
+        let menu_open = crate::menu_tooltip::menu_open(window, cx);
         let theme = cx.theme();
         let (border, background, muted) = (theme.border, theme.secondary, theme.muted_foreground);
         let drag_border = theme.drag_border;
@@ -284,7 +290,7 @@ impl Render for SnippetBar {
                         .outline()
                         .xsmall()
                         .label(name.clone())
-                        .tooltip(preview)
+                        .when(!menu_open, |b| b.tooltip(preview))
                         .on_click(cx.listener({
                             let id = id.clone();
                             move |_, _, _, cx| cx.emit(SnippetBarEvent::Send(id.clone()))
@@ -344,7 +350,7 @@ impl Render for SnippetBar {
             .bg(background)
             // 有不止一个分组（或有分组的快捷命令）时才需要选择
             .when(groups.iter().any(|g| !g.is_empty()), |this| {
-                this.child(self.render_group_menu(groups, current))
+                this.child(self.render_group_menu(groups, current, menu_open))
             })
             .child(
                 div()
@@ -397,7 +403,7 @@ impl Render for SnippetBar {
                     .ghost()
                     .small()
                     .icon(IconName::Close)
-                    .tooltip(t!("snippets.bar.hide"))
+                    .when(!menu_open, |b| b.tooltip(t!("snippets.bar.hide")))
                     .on_click(|_, _, cx| toggle(cx)),
             )
     }

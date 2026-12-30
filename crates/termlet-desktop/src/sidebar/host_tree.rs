@@ -26,7 +26,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
     v_virtual_list,
@@ -1765,9 +1764,7 @@ impl HostTree {
                             .text_color(theme.muted_foreground)
                             .child(t!("workspace.panes", count = panes)),
                     )
-                    .tooltip(crate::menu_tooltip::quiet(|window, cx| {
-                        Tooltip::new(t!("workspace.open_hint")).build(window, cx)
-                    }))
+                    .tooltip(crate::menu_tooltip::text(t!("workspace.open_hint")))
                     .on_click(cx.listener({
                         let key = row.key.clone();
                         let id = id.clone();
@@ -2048,9 +2045,9 @@ impl HostTree {
                             ),
                     )
                 })
-                .tooltip(crate::menu_tooltip::quiet({
+                .tooltip(crate::menu_tooltip::text({
                     // 识别出系统时带上系统的名称（不认识的标志也知道是什么）
-                    let endpoint = SharedString::from(match os {
+                    SharedString::from(match os {
                         Some(os) => t!(
                             "hosts.endpoint.with_os",
                             endpoint = endpoint,
@@ -2058,8 +2055,7 @@ impl HostTree {
                         )
                         .to_string(),
                         None => endpoint,
-                    });
-                    move |window, cx| Tooltip::new(endpoint.clone()).build(window, cx)
+                    })
                 }))
                 .on_click(cx.listener({
                     let key = row.key.clone();
@@ -2172,9 +2168,7 @@ impl HostTree {
                     }
                     SessionStatus::Disconnected => this.bg(color).border_1().border_color(ring),
                 })
-                .tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                    Tooltip::new(tip.clone()).build(window, cx)
-                }))
+                .tooltip(crate::menu_tooltip::text(tip))
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     cx.emit(HostTreeEvent::RevealHost(id.clone()));
@@ -2202,7 +2196,7 @@ impl HostTree {
                     .ghost()
                     .small()
                     .icon(IconName::Plus)
-                    .tooltip(t!("hosts.toolbar.new_host"))
+                    .when(!self.menu_open, |b| b.tooltip(t!("hosts.toolbar.new_host")))
                     .on_click(|_, window, cx| host_dialog::open_new(None, window, cx)),
             )
             .child(
@@ -2210,7 +2204,9 @@ impl HostTree {
                     .ghost()
                     .small()
                     .icon(IconName::FolderPlus)
-                    .tooltip(t!("hosts.toolbar.new_group"))
+                    .when(!self.menu_open, |b| {
+                        b.tooltip(t!("hosts.toolbar.new_group"))
+                    })
                     .on_click(|_, window, cx| group_dialog::open_new(None, window, cx)),
             )
             .child(
@@ -2218,7 +2214,7 @@ impl HostTree {
                     .ghost()
                     .small()
                     .icon(IconName::Ellipsis)
-                    .tooltip(t!("hosts.toolbar.more"))
+                    .when(!self.menu_open, |b| b.tooltip(t!("hosts.toolbar.more")))
                     .dropdown_menu(|menu, _, _| {
                         menu.item(
                             PopupMenuItem::new(t!("hosts.toolbar.import")).on_click(

@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, ClipboardItem, Context, ElementId, InteractiveElement as _, IntoElement,
@@ -282,9 +281,7 @@ impl SkillSection {
                             .text_color(muted)
                             .font_family(mono)
                             .child(path)
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(tooltip.clone()).build(window, cx)
-                            }),
+                            .tooltip(crate::menu_tooltip::text(tooltip)),
                     )
                     .when_some(note, |this, note| {
                         this.child(div().text_xs().text_color(muted).child(prose(note)))

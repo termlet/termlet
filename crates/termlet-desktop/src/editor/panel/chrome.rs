@@ -3,7 +3,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -110,9 +109,7 @@ impl EditorPanel {
                     .child(Icon::new(IconName::FileText).xsmall().text_color(warning))
                     // 文件名太长时截断；提示是完整的路径，不用另补
                     .child(crate::dock_skin::tab_name(&Clip::default(), label))
-                    .tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                        Tooltip::new(path.clone()).build(window, cx)
-                    })),
+                    .tooltip(crate::menu_tooltip::text(path)),
             )
             .when_some(status, |this, color| {
                 this.child(div().size_1p5().rounded_full().bg(color))
@@ -135,7 +132,7 @@ impl EditorPanel {
     }
 
     /// 工具栏：保存、重新加载、查找与替换、远程路径（等宽、放不下时截断，悬停显示全部）。
-    pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_toolbar(&self, menu_open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (mono, muted, border) = (
             theme.mono_font_family.clone(),
@@ -157,7 +154,9 @@ impl EditorPanel {
                     .ghost()
                     .small()
                     .icon(IconName::Save)
-                    .tooltip_with_action(t!("common.save"), &Save, Some(KEY_CONTEXT))
+                    .when(!menu_open, |b| {
+                        b.tooltip_with_action(t!("common.save"), &Save, Some(KEY_CONTEXT))
+                    })
                     .loading(self.saving)
                     .disabled(!self.can_save())
                     .on_click(cx.listener(|this, _, window, cx| this.save(false, window, cx))),
@@ -167,7 +166,7 @@ impl EditorPanel {
                     .ghost()
                     .small()
                     .icon(IconName::RefreshCw)
-                    .tooltip(t!("editor.reload"))
+                    .when(!menu_open, |b| b.tooltip(t!("editor.reload")))
                     .loading(self.loading)
                     .disabled(!reload_enabled)
                     .on_click(cx.listener(|this, _, window, cx| this.confirm_reload(window, cx))),
@@ -177,7 +176,9 @@ impl EditorPanel {
                     .ghost()
                     .small()
                     .icon(IconName::Search)
-                    .tooltip_with_action(t!("editor.find"), &Find, Some(KEY_CONTEXT))
+                    .when(!menu_open, |b| {
+                        b.tooltip_with_action(t!("editor.find"), &Find, Some(KEY_CONTEXT))
+                    })
                     .on_click(cx.listener(|this, _, window, cx| this.open_find(window, cx))),
             )
             .child(
@@ -191,7 +192,7 @@ impl EditorPanel {
                     .text_xs()
                     .text_color(muted)
                     .child(path)
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                    .tooltip(crate::menu_tooltip::text(tip)),
             )
             .into_any_element()
     }
@@ -327,7 +328,7 @@ impl EditorPanel {
     }
 
     /// 状态栏：保存状态；语言、换行符、编码（可换一种重新打开）、权限、大小。
-    pub(super) fn render_status_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_status_bar(&self, menu_open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (mono, muted, border) = (
             theme.mono_font_family.clone(),
@@ -363,7 +364,7 @@ impl EditorPanel {
             } else {
                 current.label().into()
             })
-            .tooltip(t!("editor.encoding"))
+            .when(!menu_open, |b| b.tooltip(t!("editor.encoding")))
             .disabled(!self.is_ready() || self.saving)
             .dropdown_menu(move |menu, _, _| {
                 TextEncoding::ALL.into_iter().fold(menu, |menu, value| {

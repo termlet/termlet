@@ -239,9 +239,7 @@ impl PermForm {
                     }),
             )
             .cursor_pointer()
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
-            })
+            .tooltip(crate::menu_tooltip::text(label))
             .on_click(cx.listener(move |this, _, window, cx| this.toggle(bit, window, cx)))
     }
 }
@@ -318,10 +316,7 @@ impl Render for PermForm {
                     .text_color(muted)
                     .truncate()
                     .child(subject)
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(all_names.clone())
-                            .build(window, cx)
-                    }),
+                    .tooltip(crate::menu_tooltip::text(all_names)),
             )
             .child(grid)
             .child(special)

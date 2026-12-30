@@ -26,7 +26,6 @@ use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input as text_input;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, ClickEvent, ClipboardItem, Context, Entity, EventEmitter, FocusHandle,
@@ -881,9 +880,7 @@ impl Panel for ReplayPanel {
                     .id(("replay-tab-title", id))
                     .test_support()
                     .gap_1()
-                    .tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                        Tooltip::new(tip.clone()).build(window, cx)
-                    }))
+                    .tooltip(crate::menu_tooltip::text(tip))
                     // 右键 Tab 打开这个 Tab 的菜单（Tab 栏上没有“…”，见 dock_skin）
                     .context_menu({
                         let this = cx.entity().downgrade();

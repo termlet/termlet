@@ -30,7 +30,6 @@ use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::SelectEvent;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
     VirtualListScrollHandle, WindowExt as _, h_flex, v_flex, v_virtual_list,
@@ -1296,7 +1295,7 @@ impl ImportDialog {
                 base.truncate()
                     .text_color(color)
                     .child(prose(text))
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(crate::menu_tooltip::text(tip))
                     .into_any_element()
             };
             match line {
@@ -1380,7 +1379,7 @@ impl ImportDialog {
                                 )
                             }),
                     )
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(crate::menu_tooltip::text(tip))
                     .into_any_element()
                 }
             }

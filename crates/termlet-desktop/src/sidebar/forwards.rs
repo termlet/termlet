@@ -7,7 +7,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -95,7 +94,12 @@ impl ForwardList {
         });
     }
 
-    fn render_row(&self, rule: Record<Forward>, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(
+        &self,
+        rule: Record<Forward>,
+        menu_open: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let status = forwards::status(&rule.id, cx);
         let theme = cx.theme();
         let (muted, warning, danger, success) = (
@@ -152,9 +156,7 @@ impl ForwardList {
                             .size_2()
                             .rounded_full()
                             .bg(dot)
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(state_text.clone()).build(window, cx)
-                            }),
+                            .tooltip(crate::menu_tooltip::text(state_text)),
                     )
                     // 名称、路线放不下时截断，悬停看全文
                     .child(
@@ -163,6 +165,12 @@ impl ForwardList {
                             .text_sm(),
                     )
                     .when_some(exposed, |this, exposed| {
+                        let text = match exposed {
+                            Exposure::Lan => {
+                                t!("forward.any_badge", address = bind_host.as_str())
+                            }
+                            Exposure::Server => t!("forward.remote_any_badge"),
+                        };
                         this.child(
                             div()
                                 .id(SharedString::from(format!("forward-exposed-{id}")))
@@ -170,15 +178,7 @@ impl ForwardList {
                                 .flex_none()
                                 .text_color(warning)
                                 .child(Icon::new(IconName::TriangleAlert).xsmall())
-                                .tooltip(move |window, cx| {
-                                    let text = match exposed {
-                                        Exposure::Lan => {
-                                            t!("forward.any_badge", address = bind_host.as_str())
-                                        }
-                                        Exposure::Server => t!("forward.remote_any_badge"),
-                                    };
-                                    Tooltip::new(text).build(window, cx)
-                                }),
+                                .tooltip(crate::menu_tooltip::text(text)),
                         )
                     })
                     .child(
@@ -196,7 +196,7 @@ impl ForwardList {
                                     .small()
                                     .icon(IconName::Pencil)
                                     .tab_stop(false)
-                                    .tooltip(t!("forward.edit"))
+                                    .when(!menu_open, |b| b.tooltip(t!("forward.edit")))
                                     .on_click(move |_, window, cx| {
                                         forward_dialog::open_edit(edit_id.clone(), window, cx)
                                     }),
@@ -207,7 +207,7 @@ impl ForwardList {
                                     .small()
                                     .icon(IconName::Trash)
                                     .tab_stop(false)
-                                    .tooltip(t!("common.delete"))
+                                    .when(!menu_open, |b| b.tooltip(t!("common.delete")))
                                     .on_click(move |_, window, cx| {
                                         let _ = this.update(cx, |this, cx| {
                                             this.confirm_delete(&delete_rule, window, cx)
@@ -225,10 +225,12 @@ impl ForwardList {
                                 IconName::Play
                             })
                             .when(active, |b| b.text_color(success))
-                            .tooltip(if active {
-                                t!("forward.stop")
-                            } else {
-                                t!("forward.start")
+                            .when(!menu_open, |b| {
+                                b.tooltip(if active {
+                                    t!("forward.stop")
+                                } else {
+                                    t!("forward.start")
+                                })
                             })
                             .on_click(move |_, window, cx| {
                                 if active {
@@ -307,12 +309,13 @@ impl ForwardList {
 }
 
 impl Render for ForwardList {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let menu_open = crate::menu_tooltip::menu_open(window, cx);
         let mut rules = self.store.list::<Forward>();
         rules.sort_by_key(|r| forwards::display_name(&r.doc).to_lowercase());
         let mut rows = Vec::with_capacity(rules.len());
         for rule in rules {
-            rows.push(self.render_row(rule, cx));
+            rows.push(self.render_row(rule, menu_open, cx));
         }
         let muted = cx.theme().muted_foreground;
         v_flex()
@@ -330,7 +333,7 @@ impl Render for ForwardList {
                             .ghost()
                             .small()
                             .icon(IconName::Plus)
-                            .tooltip(t!("forward.new"))
+                            .when(!menu_open, |b| b.tooltip(t!("forward.new")))
                             .on_click(|_, window, cx| {
                                 forward_dialog::open_new(None, None, None, window, cx)
                             }),

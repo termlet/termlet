@@ -14,7 +14,6 @@ use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -287,9 +286,7 @@ impl Panel for SettingsPanel {
                     .id(("settings-tab-title", id))
                     .test_support()
                     .gap_1()
-                    .tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                        Tooltip::new(page.clone()).build(window, cx)
-                    }))
+                    .tooltip(crate::menu_tooltip::text(page))
                     // 右键 Tab 打开这个 Tab 的菜单（Tab 栏上没有“…”，见 dock_skin）
                     .context_menu({
                         let this = cx.entity().downgrade();

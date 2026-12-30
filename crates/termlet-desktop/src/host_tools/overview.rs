@@ -26,7 +26,6 @@ use gpui_kit::assets::IconName;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, FocusHandle, FontFeatures, Hsla,
@@ -433,9 +432,7 @@ impl OverviewPage {
                     .xsmall()
                     .text_color(muted.opacity(0.8)),
             )
-            .tooltip(|window, cx| {
-                Tooltip::new(t!("tools.overview.history_hint")).build(window, cx)
-            });
+            .tooltip(crate::menu_tooltip::text(t!("tools.overview.history_hint")));
         let toggle_cores = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
             if panel {
                 this.show_cores = !this.show_cores;
@@ -1161,7 +1158,7 @@ fn core_bars(
                         .h(relative((usage.clamp(0., 100.) / 100.) as f32))
                         .bg(level_color(level, cx).unwrap_or(theme.chart_2)),
                 )
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::menu_tooltip::text(tip))
         }))
         .into_any_element()
 }

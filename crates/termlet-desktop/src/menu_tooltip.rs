@@ -7,7 +7,8 @@
 //!
 //! gpui-kit 没有现成的做法。这里记下所有弹出菜单（[`init`]），焦点在其中一个里时 [`menu_open`] 为真。挂了右键菜单的
 //! 行、Tab 标题与其中的按钮，以及挨着下拉菜单、右键菜单的工具条（查找栏、传输栏、状态条等）：
-//! - GPUI 的提示用 [`quiet`] 包一层：每次画提示时看一遍，菜单开着时什么也不画，关上后照常；
+//! - GPUI 的提示用 [`quiet`]（纯文字可直接用 [`text`]）包一层：每次画提示时看一遍，菜单开着时什么也不画，
+//!   关上后照常；
 //! - gpui-kit 组件的提示用 `.when(!menu_open, …)`：菜单打开时焦点移到菜单里、窗口随之重绘，gpui-kit 在这一帧收起
 //!   已有的提示，菜单关闭后照常显示。
 //!
@@ -19,9 +20,10 @@ use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, DismissEvent, Focusable as _, Global, IntoElement,
-    Render, WeakEntity, Window, div,
+    Render, SharedString, WeakEntity, Window, div,
 };
 
 /// 打开着的弹出菜单：创建时加入（gpui-kit 每次打开菜单都新建一个），关闭（`DismissEvent`）时去掉。属于哪个窗口
@@ -80,6 +82,12 @@ pub fn quiet(
         })
         .into()
     }
+}
+
+/// 文字悬停提示（`.tooltip(text(...))`）：经 [`quiet`] 包一层，窗口中开着弹出菜单、或提示出现之后打开了对话框时
+/// 什么也不画，关上后照常显示。
+pub fn text(text: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    quiet(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
 }
 
 /// `tooltip` 是 [`quiet`] 包过的提示（给别处的测试确认用了它）。
@@ -259,6 +267,18 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         assert!(shown(cx), "对话框关上后照常显示");
+    }
+
+    // text() 包出来的提示同样经过 quiet
+    #[gpui_kit::test]
+    fn text_tooltip_is_quiet(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(init);
+        let handle = open(cx);
+        cx.update_window(handle, |_, window, cx| {
+            assert!(is_quiet(text("hello".into())(window, cx)));
+        })
+        .unwrap();
     }
 
     // 对话框里的元素：提示照常显示

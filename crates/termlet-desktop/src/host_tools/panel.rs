@@ -38,7 +38,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -1236,7 +1235,7 @@ impl HostToolsPanel {
             .cursor_col_resize()
             .hover(|s| s.bg(drag.opacity(0.5)))
             .focus(|s| s.bg(drag))
-            .tooltip(|window, cx| Tooltip::new(t!("tools.resize")).build(window, cx))
+            .tooltip(crate::menu_tooltip::text(t!("tools.resize")))
             .on_key_down(cx.listener(Self::on_resize_key))
             .on_drag(ResizeDrag, |_, _, _, cx| cx.new(|_| ResizeDrag))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {

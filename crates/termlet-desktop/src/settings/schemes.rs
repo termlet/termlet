@@ -18,7 +18,6 @@ use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::SelectEvent;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -631,9 +630,7 @@ impl SchemesPage {
                                 .flex_none()
                                 .text_color(theme.warning)
                                 .child(Icon::new(IconName::TriangleAlert).xsmall())
-                                .tooltip(move |window, cx| {
-                                    Tooltip::new(tip.clone()).build(window, cx)
-                                }),
+                                .tooltip(crate::menu_tooltip::text(tip)),
                         )
                     })
                     .child(div().flex_1())

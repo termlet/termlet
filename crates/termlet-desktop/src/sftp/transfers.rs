@@ -9,7 +9,6 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -385,9 +384,7 @@ impl TransferList {
                             .min_w_0()
                             .truncate()
                             .child(name)
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(full_path.clone()).build(window, cx)
-                            }),
+                            .tooltip(crate::menu_tooltip::text(full_path)),
                     )
                     .child(div().flex_none().text_color(muted).child(status))
                     .when(pending || waiting, |this| {
@@ -483,7 +480,7 @@ impl TransferList {
                         .id(SharedString::from(format!("transfer-skipped-{id}")))
                         .text_color(theme.warning)
                         .child(prose(text))
-                        .tooltip(move |window, cx| Tooltip::new(paths.clone()).build(window, cx)),
+                        .tooltip(crate::menu_tooltip::text(paths)),
                 )
             })
             .into_any_element()

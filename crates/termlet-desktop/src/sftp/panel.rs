@@ -1460,16 +1460,14 @@ impl SftpPanel {
 }
 
 /// 以 root 身份打开的标记（Tab 标题中的 `compact`，工具栏中的稍大）：悬停时说明影响范围（Tab 的右键菜单开着时
-/// 不显示，菜单关上后照常，见 [`crate::menu_tooltip::quiet`]）。
+/// 不显示，菜单关上后照常，见 [`crate::menu_tooltip::text`]）。
 fn root_badge(id: &'static str, compact: bool) -> impl IntoElement {
     let tag = gpui_kit::component::tag::Tag::danger().child(t!("sftp.root_badge"));
     div()
         .id(id)
         .test_support()
         .flex_none()
-        .tooltip(crate::menu_tooltip::quiet(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(t!("sftp.root_hint")).build(window, cx)
-        }))
+        .tooltip(crate::menu_tooltip::text(t!("sftp.root_hint")))
         .child(if compact { tag.small() } else { tag })
 }
 
@@ -1479,9 +1477,7 @@ fn scp_badge(id: &'static str) -> impl IntoElement {
         .id(id)
         .test_support()
         .flex_none()
-        .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(t!("sftp.scp_hint")).build(window, cx)
-        })
+        .tooltip(crate::menu_tooltip::text(t!("sftp.scp_hint")))
         .child(gpui_kit::component::tag::Tag::warning().child(t!("sftp.scp_badge")))
 }
 
@@ -1792,10 +1788,7 @@ impl Render for SftpPanel {
                                 .w(rems(0.5))
                                 .cursor_col_resize()
                                 .hover(|s| s.bg(drag_border.opacity(0.5)))
-                                .tooltip(|window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(t!("local.resize"))
-                                        .build(window, cx)
-                                })
+                                .tooltip(crate::menu_tooltip::text(t!("local.resize")))
                                 .on_drag(SplitterDrag, |_, _, _, cx| cx.new(|_| SplitterDrag))
                                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                                     this.splitter_focus.focus(window, cx);

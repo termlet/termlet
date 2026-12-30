@@ -817,11 +817,12 @@ impl Panel for EditorPanel {
 }
 
 impl Render for EditorPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let toolbar = self.render_toolbar(cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let menu_open = crate::menu_tooltip::menu_open(window, cx);
+        let toolbar = self.render_toolbar(menu_open, cx);
         let link_banner = self.render_link_banner(cx);
         let banner = self.render_banner(cx);
-        let status_bar = self.render_status_bar(cx);
+        let status_bar = self.render_status_bar(menu_open, cx);
         let editor = editor_element(&self.editor, self.eol, &self.font, self.loading);
         v_flex()
             .id("editor-panel")

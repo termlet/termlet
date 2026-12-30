@@ -31,7 +31,6 @@ use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMen
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -751,9 +750,7 @@ impl Panel for BatchPanel {
                     .id(("batch-tab-title", id))
                     .test_support()
                     .gap_1()
-                    .tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                        Tooltip::new(tip.clone()).build(window, cx)
-                    }))
+                    .tooltip(crate::menu_tooltip::text(tip))
                     // 右键 Tab 打开这个 Tab 的菜单（Tab 栏上没有“…”，见 dock_skin）
                     .context_menu({
                         let this = cx.entity().downgrade();

@@ -13,7 +13,6 @@ use gpui_kit::component::dock::{
     DockArea, DockEvent, DockLayout, DockPlacement, DockSkin, InsertTarget, PaneNode, PaneRef,
     PanelId, PanelStyle, panel_handle,
 };
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Placement, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, ClickEvent, Context, DragMoveEvent, Entity, EntityId, FocusHandle,
@@ -2700,7 +2699,7 @@ impl Workspace {
             .cursor_col_resize()
             .hover(|s| s.bg(drag.opacity(0.5)))
             .focus(|s| s.bg(drag))
-            .tooltip(|window, cx| Tooltip::new(t!("sidebar.resize")).build(window, cx))
+            .tooltip(crate::menu_tooltip::text(t!("sidebar.resize")))
             .on_key_down(cx.listener(Self::on_sidebar_resize_key))
             .on_drag(SidebarResize, |_, _, _, cx| cx.new(|_| SidebarResize))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {

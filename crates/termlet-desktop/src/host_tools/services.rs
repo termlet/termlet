@@ -1122,7 +1122,7 @@ impl ServicePage {
             .truncate()
             .text_color(muted.opacity(0.8))
             .child(prose(description.clone()))
-            .tooltip(shared::row_tooltip(description));
+            .tooltip(crate::menu_tooltip::text(description));
         let boot = (!service.unit_file_state.is_empty()).then(|| {
             div()
                 .flex_none()
@@ -1294,7 +1294,7 @@ impl ServicePage {
             .truncate()
             .text_color(muted.opacity(0.8))
             .child(schedule)
-            .tooltip(shared::row_tooltip(schedule_tooltip(timer).into()));
+            .tooltip(crate::menu_tooltip::text(schedule_tooltip(timer).into()));
         let triggers = (!timer.activates.is_empty()).then(|| {
             div()
                 .flex_none()
@@ -2012,9 +2012,7 @@ impl Render for ServicePage {
                     .test_support()
                     .truncate()
                     .child(text.clone())
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
-                    })
+                    .tooltip(crate::menu_tooltip::text(text))
                     .into_any_element()
             }
             None => self.render_system_info(&data, cx),

@@ -33,7 +33,6 @@ use gpui_kit::component::dock::{
 };
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex,
 };
@@ -1503,7 +1502,7 @@ impl Workspace {
                             el.hover(|s| s.bg(hover))
                         }
                     })
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(crate::menu_tooltip::text(tip))
                     .child(
                         Icon::new(if collapsed {
                             IconName::ChevronRight
@@ -1636,9 +1635,7 @@ impl Workspace {
                     el.hover(|s| s.bg(hover))
                 }
             })
-            .tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                Tooltip::new(tip.clone()).build(window, cx)
-            }))
+            .tooltip(crate::menu_tooltip::text(tip))
             .child(div().flex_none().flex().items_center().child(face.icon))
             .child(div().flex_1().min_w_0().truncate().child(face.name))
             .children(
@@ -1809,9 +1806,7 @@ impl Workspace {
                                 el.hover(|s| s.bg(hover))
                             }
                         })
-                        .tooltip(crate::menu_tooltip::quiet(move |window, cx| {
-                            Tooltip::new(tip.clone()).build(window, cx)
-                        }))
+                        .tooltip(crate::menu_tooltip::text(tip))
                         .child(face.rail_icon)
                         .children(face.status.first().map(|status| {
                             rail_status(id, status, if highlighted { active } else { rail_bg })
@@ -1844,7 +1839,9 @@ impl Workspace {
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::ArrowRightToLine)
-                                .tooltip(t!("tab_list.expand"))
+                                .when(!listing.menu_open, |this| {
+                                    this.tooltip(t!("tab_list.expand"))
+                                })
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.set_tab_list_collapsed(false, cx)
                                 })),
@@ -1911,7 +1908,7 @@ impl Workspace {
             .cursor_col_resize()
             .hover(|s| s.bg(drag.opacity(0.5)))
             .focus(|s| s.bg(drag))
-            .tooltip(|window, cx| Tooltip::new(t!("tab_list.resize")).build(window, cx))
+            .tooltip(crate::menu_tooltip::text(t!("tab_list.resize")))
             .on_key_down(cx.listener(Self::on_tab_list_resize_key))
             .on_drag(TabListResize, |_, _, _, cx| cx.new(|_| TabListResize))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {

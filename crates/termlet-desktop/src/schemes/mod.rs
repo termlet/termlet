@@ -10,7 +10,6 @@ pub mod picker;
 
 use std::rc::Rc;
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     App, ElementId, FontFeatures, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
@@ -331,7 +330,7 @@ impl RenderOnce for SchemeSample {
                         .border_color(danger)
                         .child(div().size_1().rounded_full().bg(danger))
                 })
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::menu_tooltip::text(tip))
         };
         v_flex()
             .w_full()

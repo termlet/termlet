@@ -260,10 +260,7 @@ impl TerminalPanel {
                 .gap_0p5()
                 .text_xs()
                 .text_color(cx.theme().danger)
-                .tooltip(crate::menu_tooltip::quiet(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(t!("terminal.record.badge"))
-                        .build(window, cx)
-                }))
+                .tooltip(crate::menu_tooltip::text(t!("terminal.record.badge")))
                 .child(div().size_2().rounded_full().bg(cx.theme().danger))
                 .children(elapsed.map(clock_text))
                 .into_any_element(),
