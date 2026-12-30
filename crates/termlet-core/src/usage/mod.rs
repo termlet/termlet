@@ -570,8 +570,13 @@ struct Inner {
     options: ReporterOptions,
     /// 正在发送（同一时间只发一条）
     busy: AtomicBool,
-    /// [`UsageReporter::forget`] 的次数：发送期间关闭了的，发送成功后不再写 `usage.json`
+    /// [`UsageReporter::disable_now`] / [`UsageReporter::forget`] 的次数：发送期间关闭了的，发送成功后不再写
+    /// `usage.json`
     generation: AtomicU64,
+    /// 已完成磁盘清理的最高代次：防止早先的异步清理误删重新打开后写入的记录
+    cleaned_generation: AtomicU64,
+    /// 串行化 `usage.json` 的写入与删除，避免发送落盘与关闭删除交错
+    state_lock: Mutex<()>,
     day: Mutex<DayStatus>,
 }
 
@@ -612,9 +617,16 @@ impl UsageReporter {
                 options,
                 busy: AtomicBool::new(false),
                 generation: AtomicU64::new(0),
+                cleaned_generation: AtomicU64::new(0),
+                state_lock: Mutex::new(()),
                 day: Mutex::new(DayStatus::default()),
             }),
         }
+    }
+
+    /// 正在执行一次检查与发送（等待发送收尾时用）。
+    pub fn is_busy(&self) -> bool {
+        self.inner.busy.load(Ordering::Acquire)
     }
 
     fn day(&self) -> std::sync::MutexGuard<'_, DayStatus> {
@@ -688,8 +700,13 @@ impl UsageReporter {
         }
     }
 
-    /// 本机记的两个日期（没有或读不出时为 `None`）。
+    /// 本机记的两个日期（没有、已停用待清理或读不出时为 `None`）。
     pub fn state(&self) -> Option<UsageState> {
+        if self.inner.cleaned_generation.load(Ordering::SeqCst)
+            < self.inner.generation.load(Ordering::SeqCst)
+        {
+            return None;
+        }
         fs::read_to_string(&self.inner.options.state_file)
             .ok()
             .and_then(|text| UsageState::parse(&text))
@@ -697,6 +714,7 @@ impl UsageReporter {
 
     /// 今天（`now_ms` 那一天，UTC）要发送的正文；这个系统或架构不发时为 `None`。读几个小文件，界面在后台调用。
     pub fn preview(&self, lang: &str, now_ms: i64) -> Option<Preview> {
+        self.flush_pending_disable();
         let platform = Platform::current()?;
         let today = utc_day(now_ms);
         let state = self.state();
@@ -709,25 +727,64 @@ impl UsageReporter {
         })
     }
 
-    /// 关闭后：删除 `usage.json` 与功能名单、去掉崩溃记录上的标记（本机不再保留统计用的任何记录），正在进行的那一次
-    /// 发送成功后也不再写它们。再打开时从头算（`age` 为 `new`，名单从空开始，之前的崩溃不计入）。读写几个小文件，
-    /// 界面在后台调用。
-    pub fn forget(&self) {
-        self.inner.generation.fetch_add(1, Ordering::SeqCst);
-        self.inner.options.features.forget();
-        if let Some(crashes) = &self.inner.options.crashes {
-            crashes.forget_stats();
+    /// 关掉开关时立即生效：停止收集功能名单与崩溃标记、清空内存中的名单与当天失败状态，并推进代次使正在进行的发送
+    /// 不再落盘。不碰磁盘，随后在后台调用 [`Self::finish_disable`] 删除本机记录。
+    pub fn disable_now(&self) -> u64 {
+        let generation = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.inner.options.features.stop_collecting_in_memory();
+        if self.inner.options.crashes.is_some() {
+            crate::crash::set_usage_counting(false);
         }
         {
             let mut day = self.day();
             day.gave_up = None;
             day.failure_logged = None;
         }
+        generation
+    }
+
+    /// 完成 [`Self::disable_now`] 对应的磁盘清理（删除 `usage.json`、重写或删除功能名单、去掉崩溃记录上的标记）。
+    /// 若期间已重新打开并由后续检查或预览提前清理过，不再动新写入的记录。读写几个小文件，界面在后台调用。
+    pub fn finish_disable(&self, up_to: u64) {
+        if up_to == 0 || self.inner.cleaned_generation.load(Ordering::SeqCst) >= up_to {
+            return;
+        }
+        let _lock = self
+            .inner
+            .state_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let current = self.inner.generation.load(Ordering::SeqCst);
+        let target = up_to.min(current);
+        if self.inner.cleaned_generation.load(Ordering::SeqCst) >= target {
+            return;
+        }
         match fs::remove_file(&self.inner.options.state_file) {
             Ok(()) => tracing::info!("已关闭使用统计，删除了本机记的日期（usage.json）"),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => tracing::warn!("删除使用统计的本机记录（usage.json）失败：{e}"),
         }
+        self.inner.options.features.persist();
+        if let Some(crashes) = &self.inner.options.crashes {
+            crashes.forget_stats();
+        }
+        self.inner
+            .cleaned_generation
+            .store(current, Ordering::SeqCst);
+    }
+
+    /// 在读或发之前补做尚未落盘的停用清理，避免重新打开后读到旧的 `usage.json`。
+    fn flush_pending_disable(&self) {
+        let target = self.inner.generation.load(Ordering::SeqCst);
+        self.finish_disable(target);
+    }
+
+    /// 关闭后：停止收集、删除 `usage.json` 与功能名单、去掉崩溃记录上的标记（本机不再保留统计用的任何记录），
+    /// 正在进行的那一次发送成功后也不再写它们。再打开时从头算（`age` 为 `new`，名单从空开始，之前的崩溃不计入）。
+    /// 读写几个小文件，界面在后台调用。
+    pub fn forget(&self) {
+        let generation = self.disable_now();
+        self.finish_disable(generation);
     }
 
     /// 检查一次，满足条件时发送（见模块说明）。要在核心的运行时上执行（[`crate::runtime::spawn`]）。
@@ -761,6 +818,7 @@ impl UsageReporter {
         }
         let _release = Release(&self.inner.busy);
 
+        self.flush_pending_disable();
         let generation = self.inner.generation.load(Ordering::SeqCst);
         let state = self.state();
         // 上次发送比今天晚（时钟往回调过）时按今天还没发处理
@@ -788,24 +846,40 @@ impl UsageReporter {
         .to_json();
         match send(&url, &body).await {
             Ok(()) => {
-                if self.inner.generation.load(Ordering::SeqCst) == generation {
-                    // 发出去的功能从名单中去掉、这次算进去的崩溃记录不再计入，发送期间新记的留到下一次
-                    self.inner.options.features.sent(recorded);
-                    if let (Some(log), Some(crashes)) = (&self.inner.options.crashes, &crashes) {
-                        log.stats_counted(&crashes.ids);
+                let wrote = {
+                    let _lock = self
+                        .inner
+                        .state_lock
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if self.inner.generation.load(Ordering::SeqCst) == generation {
+                        // 发出去的功能从名单中去掉、这次算进去的崩溃记录不再计入，发送期间新记的留到下一次
+                        self.inner.options.features.sent(recorded);
+                        if let (Some(log), Some(crashes)) = (&self.inner.options.crashes, &crashes)
+                        {
+                            log.stats_counted(&crashes.ids);
+                        }
+                        let next = UsageState::after_sent(state.as_ref(), today);
+                        let path = &self.inner.options.state_file;
+                        let written =
+                            path.parent()
+                                .map_or(Ok(()), fs::create_dir_all)
+                                .and_then(|()| {
+                                    crate::platform::write_private_file(
+                                        path,
+                                        next.to_json().as_bytes(),
+                                    )
+                                });
+                        if let Err(e) = written {
+                            tracing::warn!("记下使用统计的发送日期失败：{e}");
+                        }
+                        true
+                    } else {
+                        false
                     }
-                    let next = UsageState::after_sent(state.as_ref(), today);
-                    let path = &self.inner.options.state_file;
-                    let written = path
-                        .parent()
-                        .map_or(Ok(()), fs::create_dir_all)
-                        .and_then(|()| {
-                            crate::platform::write_private_file(path, next.to_json().as_bytes())
-                        });
-                    if let Err(e) = written {
-                        tracing::warn!("记下使用统计的发送日期失败：{e}");
-                    }
-                } else {
+                };
+                drop(_release);
+                if !wrote {
                     tracing::info!("发送期间关闭了使用统计，不记录发送日期");
                 }
                 tracing::info!("已发送使用统计：{body}");

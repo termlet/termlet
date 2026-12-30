@@ -386,6 +386,14 @@ impl FeatureLog {
         self.persist();
     }
 
+    /// 立即在内存中停止收集并清空位图（不碰磁盘，供界面线程在关掉开关时同步调用；文件清理由后台调用
+    /// [`Self::persist`] 完成）。
+    pub(crate) fn stop_collecting_in_memory(&self) {
+        self.collecting
+            .store(Collecting::Off as u8, Ordering::SeqCst);
+        self.bits.store(0, Ordering::SeqCst);
+    }
+
     fn has_file(&self) -> bool {
         self.file
             .lock()

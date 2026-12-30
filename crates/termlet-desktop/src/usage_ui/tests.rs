@@ -141,6 +141,10 @@ fn usage_settings(cx: &mut TestAppContext) -> termlet_core::model::UsageSettings
     cx.update(|cx| AppState::store(cx).local_settings().usage)
 }
 
+fn is_busy(cx: &mut TestAppContext) -> bool {
+    cx.read(|cx| super::reporter(cx).is_some_and(|r| r.is_busy()))
+}
+
 /// 打开“查看内容”对话框，等它读出正文。
 fn open_view(
     cx: &mut TestAppContext,
@@ -301,7 +305,9 @@ fn settings_switch_takes_effect_after_saving(cx: &mut TestAppContext) {
     bodies
         .recv_timeout(Duration::from_secs(20))
         .expect("开着时发送");
-    poll_until(cx, "记下发送的日期", |_| state_file.exists());
+    poll_until(cx, "记下发送的日期", |cx| {
+        state_file.exists() && !is_busy(cx)
+    });
     cx.update(|cx| {
         AppState::store(cx)
             .update_local_settings(|s| s.usage.enabled = false)
@@ -406,7 +412,9 @@ fn feature_list_follows_the_switch(cx: &mut TestAppContext) {
     poll_until(cx, "发出的从名单中去掉", |_| {
         features.pending() == 0 && !file.exists()
     });
-    poll_until(cx, "记下发送的日期", |_| state_file.exists());
+    poll_until(cx, "记下发送的日期", |cx| {
+        state_file.exists() && !is_busy(cx)
+    });
 
     // 关掉：删除名单，不再记
     features.mark(Feature::Sftp);
@@ -431,11 +439,14 @@ fn feature_list_follows_the_switch(cx: &mut TestAppContext) {
             .unwrap()
     });
     let mut reopened = None;
-    poll_until(cx, "重新打开后开始记并完成发送", |_| {
+    poll_until(cx, "重新打开后开始记并完成发送", |cx| {
         if reopened.is_none() {
             reopened = bodies.try_recv().ok();
         }
-        features.collecting() == Collecting::On && reopened.is_some() && state_file.exists()
+        features.collecting() == Collecting::On
+            && reopened.is_some()
+            && state_file.exists()
+            && !is_busy(cx)
     });
     let reopened = reopened.unwrap();
     assert!(
@@ -445,6 +456,65 @@ fn feature_list_follows_the_switch(cx: &mut TestAppContext) {
     assert_eq!(features.pending(), 0);
     features.mark(Feature::Ssh);
     assert_eq!(features.pending(), Feature::Ssh.bit());
+}
+
+// 快速关闭后立刻重新打开：关闭排出的异步清理不能覆盖重新打开的状态、也不能删掉新写入的记录
+#[gpui_kit::test]
+fn rapid_off_then_on_keeps_collecting_and_sends_fresh(cx: &mut TestAppContext) {
+    let (route, bodies) = receiver();
+    let (state_file, features) = setup_with_features(cx, route);
+    let file = cx.update(|cx| AppState::global(cx).data_dir.usage_features());
+
+    termlet_core::usage::mark_active();
+    cx.update(super::check);
+    bodies
+        .recv_timeout(Duration::from_secs(20))
+        .expect("首次发送");
+    poll_until(cx, "首次发送完成", |cx| {
+        state_file.exists() && !is_busy(cx)
+    });
+    features.mark(Feature::Split);
+    poll_until(cx, "写进 usage-features.json", |_| file.exists());
+
+    // 不等关闭的后台清理跑完（只等事件到达界面线程），立刻重新打开
+    cx.update(|cx| {
+        AppState::store(cx)
+            .update_local_settings(|s| s.usage.enabled = false)
+            .unwrap();
+    });
+    poll_until(cx, "关闭立即在内存中生效", |_| {
+        features.collecting() == Collecting::Off
+    });
+    cx.update(|cx| {
+        AppState::store(cx)
+            .update_local_settings(|s| s.usage.enabled = true)
+            .unwrap();
+    });
+    let mut reopened = None;
+    poll_until(cx, "重新打开后从头发送并收尾", |cx| {
+        if reopened.is_none() {
+            reopened = bodies.try_recv().ok();
+        }
+        features.collecting() == Collecting::On
+            && reopened.is_some()
+            && state_file.exists()
+            && !is_busy(cx)
+    });
+    let reopened = reopened.unwrap();
+    assert!(reopened.contains(r#""age":"new""#), "{reopened}");
+    assert!(
+        reopened.ends_with(r#","features":[]}"#),
+        "关闭前的名单不带进重新打开后的发送：{reopened}"
+    );
+    // 让任何滞后的后台清理任务都跑完，确认新状态未被覆盖
+    cx.run_until_parked();
+    assert_eq!(features.collecting(), Collecting::On);
+    assert!(state_file.exists());
+    features.mark(Feature::Ssh);
+    assert_eq!(features.pending(), Feature::Ssh.bit());
+    poll_until(cx, "重新打开后新记的功能写入文件", |_| {
+        file.exists()
+    });
 }
 
 // 被环境变量关掉时不记功能名单

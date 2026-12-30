@@ -1398,6 +1398,51 @@ fn turning_it_off_deletes_the_list_and_stops_recording() {
 }
 
 #[test]
+fn rapid_disable_then_reenable_does_not_clobber_new_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _requests) = receiver(vec![204, 204]);
+    let (usage, features) = reporter_with_features(&dir, url, || false);
+    let day = date(2026, 12, 30);
+
+    // 先发送过一次，留下 usage.json，再记一项功能
+    assert!(matches!(
+        rt().block_on(usage.check(input(noon(day)))),
+        Outcome::Sent(_)
+    ));
+    assert!(state_file(&dir).is_some());
+    features.mark(Feature::Split);
+    assert!(written(&features, &dir).is_some());
+
+    // 关掉开关（后台清理尚未执行），立即重新打开并记新功能、马上检查
+    let generation = usage.disable_now();
+    assert_eq!(features.collecting(), Collecting::Off);
+    assert_eq!(features.pending(), 0);
+    assert_eq!(usage.state(), None);
+
+    usage.set_collecting(true);
+    features.mark(Feature::Ssh);
+    let Outcome::Sent(body) = rt().block_on(usage.check(input(noon(day)))) else {
+        panic!("重新打开后应从头发送，而不是被旧的 usage.json 当成今天已发送");
+    };
+    let sent: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(sent["age"], "new");
+    assert_eq!(sent_features(&body), ["ssh"]);
+    assert!(state_file(&dir).is_some());
+
+    // 迟到的旧关闭清理任务执行：不能关掉收集、也不能删掉重新打开后写回的记录与功能名单
+    features.mark(Feature::Telnet);
+    usage.finish_disable(generation);
+    assert_eq!(features.collecting(), Collecting::On);
+    assert_eq!(features.pending(), Feature::Telnet.bit());
+    assert!(state_file(&dir).is_some());
+    assert!(usage.state().is_some());
+    assert_eq!(
+        written(&features, &dir).as_deref(),
+        Some(r#"{"v":1,"features":["telnet"]}"#)
+    );
+}
+
+#[test]
 fn agent_skill_is_checked_when_sending_and_never_stored() {
     let dir = tempfile::tempdir().unwrap();
     let (url, _requests) = receiver(vec![204]);

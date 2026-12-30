@@ -89,12 +89,14 @@ pub(crate) fn install_with(setup: Setup, cx: &mut App) {
     } = setup;
     let enabled = AppState::store(cx).local_settings().usage.enabled;
     mark_settings(cx);
-    // 开着时开始记功能名单（被环境变量关掉、调试构建时不记）：在检查、发送之前定下来，发送成功后才写得回名单
-    reporter.set_collecting(enabled);
-    if !enabled {
-        // 关着时本机不留统计用的记录（例如上次关闭时没删成）
+    // 开着时开始记功能名单（被环境变量关掉、调试构建时不记）：在检查、发送之前定下来，发送成功后才写得回名单；
+    // 关着时立即停止内存中的收集，再在后台清理残留的本机记录（例如上次关闭时没删成）
+    if enabled {
+        reporter.set_collecting(true);
+    } else {
+        let generation = reporter.disable_now();
         let reporter = reporter.clone();
-        cx.background_spawn(async move { reporter.forget() })
+        cx.background_spawn(async move { reporter.finish_disable(generation) })
             .detach();
     }
     let watch = if follow_activity {
@@ -196,10 +198,8 @@ fn on_local_settings_changed(cx: &mut App) {
         reporter.set_collecting(true);
         check(cx);
     } else {
-        cx.background_spawn(async move {
-            reporter.set_collecting(false);
-            reporter.forget();
-        })
-        .detach();
+        let generation = reporter.disable_now();
+        cx.background_spawn(async move { reporter.finish_disable(generation) })
+            .detach();
     }
 }
