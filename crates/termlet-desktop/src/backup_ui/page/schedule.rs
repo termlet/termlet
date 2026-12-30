@@ -432,7 +432,7 @@ impl BackupPage {
 
     fn schedule_open_folder(&self, cx: &mut App) {
         if let Some(config) = &self.schedule.status.config {
-            cx.open_url(&config.folder.display().to_string());
+            crate::open_dir(&config.folder, cx);
         }
     }
 

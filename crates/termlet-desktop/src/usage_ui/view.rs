@@ -241,7 +241,7 @@ impl Render for UsageView {
                                 .label(t!("lock_ui.diag.open_logs"))
                                 .on_click(move |_, _, cx| {
                                     let _ = std::fs::create_dir_all(&dir);
-                                    cx.open_url(&dir.display().to_string());
+                                    crate::open_dir(&dir, cx);
                                 }),
                         )
                     }),

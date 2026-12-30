@@ -2645,7 +2645,8 @@ impl SettingsForm {
     }
 
     fn render_about(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let data_dir = AppState::global(cx).data_dir.root().display().to_string();
+        let data_dir_path = AppState::global(cx).data_dir.root().to_path_buf();
+        let data_dir = data_dir_path.display().to_string();
         let portable = AppState::global(cx).data_dir.is_portable();
         v_flex()
             .gap_3()
@@ -2680,7 +2681,7 @@ impl SettingsForm {
                                         .icon(IconName::FolderOpen)
                                         .label(t!("settings.open_data_dir"))
                                         .on_click(move |_, _, cx| {
-                                            cx.open_url(&data_dir);
+                                            crate::open_dir(&data_dir_path, cx);
                                         }),
                                 ),
                         ),
@@ -3124,6 +3125,28 @@ mod tests {
             .and_then(|item| item.text())
             .unwrap_or_default();
         assert!(copied.starts_with(&format!("Termlet {}\n", termlet_core::VERSION)));
+    }
+
+    // “打开数据目录”走系统的文件管理器（open_with_system），不走 open_url（macOS 上 open_url 传本地路径会报 -50）
+    #[gpui_kit::test]
+    fn open_data_dir_uses_system_opener(cx: &mut TestAppContext) {
+        let handle = open_workspace(cx);
+        let expected = cx.update(|cx| {
+            cx.set_global(crate::OpenedPaths::default());
+            crate::AppState::global(cx).data_dir.root().to_path_buf()
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("open-settings", cx);
+            window.render_frame(cx);
+            window.click(Page::About.nav_id(), cx);
+            window.render_frame(cx);
+            window.click("settings-open-data-dir", cx);
+        })
+        .unwrap();
+        assert_eq!(cx.opened_url(), None, "不能把本地目录当成网址交给 open_url");
+        let opened = cx.read(|cx| cx.global::<crate::OpenedPaths>().0.borrow().clone());
+        assert_eq!(opened, vec![expected]);
     }
 
     // 立即执行的操作（复制版本信息）的结果写在设置底部保存条左边的提示行里、靠近做操作的地方，不弹出通知；

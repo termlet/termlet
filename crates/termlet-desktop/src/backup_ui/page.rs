@@ -577,7 +577,7 @@ impl BackupPage {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             tracing::warn!(dir = %dir.display(), "无法创建快照目录：{e}");
         }
-        cx.open_url(&dir.display().to_string());
+        crate::open_dir(&dir, cx);
     }
 
     /// Enter（在完整备份区域的输入框中）：执行当前的一步。替换数据不经 Enter，须点按钮。

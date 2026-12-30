@@ -1065,13 +1065,7 @@ fn third_party_licenses_next_to_the_program() {
     std::fs::create_dir_all(app.join("MacOS")).unwrap();
     std::fs::create_dir_all(app.join("Resources").join("licenses")).unwrap();
     let found = super::about::licenses_dir(&app.join("MacOS").join("Termlet")).unwrap();
-    assert_eq!(
-        found.canonicalize().unwrap(),
-        app.join("Resources")
-            .join("licenses")
-            .canonicalize()
-            .unwrap()
-    );
+    assert_eq!(found, app.join("Resources").join("licenses"));
     let bare = root.join("bare");
     std::fs::create_dir_all(&bare).unwrap();
     assert_eq!(super::about::licenses_dir(&bare.join("Termlet.exe")), None);
@@ -1114,4 +1108,63 @@ fn locking_clears_passwords_typed_in_settings(cx: &mut TestAppContext) {
         );
     })
     .unwrap();
+}
+
+// 诊断区与“查看发送的内容…”中的“打开日志目录”都走系统文件管理器（open_with_system），不走 open_url，
+// 且日志目录尚不存在时会先创建
+#[gpui_kit::test]
+fn open_logs_buttons_use_system_opener(cx: &mut TestAppContext) {
+    let dir = setup(cx, FakePlatform::new(false));
+    let logs = dir.0.join("logs");
+    let _ = std::fs::remove_dir_all(&logs);
+    assert!(!logs.exists());
+    cx.update(|cx| {
+        cx.set_global(crate::OpenedPaths::default());
+        let data_dir = &AppState::global(cx).data_dir;
+        let reporter =
+            termlet_core::usage::UsageReporter::with(termlet_core::usage::ReporterOptions {
+                state_file: data_dir.usage_state(),
+                route: termlet_core::usage::Route::DebugBuild,
+                remote: None,
+                builtin: termlet_core::usage::USAGE_URL.parse().unwrap(),
+                features: Arc::new(termlet_core::usage::FeatureLog::default()),
+                skill_installed: || false,
+                crashes: None,
+                install: None,
+            });
+        crate::usage_ui::install_with(
+            crate::usage_ui::Setup {
+                reporter,
+                follow_activity: false,
+            },
+            cx,
+        );
+    });
+    let (settings, local) = cx.update(|cx| {
+        let store = AppState::store(cx);
+        (store.settings(), store.local_settings())
+    });
+    let (handle, _) = open(cx, move |window, cx| {
+        let mut page = AboutExtras::new(&settings, &local, window, cx);
+        page.set_part(super::AboutPart::Privacy, cx);
+        page
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("diag-open-logs", cx);
+        window.click("about-usage-view", cx);
+    })
+    .unwrap();
+    wait_until(cx, handle, "打开查看内容对话框", |window, _| {
+        window.try_find("usage-view-open-logs").is_some()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("usage-view-open-logs", cx);
+    })
+    .unwrap();
+    assert!(logs.is_dir(), "不存在时会先创建日志目录");
+    assert_eq!(cx.opened_url(), None, "不能把本地目录当成网址交给 open_url");
+    let opened = cx.read(|cx| cx.global::<crate::OpenedPaths>().0.borrow().clone());
+    assert_eq!(opened, vec![logs.clone(), logs]);
 }

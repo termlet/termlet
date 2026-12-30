@@ -46,7 +46,7 @@ pub(crate) fn app_info(cx: &App) -> impl IntoElement + use<> {
             .label(label)
             .on_click(move |_, _, cx| cx.open_url(url))
     };
-    let licenses = third_party_licenses().map(|dir| dir.display().to_string());
+    let licenses = third_party_licenses();
     let portable = AppState::is_portable(cx);
     v_flex()
         .gap_3()
@@ -154,7 +154,7 @@ pub(crate) fn app_info(cx: &App) -> impl IntoElement + use<> {
                             .small()
                             .icon(IconName::FolderOpen)
                             .label(t!("settings.about.third_party"))
-                            .on_click(move |_, _, cx| cx.open_url(&dir)),
+                            .on_click(move |_, _, cx| crate::open_dir(&dir, cx)),
                     )
                 }),
         )
@@ -193,10 +193,12 @@ pub(crate) fn version_info(
 pub(crate) fn licenses_dir(exe: &std::path::Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
     [
-        dir.join("licenses"),
-        dir.join("..").join("Resources").join("licenses"),
+        Some(dir.join("licenses")),
+        dir.parent()
+            .map(|contents| contents.join("Resources").join("licenses")),
     ]
     .into_iter()
+    .flatten()
     .find(|candidate| candidate.is_dir())
 }
 
@@ -697,7 +699,7 @@ impl AboutExtras {
                                 .label(t!("lock_ui.diag.open_logs"))
                                 .on_click(move |_, _, cx| {
                                     let _ = std::fs::create_dir_all(&dir);
-                                    cx.open_url(&dir.display().to_string());
+                                    crate::open_dir(&dir, cx);
                                 }),
                         )
                         .child(

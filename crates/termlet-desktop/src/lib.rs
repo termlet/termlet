@@ -260,6 +260,27 @@ pub(crate) fn copy_address_item(address: String) -> gpui_kit::component::menu::P
     })
 }
 
+/// 用系统的文件管理器打开本地目录（`cx.open_with_system`，不能用 `cx.open_url`：macOS 的 `open_url` 走
+/// `NSURL::URLWithString` + `NSWorkspace.openURL`，传本地路径会弹出 `-50` 错误；Linux 走 `ashpd::Uri::parse`，
+/// 没有协议头会静默失败；也不是 `cx.reveal_path`，那是打开上级目录并选中这一项）。测试中装上 [`OpenedPaths`]
+/// 可截获传进来的路径，不真的调起文件管理器。
+pub(crate) fn open_dir(path: &std::path::Path, cx: &mut gpui_kit::App) {
+    #[cfg(test)]
+    if let Some(opened) = cx.try_global::<OpenedPaths>() {
+        opened.0.borrow_mut().push(path.to_path_buf());
+        return;
+    }
+    cx.open_with_system(path);
+}
+
+/// 测试用：记录 [`open_dir`] 收到的目录，不真的拉起系统的文件管理器。
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct OpenedPaths(pub(crate) std::cell::RefCell<Vec<std::path::PathBuf>>);
+
+#[cfg(test)]
+impl gpui_kit::Global for OpenedPaths {}
+
 /// 注册 Termlet 自己的字体、快捷键与 macOS 的菜单栏，调整主题，给 gpui-kit 补上日文、韩文文案（`gpui_kit::init`
 /// 之后调用；UI 测试也要调用）。
 pub fn init(cx: &mut gpui_kit::App) {

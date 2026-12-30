@@ -935,6 +935,23 @@ fn schedule_is_set_up_and_runs_now(cx: &mut TestAppContext) {
         .unwrap();
     assert_eq!(summary.counts.hosts, 1);
 
+    // 备份页上的两处“打开文件夹”（本机快照与定时备份）都走系统文件管理器，不走 open_url
+    let snapshots_dir = cx.update(|cx| {
+        cx.set_global(crate::OpenedPaths::default());
+        AppState::global(cx).backups.dir().to_path_buf()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("snapshot-open-folder", cx);
+        window.click("schedule-open-folder", cx);
+    })
+    .unwrap();
+    assert_eq!(cx.opened_url(), None, "不能把本地目录当成网址交给 open_url");
+    assert_eq!(
+        cx.read(|cx| cx.global::<crate::OpenedPaths>().0.borrow().clone()),
+        vec![snapshots_dir, dir.0.clone()]
+    );
+
     // 停止：回到“设置定时备份…”，备份文件不动
     cx.update_window(handle, |_, window, cx| window.click("schedule-disable", cx))
         .unwrap();
