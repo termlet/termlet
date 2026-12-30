@@ -211,19 +211,15 @@ mod tests {
         let host_key = crate::sshkey::generate(crate::sshkey::KeyKind::Ed25519, "")
             .unwrap()
             .into_ssh_private_key();
-        let server = russh::server::Config {
-            keys: vec![host_key],
-            preferred: Preferred {
-                kex: Cow::Owned(vec![server_kex]),
-                ..Preferred::DEFAULT
-            },
-            ..Default::default()
+        let mut server = russh::server::Config::default();
+        server.keys = vec![host_key];
+        server.preferred = Preferred {
+            kex: Cow::Owned(vec![server_kex]),
+            ..Preferred::DEFAULT
         };
-        let client = russh::client::Config {
-            preferred: preferred(legacy, &[]),
-            gex: gex_params(legacy),
-            ..Default::default()
-        };
+        let mut client = russh::client::Config::default();
+        client.preferred = preferred(legacy, &[]);
+        client.gex = gex_params(legacy);
         let (near, far) = tokio::io::duplex(64 * 1024);
         let accept = tokio::spawn(async move {
             if let Ok(session) = russh::server::run_stream(Arc::new(server), far, OldServer).await {

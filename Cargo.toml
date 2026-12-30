@@ -56,7 +56,7 @@ toml = "1.1"
 
 # SSH：用 ring 作加密后端（aws-lc-rs 在 Windows 上构建需要 NASM）；0.66 起拆出细粒度默认特性，
 # 显式列出与 0.65 一致的加密/密钥交换/密钥特性（暂不开新增的 key-mldsa），cipher-3des 与 key-dsa 用于兼容旧设备
-russh = { version = "0.66", default-features = false, features = [
+russh = { version = "0.67", default-features = false, features = [
     "ring",
     "flate2",
     "cipher-aes-cbc",
@@ -73,9 +73,9 @@ russh = { version = "0.66", default-features = false, features = [
     "key-encryption",
     "hash-sha1",
 ] }
-russh-sftp = "3"
-# 与 russh 精确一致的版本（russh 重导出它的类型）；getrandom 用于生成密钥
-ssh-key = { version = "=0.7.0-rc.13", features = ["getrandom", "encryption", "ed25519", "rsa", "p256", "p384", "p521", "ppk"] }
+russh-sftp = "4"
+# 与 russh 用的 0.7 系列一致（russh 重导出它的类型）；getrandom 用于生成密钥
+ssh-key = { version = "0.7", features = ["getrandom", "encryption", "ed25519", "rsa", "p256", "p384", "p521", "ppk"] }
 # 旧格式私钥（ppk、传统加密 PEM）与 Termora 导入的解密；都与 ssh-key / russh 用的版本一致
 sha1 = { version = "0.11", default-features = false }
 hmac = "0.13"

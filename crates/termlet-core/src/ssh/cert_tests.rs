@@ -117,15 +117,14 @@ impl CertServer {
             })
             .into_iter()
             .collect();
-        let config = Arc::new(russh::server::Config {
-            keys: vec![host_key.clone()],
-            certificates,
-            methods: MethodSet::from(&[MethodKind::PublicKey][..]),
-            auth_rejection_time: Duration::from_millis(10),
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            inactivity_timeout: None,
-            ..Default::default()
-        });
+        let mut server_config = russh::server::Config::default();
+        server_config.keys = vec![host_key.clone()];
+        server_config.certificates = certificates;
+        server_config.methods = MethodSet::from(&[MethodKind::PublicKey][..]);
+        server_config.auth_rejection_time = Duration::from_millis(10);
+        server_config.auth_rejection_time_initial = Some(Duration::ZERO);
+        server_config.inactivity_timeout = None;
+        let config = Arc::new(server_config);
         let policy = Arc::new(ServerPolicy {
             user_ca: user_ca.public_key().clone(),
             authorized,

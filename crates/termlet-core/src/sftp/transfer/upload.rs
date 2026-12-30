@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use russh_sftp::client::error::Error as ClientError;
-use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, SftpHandle, StatusCode};
 use tokio::io::{AsyncRead, AsyncSeekExt, BufReader};
 
 use super::{FileError, PartPath, Partial, Transfer, claim_remote_part};
@@ -394,7 +394,7 @@ async fn create_part(
     t: &Transfer,
     p: &mut Partial,
     mode: Option<u32>,
-) -> Result<String, ClientError> {
+) -> Result<SftpHandle, ClientError> {
     let attrs = || mode.map(perm_attrs).unwrap_or_else(FileAttributes::empty);
     let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
     let part = p.remote_part().unwrap_or_default().to_string();

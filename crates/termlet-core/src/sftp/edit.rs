@@ -16,7 +16,7 @@
 
 use std::sync::atomic::AtomicU64;
 
-use russh_sftp::protocol::{FileAttributes, OpenFlags};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, SftpHandle};
 
 use super::SftpSession;
 use super::backend::Backend;
@@ -383,7 +383,7 @@ async fn read_all(client: &SftpClient, p: &str, limit: u64) -> Result<Vec<u8>, S
 /// 写入远程文件的全部内容。
 async fn write_all(
     client: &SftpClient,
-    handle: &str,
+    handle: &SftpHandle,
     path: &str,
     data: &[u8],
 ) -> Result<(), SftpError> {
@@ -575,7 +575,7 @@ async fn write_in_place_scp(
 /// 让临时文件的属主、属组与原文件一致。做不到时返回 `false`（调用方改为直接覆盖写入）。
 async fn keep_owner(
     client: &SftpClient,
-    handle: &str,
+    handle: &SftpHandle,
     orig: &FileAttributes,
 ) -> Result<bool, russh_sftp::client::error::Error> {
     let (Some(uid), Some(gid)) = (orig.uid, orig.gid) else {

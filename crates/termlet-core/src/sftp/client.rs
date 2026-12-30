@@ -21,7 +21,7 @@ use futures::stream::{FuturesOrdered, FuturesUnordered};
 use russh_sftp::client::error::Error as ClientError;
 use russh_sftp::client::rawsession::Limits;
 use russh_sftp::client::{Config, RawSftpSession};
-use russh_sftp::protocol::{FileAttributes, OpenFlags, Packet, Status, StatusCode};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, Packet, SftpHandle, Status, StatusCode};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::watch;
 
@@ -191,7 +191,7 @@ impl SftpClient {
         Ok(self.guard(self.raw.lstat(path)).await?.attrs)
     }
 
-    pub(crate) async fn fstat(&self, handle: &str) -> ClientResult<FileAttributes> {
+    pub(crate) async fn fstat(&self, handle: &SftpHandle) -> ClientResult<FileAttributes> {
         Ok(self.guard(self.raw.fstat(handle)).await?.attrs)
     }
 
@@ -199,7 +199,11 @@ impl SftpClient {
         self.guard(self.raw.setstat(path, attrs)).await.map(|_| ())
     }
 
-    pub(crate) async fn fsetstat(&self, handle: &str, attrs: FileAttributes) -> ClientResult<()> {
+    pub(crate) async fn fsetstat(
+        &self,
+        handle: &SftpHandle,
+        attrs: FileAttributes,
+    ) -> ClientResult<()> {
         self.guard(self.raw.fsetstat(handle, attrs))
             .await
             .map(|_| ())
@@ -209,7 +213,7 @@ impl SftpClient {
         let handle = self.guard(self.raw.opendir(path)).await?.handle;
         let mut items = Vec::new();
         let result = loop {
-            match self.guard(self.raw.readdir(handle.as_str())).await {
+            match self.guard(self.raw.readdir(&handle)).await {
                 Ok(name) => items.extend(
                     name.files
                         .into_iter()
@@ -290,11 +294,11 @@ impl SftpClient {
         path: &str,
         flags: OpenFlags,
         attrs: FileAttributes,
-    ) -> ClientResult<String> {
+    ) -> ClientResult<SftpHandle> {
         Ok(self.guard(self.raw.open(path, flags, attrs)).await?.handle)
     }
 
-    pub(crate) async fn close_handle(&self, handle: &str) -> ClientResult<()> {
+    pub(crate) async fn close_handle(&self, handle: &SftpHandle) -> ClientResult<()> {
         self.guard(self.raw.close(handle)).await.map(|_| ())
     }
 
@@ -303,7 +307,7 @@ impl SftpClient {
     /// 报告确认写入的连续部分的末尾（之后的块可能也写了，但中间有空洞）。
     pub(crate) async fn write_from<R: AsyncRead + Unpin>(
         &self,
-        handle: &str,
+        handle: &SftpHandle,
         start: u64,
         source: &mut R,
         stop: &Cancel,
@@ -385,7 +389,7 @@ impl SftpClient {
     /// 出错时报告已经写进 `sink` 的连续部分的末尾（调用方负责 flush）。
     pub(crate) async fn read_into<W: AsyncWrite + Unpin>(
         &self,
-        handle: &str,
+        handle: &SftpHandle,
         start: u64,
         sink: &mut W,
         stop: &Cancel,

@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use russh_sftp::protocol::{
-    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Packet, StatusCode, Version,
+    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Packet, SftpHandle, StatusCode,
+    Version,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::sync::{mpsc, watch};
@@ -91,7 +92,7 @@ struct Faults {
 
 pub(crate) struct MemFs {
     nodes: Mutex<BTreeMap<String, Node>>,
-    handles: Mutex<HashMap<String, OpenHandle>>,
+    handles: Mutex<HashMap<SftpHandle, OpenHandle>>,
     next_handle: AtomicU64,
     faults: Mutex<Faults>,
     /// 关闭它断开全部连接
@@ -352,13 +353,13 @@ impl MemFs {
         Ok(Self::attrs_of(node, len))
     }
 
-    fn new_handle(&self, handle: OpenHandle) -> String {
-        let id = self.next_handle.fetch_add(1, Ordering::SeqCst).to_string();
+    fn new_handle(&self, handle: OpenHandle) -> SftpHandle {
+        let id = SftpHandle::from(self.next_handle.fetch_add(1, Ordering::SeqCst).to_string());
         self.handles.lock().unwrap().insert(id.clone(), handle);
         id
     }
 
-    fn file_of(&self, handle: &str) -> Option<(Arc<Mutex<FileNode>>, Option<Gate>)> {
+    fn file_of(&self, handle: &SftpHandle) -> Option<(Arc<Mutex<FileNode>>, Option<Gate>)> {
         match self.handles.lock().unwrap().get(handle)? {
             OpenHandle::File { node, hold } => Some((node.clone(), hold.clone())),
             OpenHandle::Dir { .. } => None,

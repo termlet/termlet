@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use russh_sftp::protocol::{FileAttributes, OpenFlags};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, SftpHandle};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 
 use super::upload::local_mtime;
@@ -336,7 +336,7 @@ async fn fetch(
         },
         Source::Scp(_) => None,
     };
-    let close = async |handle: &Option<String>| {
+    let close = async |handle: &Option<SftpHandle>| {
         if let (Source::Sftp(client), Some(handle)) = (source, handle) {
             let _ = client.close_handle(handle).await;
         }

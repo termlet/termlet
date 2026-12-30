@@ -44,14 +44,13 @@ impl TestServer {
         let key = generate(KeyKind::Ed25519, "")
             .unwrap()
             .into_ssh_private_key();
-        let config = Arc::new(russh::server::Config {
-            keys: vec![key],
-            methods: MethodSet::from(&[MethodKind::Password][..]),
-            auth_rejection_time: Duration::from_millis(10),
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            inactivity_timeout: None,
-            ..Default::default()
-        });
+        let mut server_config = russh::server::Config::default();
+        server_config.keys = vec![key];
+        server_config.methods = MethodSet::from(&[MethodKind::Password][..]);
+        server_config.auth_rejection_time = Duration::from_millis(10);
+        server_config.auth_rejection_time_initial = Some(Duration::ZERO);
+        server_config.inactivity_timeout = None;
+        let config = Arc::new(server_config);
         let state = Arc::new(ServerState::default());
         let accept = crate::runtime::spawn(accept_loop(listener, config, state.clone()));
         Self {
