@@ -1153,3 +1153,468 @@ fn single_put_and_get_clean_temp_on_short_read() {
         m.close_all().await;
     });
 }
+
+// FT-01 复现 A（A01）：未授权上传（overwrite=false）通过初始检查后，传输期间远端被并发创建同名文件：
+// 最终提交拒绝替换，保留他人内容并返回 AlreadyExists；未授权重试仍冲突；明确授权后完整写入。
+#[test]
+fn unauthorized_upload_rejects_concurrent_creation() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let tmp = tempfile::tempdir().unwrap();
+        let local = tmp.path().join("same.bin");
+        let a = random_bytes(256 << 10);
+        std::fs::write(&local, &a).unwrap();
+
+        let hold = fs.hold_next_write();
+        let views = m.upload(&s, up(&local, false)).await.unwrap();
+        let id = views[0].id.clone();
+        hold.wait_entered().await;
+        // 首次冲突检查已通过，此时远端出现另一方创建的同名文件
+        fs.put("/same.bin", b"created-by-B");
+        hold.release();
+
+        let v = wait_finished(&m, &id).await;
+        assert!(
+            v.state == TransferState::Failed
+                && matches!(
+                    v.error,
+                    Some(SftpError::AlreadyExists {
+                        side: Side::Remote,
+                        ..
+                    })
+                ),
+            "未授权上传应因并发创建返回冲突：{v:?}"
+        );
+        assert_eq!(fs.read("/same.bin").unwrap(), b"created-by-B");
+
+        // 不授权直接再试：仍应冲突、仍保留 B
+        m.resume(&id, ResumeOptions::default()).unwrap();
+        let v2 = wait_finished(&m, &id).await;
+        assert!(
+            v2.state == TransferState::Failed
+                && matches!(
+                    v2.error,
+                    Some(SftpError::AlreadyExists {
+                        side: Side::Remote,
+                        ..
+                    })
+                ),
+            "不授权重试仍应冲突：{v2:?}"
+        );
+        assert_eq!(fs.read("/same.bin").unwrap(), b"created-by-B");
+
+        // 明确授权覆盖后继续：应完整写入 A 并清掉临时文件
+        m.resume(
+            &id,
+            ResumeOptions {
+                overwrite: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let v3 = wait_finished(&m, &id).await;
+        assert_eq!(v3.state, TransferState::Done, "{v3:?}");
+        assert_eq!(fs.read("/same.bin").unwrap(), a);
+        assert!(remote_names(&fs, "/", PART_SUFFIX).is_empty());
+        m.close_all().await;
+    });
+}
+
+// FT-01 复现 B（A02）：未授权上传中途断线，重连返回新连接前远端出现同名文件：
+// 自动恢复不得替换远端内容，任务停在可确认冲突状态，批次不计为上传成功；用户授权后才覆盖。
+#[test]
+fn unauthorized_upload_rejects_target_created_before_reconnect() {
+    use crate::sftp::backend::Backend;
+    use crate::sftp::client::SftpClient;
+    use crate::sftp::session::{Link, Redial};
+
+    block_on(async {
+        let m = SftpManager::new(ManagerOptions {
+            reconnect_base: Duration::from_millis(20),
+            ..options()
+        });
+        let events = m.events();
+        let fs = MemFs::new();
+        let redial_gate = Gate::default();
+        let client = SftpClient::connect(fs.connect(), crate::model::Encoding::Utf8)
+            .await
+            .unwrap();
+        let redial: Redial = {
+            let fs = fs.clone();
+            let gate = redial_gate.clone();
+            Arc::new(move || {
+                let fs = fs.clone();
+                let gate = gate.clone();
+                Box::pin(async move {
+                    gate.wait_open().await;
+                    Ok(Link {
+                        backend: Backend::Sftp(Arc::new(
+                            SftpClient::connect(fs.connect(), crate::model::Encoding::Utf8).await?,
+                        )),
+                        connection: None,
+                        group: None,
+                    })
+                })
+            })
+        };
+        let link = Link {
+            backend: Backend::Sftp(Arc::new(client)),
+            connection: None,
+            group: None,
+        };
+        let s = m.0.add("h1".into(), "w1".into(), link, Some(redial)).await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let local = tmp.path().join("reconn.bin");
+        let a = random_bytes(256 << 10);
+        std::fs::write(&local, &a).unwrap();
+
+        let hold = fs.hold_next_write();
+        let views = m.upload(&s, up(&local, false)).await.unwrap();
+        let id = views[0].id.clone();
+        hold.wait_entered().await;
+        fs.drop_connections();
+        hold.release();
+
+        // 等重连回调真正停在门口，再创建远端同名目标，然后放行重连
+        redial_gate.wait_entered().await;
+        fs.put("/reconn.bin", b"created-during-disconnect");
+        redial_gate.release();
+
+        let v = wait_finished(&m, &id).await;
+        assert!(
+            v.state == TransferState::Failed
+                && v.resumed >= 1
+                && matches!(
+                    v.error,
+                    Some(SftpError::AlreadyExists {
+                        side: Side::Remote,
+                        ..
+                    })
+                ),
+            "重连后发现同名目标应报冲突：{v:?}"
+        );
+        assert_eq!(
+            fs.read("/reconn.bin").unwrap(),
+            b"created-during-disconnect"
+        );
+
+        let report = loop {
+            match tokio::time::timeout(Duration::from_secs(5), events.recv()).await {
+                Ok(Ok(crate::sftp::SftpEvent::BatchEnded(report))) => break report,
+                Ok(Ok(_)) => continue,
+                other => panic!("没有收到批次结束：{other:?}"),
+            }
+        };
+        assert_eq!(
+            (report.summary.uploaded, report.summary.failed),
+            (0, 1),
+            "冲突后批次不得计为上传成功：{report:?}"
+        );
+
+        // 用户确认覆盖后完成上传
+        m.resume(
+            &id,
+            ResumeOptions {
+                overwrite: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(wait_finished(&m, &id).await.state, TransferState::Done);
+        assert_eq!(fs.read("/reconn.bin").unwrap(), a);
+        m.close_all().await;
+    });
+}
+
+// FT-01 边界（A03、A04）：
+// - 查询目标权限不足时保留真实 PermissionDenied 错误，不得当成不存在覆盖，也不得把改名权限错转成冲突；
+// - 不支持 posix-rename 的服务器在未授权时禁止走备份替换，授权后仍可正常替换。
+#[test]
+fn unauthorized_upload_preserves_errors_and_never_uses_backup_replace() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let tmp = tempfile::tempdir().unwrap();
+
+        // A03-1：lstat 返回 PermissionDenied -> 直接报错 PermissionDenied，不覆盖已有目标
+        fs.put("/locked.bin", b"OLD");
+        let local = tmp.path().join("locked.bin");
+        std::fs::write(&local, b"NEW-DATA").unwrap();
+        fs.fail_lstat(Some(StatusCode::PermissionDenied));
+        let views = m.upload(&s, up(&local, false)).await.unwrap();
+        let v = wait_finished(&m, &views[0].id).await;
+        assert!(
+            matches!(
+                v.error,
+                Some(SftpError::PermissionDenied {
+                    side: Side::Remote,
+                    ..
+                })
+            ),
+            "查询权限错误应原样保留：{v:?}"
+        );
+        assert_eq!(fs.read("/locked.bin").unwrap(), b"OLD");
+        fs.fail_lstat(None);
+
+        // A03-2：未授权提交时 rename 因 PermissionDenied 失败 -> 不得误转成 AlreadyExists
+        let local2 = tmp.path().join("perm.bin");
+        std::fs::write(&local2, b"DATA").unwrap();
+        fs.fail_rename(None, Some(StatusCode::PermissionDenied));
+        let views = m.upload(&s, up(&local2, false)).await.unwrap();
+        let v = wait_finished(&m, &views[0].id).await;
+        assert!(
+            matches!(
+                v.error,
+                Some(SftpError::PermissionDenied {
+                    side: Side::Remote,
+                    ..
+                })
+            ),
+            "改名权限错误不得误转成冲突：{v:?}"
+        );
+        fs.fail_rename(None, None);
+
+        // A04：服务器不支持 posix-rename，未授权并发创建 -> 报冲突、不建 .bak、原文件不变；授权后走备份替换成功
+        let local3 = tmp.path().join("noposix.bin");
+        let payload = random_bytes(128 << 10);
+        std::fs::write(&local3, &payload).unwrap();
+        fs.fail_rename(Some(StatusCode::OpUnsupported), None);
+        let hold = fs.hold_next_write();
+        let views = m.upload(&s, up(&local3, false)).await.unwrap();
+        let id = views[0].id.clone();
+        hold.wait_entered().await;
+        fs.put("/noposix.bin", b"OTHER");
+        hold.release();
+
+        let v = wait_finished(&m, &id).await;
+        assert!(
+            matches!(
+                v.error,
+                Some(SftpError::AlreadyExists {
+                    side: Side::Remote,
+                    ..
+                })
+            ),
+            "{v:?}"
+        );
+        assert_eq!(fs.read("/noposix.bin").unwrap(), b"OTHER");
+        assert!(
+            remote_names(&fs, "/", ".bak").is_empty(),
+            "未授权时禁止进入备份替换"
+        );
+
+        m.resume(
+            &id,
+            ResumeOptions {
+                overwrite: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(wait_finished(&m, &id).await.state, TransferState::Done);
+        assert_eq!(fs.read("/noposix.bin").unwrap(), payload);
+        assert!(remote_names(&fs, "/", ".bak").is_empty());
+        m.close_all().await;
+    });
+}
+
+// FT-04（A06）：冲突后用户点击“覆盖”，即使源与远端目标字节数相同且修改时间在同一秒，也必须实际替换：
+// 覆盖单文件、确认后中途断线自动重连、以及目录根目录冲突后的同名子文件；同时验证未授权目录不覆盖外部新建子文件。
+#[test]
+fn confirmed_overwrite_replaces_equal_size_same_mtime_files() {
+    use crate::sftp::transfer::upload::local_mtime;
+
+    block_on(async {
+        let m = SftpManager::new(ManagerOptions {
+            reconnect_base: Duration::from_millis(20),
+            ..options()
+        });
+        let fs = MemFs::new();
+        let s = open_mem_redial(&m, &fs, "w1", false).await;
+        let tmp = tempfile::tempdir().unwrap();
+        let fixed_secs: u64 = 1_700_000_000;
+        let fixed_time = std::time::UNIX_EPOCH + Duration::from_secs(fixed_secs);
+
+        // 1. 单文件：本地 AAA、远端 BBB，长度同为 3 字节、修改时间同为 fixed_secs
+        let local = tmp.path().join("cfg.txt");
+        std::fs::write(&local, b"AAA").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&local)
+            .unwrap()
+            .set_modified(fixed_time)
+            .unwrap();
+        assert_eq!(
+            local_mtime(&std::fs::metadata(&local).unwrap()),
+            fixed_secs as i64
+        );
+        fs.put("/cfg.txt", b"BBB");
+        fs.set_mtime("/cfg.txt", fixed_secs as u32);
+        assert_eq!(
+            s.client().lstat("/cfg.txt").await.unwrap().mtime,
+            Some(fixed_secs as u32)
+        );
+
+        let views = m.upload(&s, up(&local, false)).await.unwrap();
+        let id = views[0].id.clone();
+        let v = wait_finished(&m, &id).await;
+        assert!(
+            matches!(v.error, Some(SftpError::AlreadyExists { .. })),
+            "{v:?}"
+        );
+        assert_eq!(fs.read("/cfg.txt").unwrap(), b"BBB");
+
+        // 不确认直接重试仍冲突
+        m.resume(&id, ResumeOptions::default()).unwrap();
+        let v = wait_finished(&m, &id).await;
+        assert!(
+            matches!(v.error, Some(SftpError::AlreadyExists { .. })),
+            "{v:?}"
+        );
+        assert_eq!(fs.read("/cfg.txt").unwrap(), b"BBB");
+
+        // 确认覆盖后中途断线再自动重连：仍不得因等长同秒误跳过，最终远端必须为 AAA
+        let hold = fs.hold_next_write();
+        m.resume(
+            &id,
+            ResumeOptions {
+                overwrite: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        hold.wait_entered().await;
+        fs.drop_connections();
+        hold.release();
+        let v = wait_finished(&m, &id).await;
+        assert_eq!(v.state, TransferState::Done, "{v:?}");
+        assert_eq!(
+            fs.read("/cfg.txt").unwrap(),
+            b"AAA",
+            "确认覆盖后必须更新内容"
+        );
+
+        // 2. 目录根目录冲突，且同名子文件等长同秒：确认覆盖后子文件必须更新
+        let dir = tmp.path().join("confdir");
+        std::fs::create_dir(&dir).unwrap();
+        let f_local = dir.join("f.txt");
+        std::fs::write(&f_local, b"AAA").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&f_local)
+            .unwrap()
+            .set_modified(fixed_time)
+            .unwrap();
+        std::fs::write(dir.join("g.txt"), b"new").unwrap();
+        fs.mkdir("/confdir");
+        fs.put("/confdir/f.txt", b"BBB");
+        fs.set_mtime("/confdir/f.txt", fixed_secs as u32);
+
+        let views = m.upload(&s, up(&dir, false)).await.unwrap();
+        let dir_id = views[0].id.clone();
+        let v = wait_finished(&m, &dir_id).await;
+        assert!(
+            matches!(v.error, Some(SftpError::AlreadyExists { .. })),
+            "{v:?}"
+        );
+        assert_eq!(fs.read("/confdir/f.txt").unwrap(), b"BBB");
+
+        m.resume(
+            &dir_id,
+            ResumeOptions {
+                overwrite: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let v = wait_finished(&m, &dir_id).await;
+        assert_eq!(v.state, TransferState::Done, "{v:?}");
+        assert_eq!(fs.read("/confdir/f.txt").unwrap(), b"AAA");
+        assert_eq!(fs.read("/confdir/g.txt").unwrap(), b"new");
+
+        // 3. 未授权目录上传中第一个文件正在写时，外部新建第二个子文件：必须拒绝覆盖该子文件
+        let dir4 = tmp.path().join("dir4");
+        std::fs::create_dir(&dir4).unwrap();
+        let big_a = random_bytes(256 << 10);
+        std::fs::write(dir4.join("01.bin"), &big_a).unwrap();
+        std::fs::write(dir4.join("02.bin"), b"second").unwrap();
+        let hold = fs.hold_next_write();
+        let views = m.upload(&s, up(&dir4, false)).await.unwrap();
+        let d4_id = views[0].id.clone();
+        hold.wait_entered().await;
+        fs.put("/dir4/02.bin", b"THIRD-PARTY");
+        hold.release();
+        let v = wait_finished(&m, &d4_id).await;
+        assert!(
+            v.state == TransferState::Failed
+                && matches!(
+                    v.error,
+                    Some(SftpError::AlreadyExists {
+                        side: Side::Remote,
+                        ref path,
+                    }) if path == "/dir4/02.bin"
+                ),
+            "目录中未授权不得覆盖外部新建的子文件：{v:?}"
+        );
+        assert_eq!(fs.read("/dir4/01.bin").unwrap(), big_a);
+        assert_eq!(fs.read("/dir4/02.bin").unwrap(), b"THIRD-PARTY");
+
+        m.close_all().await;
+    });
+}
+
+// 组合用例 AB1：用户已确认覆盖，但随后源文件提前 EOF（截短）——覆盖授权不得豁免完整性校验，旧目标保持不变。
+#[test]
+fn confirmed_overwrite_still_enforces_length_integrity() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let tmp = tempfile::tempdir().unwrap();
+        let local = tmp.path().join("ab1.bin");
+        let full = random_bytes(4 * 1024 * 1024);
+        std::fs::write(&local, &full).unwrap();
+        fs.put("/ab1.bin", b"OLD-REMOTE");
+
+        // 首次未授权 -> 冲突
+        let views = m.upload(&s, up(&local, false)).await.unwrap();
+        let id = views[0].id.clone();
+        let v = wait_finished(&m, &id).await;
+        assert!(
+            matches!(v.error, Some(SftpError::AlreadyExists { .. })),
+            "{v:?}"
+        );
+
+        // 确认覆盖，但写入中途源文件被截短到 2 MiB -> 必须失败且保留 OLD-REMOTE
+        let hold = fs.hold_next_write();
+        m.resume(
+            &id,
+            ResumeOptions {
+                overwrite: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        hold.wait_entered().await;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&local)
+            .unwrap()
+            .set_len(2 * 1024 * 1024)
+            .unwrap();
+        hold.release();
+
+        let v = wait_finished(&m, &id).await;
+        assert_eq!(v.state, TransferState::Failed, "{v:?}");
+        assert_eq!(
+            fs.read("/ab1.bin").unwrap(),
+            b"OLD-REMOTE",
+            "确认覆盖后出现截短仍必须保留旧目标"
+        );
+        m.close_all().await;
+    });
+}

@@ -47,10 +47,32 @@ const SMALL_LIMIT: usize = 64 * 1024;
 /// 输出中这一行之后才是脚本的输出（之前的是登录脚本可能打印的文字）。
 const BEGIN: &str = "termlet-begin";
 
-/// 脚本的退出码：不存在、没有权限、不是目录。
+/// 脚本的退出码：不存在、没有权限、不是目录、已存在。
 const EXIT_NOT_FOUND: u32 = 2;
 const EXIT_DENIED: u32 = 3;
 const EXIT_NOT_DIR: u32 = 4;
+const EXIT_EXISTS: u32 = 5;
+
+/// 提交 SCP 上传的临时文件失败的原因。
+#[derive(Debug)]
+pub(crate) enum CommitError {
+    /// 未允许覆盖且目标已存在
+    Exists,
+    /// 其他远程错误（权限、连接断开、文件系统不支持等）
+    Client(ClientError),
+}
+
+impl CommitError {
+    pub(crate) fn into_sftp(self, target: &str) -> SftpError {
+        match self {
+            CommitError::Exists => SftpError::AlreadyExists {
+                side: super::error::Side::Remote,
+                path: target.to_string(),
+            },
+            CommitError::Client(e) => super::error::remote(target, &e),
+        }
+    }
+}
 
 /// 经 SCP 与 shell 命令操作服务器上的文件。
 pub(crate) struct ScpRemote {
@@ -529,21 +551,48 @@ impl ScpRemote {
         .await
     }
 
-    /// 上传完成后：临时文件 `part` 设好权限 `mode`（有时）再替换成 `target`（`mv -f`，原子地覆盖）。
+    /// 上传完成后提交临时文件 `part` 为 `target`：
+    /// - `overwrite` 为真：设好权限 `mode`（有时）再 `mv -f` 原子覆盖；
+    /// - `overwrite` 为假：用 POSIX 原子硬链接 `ln` + `rm -f` 提交，目标已存在时由内核 `link(2)` 原子拒绝并返回
+    ///   [`CommitError::Exists`]（不依赖 GNU/BusyBox 下行为不一致的 `mv -n` 退出码）；不支持硬链接等其他错误照实返回并保留目标。
     pub(crate) async fn commit_upload(
         &self,
         part: &str,
         target: &str,
         mode: Option<u32>,
-    ) -> ClientResult<()> {
-        let script = match mode {
-            Some(mode) => format!(
-                "chmod {:o} \"$1\" 2>/dev/null; LC_ALL=C mv -f \"$1\" \"$2\"",
-                mode & 0o7777
-            ),
-            None => "LC_ALL=C mv -f \"$1\" \"$2\"".to_string(),
-        };
-        self.run_ok(&script, &[part, target], COMMAND_TIMEOUT).await
+        overwrite: bool,
+    ) -> Result<(), CommitError> {
+        if overwrite {
+            let script = match mode {
+                Some(mode) => format!(
+                    "chmod {:o} \"$1\" 2>/dev/null; LC_ALL=C mv -f \"$1\" \"$2\"",
+                    mode & 0o7777
+                ),
+                None => "LC_ALL=C mv -f \"$1\" \"$2\"".to_string(),
+            };
+            return self
+                .run_ok(&script, &[part, target], COMMAND_TIMEOUT)
+                .await
+                .map_err(CommitError::Client);
+        }
+        let script = format!(
+            "if [ -e \"$2\" ] || [ -L \"$2\" ]; then exit {EXIT_EXISTS}; fi;\n\
+             if LC_ALL=C ln \"$1\" \"$2\"; then\n\
+               LC_ALL=C rm -f \"$1\" 2>/dev/null || true;\n\
+             else\n\
+               rc=$?;\n\
+               if [ -e \"$2\" ] || [ -L \"$2\" ]; then exit {EXIT_EXISTS}; fi;\n\
+               exit $rc;\n\
+             fi"
+        );
+        let result = self
+            .run(&script, &[part, target], SMALL_LIMIT, COMMAND_TIMEOUT)
+            .await
+            .map_err(CommitError::Client)?;
+        if result.exit_code == Some(EXIT_EXISTS) {
+            return Err(CommitError::Exists);
+        }
+        check(&result).map_err(CommitError::Client)
     }
 
     /// 把 `reader` 中 `size` 字节写成服务器上的 `target`（SCP），权限 `mode`、修改时间 `mtime`。

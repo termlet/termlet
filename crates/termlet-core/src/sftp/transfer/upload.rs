@@ -30,8 +30,8 @@ use crate::sftp::walk::{LocalKind, LocalWalker, WalkError};
 const READ_BUFFER: usize = 512 * 1024;
 
 /// 上传文件或目录；`resume` 为真时是继续失败的传输。
-/// 没有同意覆盖时远程已存在同名项即失败：第一次运行时检查；继续时只有上次就是因此失败的才重新检查
-/// （其他原因失败的，远程的同名项是上次运行建的，例如目录上传中断前已建好的目录）。
+/// 没有同意覆盖时远程已存在同名项即失败：单文件每次运行与继续前都检查；目录首次运行或上次因冲突失败时检查
+/// （目录中途断线重连时远程根目录是本任务建的，跳过根目录检查，但目录内每个文件仍受覆盖权限约束）。
 pub(super) async fn run(
     inner: &Arc<Inner>,
     session: &SftpSession,
@@ -45,15 +45,21 @@ pub(super) async fn run(
         (
             s.local.clone(),
             s.remote.clone(),
-            !s.overwrite && (!resume || s.conflict),
+            !s.overwrite && (!t.is_dir || !resume || s.conflict),
         )
     };
-    if check && client.lstat(&remote).await.is_ok() {
-        t.lock().conflict = true;
-        return Err(SftpError::AlreadyExists {
-            side: Side::Remote,
-            path: remote,
-        });
+    if check {
+        match client.lstat(&remote).await {
+            Ok(_) => {
+                t.lock().conflict = true;
+                return Err(SftpError::AlreadyExists {
+                    side: Side::Remote,
+                    path: remote,
+                });
+            }
+            Err(e) if error::is_not_found(&e) => {}
+            Err(e) => return Err(error::remote(&remote, &e)),
+        }
     }
     t.lock().conflict = false;
     if !t.is_dir {
@@ -196,25 +202,45 @@ pub(crate) async fn upload_file(
     let size = meta.len();
     let mtime = local_mtime(meta);
     let mut remote = remote.to_string();
-    let mut existing = client.lstat(&remote).await.ok();
-    // 目标是符号链接：写到它指向的文件旁边再改名，链接保持不变
-    if let Some(target) = link_target(client, &remote).await {
-        existing = client.stat(&target).await.ok();
-        remote = target;
+    let mut existing = match client.lstat(&remote).await {
+        Ok(attrs) => Some(attrs),
+        Err(e) if error::is_not_found(&e) => None,
+        Err(e) => return Err(error::remote(&remote, &e).into()),
+    };
+    let (overwrite, mut skip_same) = t.upload_policy(&remote, resume);
+    if overwrite {
+        // 目标是符号链接：写到它指向的文件旁边再改名，链接保持不变
+        if let Some(target) = link_target(client, &remote).await {
+            existing = match client.stat(&target).await {
+                Ok(attrs) => Some(attrs),
+                Err(e) if error::is_not_found(&e) => None,
+                Err(e) => return Err(error::remote(&target, &e).into()),
+            };
+            remote = target;
+            skip_same = t.upload_policy(&remote, resume).1;
+        }
     }
-    if resume
+    if skip_same
         && let Some(e) = &existing
         && is_regular(e)
         && size_of(e) == size
         && mtime_of(e) == mtime
     {
-        // 已经传完（例如期间另一个任务上传了同一个文件）：本任务上次留下的临时文件用不着了
+        // 已经传完：本任务上次留下的临时文件用不着了
         if let Some(prev) = t.remote_part_of(local, &remote) {
             let _ = client.remove(&prev).await;
             t.set_part(None);
         }
         t.done.fetch_add(size, std::sync::atomic::Ordering::Relaxed);
         return Ok(());
+    }
+    if !overwrite && existing.is_some() {
+        t.lock().conflict = true;
+        return Err(SftpError::AlreadyExists {
+            side: Side::Remote,
+            path: remote,
+        }
+        .into());
     }
     let file = match tokio::fs::File::open(local).await {
         Ok(file) => file,
@@ -258,11 +284,33 @@ pub(crate) async fn upload_file(
     .map_err(|e| error::remote(&remote, &e))?;
     let part = p.remote_part().unwrap_or_default().to_string();
     let mut file = file;
-    if offset > 0
-        && let Err(e) = file.seek(SeekFrom::Start(offset)).await
-    {
-        let _ = client.close_handle(&handle).await;
-        return Err(error::local(local, &e).into());
+    if offset > 0 {
+        // 续传（含 offset == size 仅重试改名的场景）：先核对打开后的源文件长度仍与预期一致，
+        // 避免文件被截短到 offset 以下后 seek 到末尾读出 0 字节而误过长度校验。
+        let opened_len = match file.metadata().await {
+            Ok(m) => m.len(),
+            Err(e) => {
+                let _ = client.close_handle(&handle).await;
+                return Err(error::local(local, &e).into());
+            }
+        };
+        if opened_len != size {
+            let _ = client.close_handle(&handle).await;
+            t.set_safe(0);
+            let _ = client.setstat(&part, size_attrs(0)).await;
+            let detail = if opened_len < size {
+                format!("文件在上传期间变短（只读到 {opened_len} / {size} 字节）")
+            } else {
+                format!("文件在上传期间变长（读到 {opened_len} / {size} 字节）")
+            };
+            return Err(
+                SftpError::failed(Side::Local, &local.display().to_string(), detail).into(),
+            );
+        }
+        if let Err(e) = file.seek(SeekFrom::Start(offset)).await {
+            let _ = client.close_handle(&handle).await;
+            return Err(error::local(local, &e).into());
+        }
     }
     t.done
         .fetch_add(offset, std::sync::atomic::Ordering::Relaxed);
@@ -316,20 +364,36 @@ pub(crate) async fn upload_file(
 
     // 内容已全部写入：之后改名失败时，继续传输只需重新改名
     t.set_safe(size);
-    if let Some(e) = existing.as_ref().filter(|e| is_regular(e)) {
-        let _ = client.setstat(&part, perm_attrs(perm_bits(e))).await;
-    }
-    if let Err(e) = client.posix_rename(&part, &remote).await {
-        if !client.rename_unsupported(&e) {
-            // 改名失败（没有权限、连接断开等）：原文件与临时文件都保留，可以继续（重新改名）
-            return Err(error::remote(&remote, &e).into());
+    if overwrite {
+        if let Some(e) = existing.as_ref().filter(|e| is_regular(e)) {
+            let _ = client.setstat(&part, perm_attrs(perm_bits(e))).await;
         }
-        // 服务器不支持 posix-rename：经备份替换原文件（目录不替换，改名照常失败）。失败时原文件恢复、临时文件保留，
-        // 可以继续（重新改名）
-        let replaces = existing.as_ref().is_some_and(|e| !is_dir(e));
-        rename_replacing(client, &part, &remote, replaces).await?;
+        if let Err(e) = client.posix_rename(&part, &remote).await {
+            if !client.rename_unsupported(&e) {
+                // 改名失败（没有权限、连接断开等）：原文件与临时文件都保留，可以继续（重新改名）
+                return Err(error::remote(&remote, &e).into());
+            }
+            // 服务器不支持 posix-rename：经备份替换原文件（目录不替换，改名照常失败）。失败时原文件恢复、临时文件保留，
+            // 可以继续（重新改名）
+            let replaces = existing.as_ref().is_some_and(|e| !is_dir(e));
+            rename_replacing(client, &part, &remote, replaces).await?;
+        }
+    } else if let Err(e) = client.rename(&part, &remote).await {
+        // 未授权覆盖：只用不覆盖的标准 SFTP rename，禁止走 posix-rename 或备份替换。
+        // 标准 SFTP v3 目标已存在时返回通用 Failure，结合 lstat 辨认冲突并保留临时文件供用户确认后直接提交；
+        // 权限不足、断线、空间不足等保持原有错误，不误转成冲突。
+        if status_of(&e) == Some(StatusCode::Failure) && client.lstat(&remote).await.is_ok() {
+            t.lock().conflict = true;
+            return Err(SftpError::AlreadyExists {
+                side: Side::Remote,
+                path: remote,
+            }
+            .into());
+        }
+        return Err(error::remote(&remote, &e).into());
     }
     t.set_part(None);
+    t.mark_uploaded(&remote);
     let _ = client.setstat(&remote, time_attrs(mtime)).await;
     Ok(())
 }

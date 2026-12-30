@@ -330,6 +330,10 @@ pub(crate) struct TransferInner {
     clearing: bool,
     /// 上一次运行因远程已存在同名项（没有同意覆盖）而失败，还没写入任何内容：继续前重新检查
     pub conflict: bool,
+    /// 用户在冲突后明确点击了“覆盖”：本次（含后续中途断线自动重连）不得把尚未由本任务写入的等长同时间远端旧文件当成已完成而跳过
+    pub replace_confirmed: bool,
+    /// 目录上传中本任务已成功提交的远端路径（仅 `is_dir` 使用）：断线重连时据此区分本任务已完成项与外部新建的冲突项
+    uploaded: HashSet<String>,
     /// 已从列表中移除（清除、超出保留条数、自动清除），不能再继续
     removed: bool,
     /// 所属窗口已关闭时还没结束：结束后随即删除记录与临时文件
@@ -402,6 +406,8 @@ impl Transfer {
                 part: None,
                 clearing: false,
                 conflict: false,
+                replace_confirmed: false,
+                uploaded: HashSet::new(),
                 removed: false,
                 orphan: false,
                 rate: Rate::default(),
@@ -492,6 +498,29 @@ impl Transfer {
 
     pub(crate) fn set_part(&self, part: Option<Partial>) {
         self.lock().part = part;
+    }
+
+    /// 上传一个文件时遵循的策略：`(overwrite, skip_same)`。
+    /// - 未授权覆盖时，仅跳过本任务自己在 earlier run 已提交的文件（目录断线重连），绝不跳过外部新建的同名文件；
+    /// - 冲突后刚确认覆盖（`replace_confirmed`）时，仅跳过确认后本任务自己已提交的文件，不把旧目标按等长同时间误跳过；
+    /// - 初始就允许覆盖的普通续传照旧按大小与修改时间跳过已完成文件。
+    pub(crate) fn upload_policy(&self, remote: &str, resume: bool) -> (bool, bool) {
+        let s = self.lock();
+        let already = s.uploaded.contains(remote);
+        let skip_same = resume
+            && if s.overwrite {
+                !s.replace_confirmed || already
+            } else {
+                already
+            };
+        (s.overwrite, skip_same)
+    }
+
+    /// 记录目录上传中本任务已成功提交的远端文件（单文件上传完成后任务即结束，不需要记录）。
+    pub(crate) fn mark_uploaded(&self, remote: &str) {
+        if self.is_dir {
+            self.lock().uploaded.insert(remote.to_string());
+        }
     }
 
     /// 记下临时文件中确认已写入的长度。
@@ -605,6 +634,9 @@ impl Transfer {
             return Err(Rejection::NotResumable.into());
         }
         if overwrite && self.direction == Direction::Upload {
+            if s.conflict {
+                s.replace_confirmed = true;
+            }
             s.overwrite = true;
         }
         s.phase = Phase::Queued;

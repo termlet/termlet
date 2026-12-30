@@ -15,7 +15,7 @@ use crate::sftp::client::{is_regular, is_symlink, mtime_of, perm_bits, size_of};
 use crate::sftp::error::{self, Rejection, SftpError, Side};
 use crate::sftp::manager::Inner;
 use crate::sftp::names::remote_temp_part;
-use crate::sftp::scp::{ScpFailure, ScpRemote, scp_error};
+use crate::sftp::scp::{CommitError, ScpFailure, ScpRemote, scp_error};
 
 /// 本机读文件的缓冲。
 const READ_BUFFER: usize = 512 * 1024;
@@ -38,20 +38,36 @@ pub(crate) async fn upload_file(
     let size = meta.len();
     let mtime = local_mtime(meta);
     let mut target = target.to_string();
-    let mut existing = remote.lstat(&target).await.ok();
-    // 目标是指向普通文件的符号链接：写到它指向的文件，链接保持不变
-    if existing.as_ref().is_some_and(is_symlink)
-        && let Ok(resolved) = remote.resolve_link(&target).await
-        && let Ok(st) = remote.stat(&resolved).await
-        && is_regular(&st)
-    {
-        existing = Some(st);
-        target = resolved;
+    let mut existing = match remote.lstat(&target).await {
+        Ok(attrs) => Some(attrs),
+        Err(e) if error::is_not_found(&e) => None,
+        Err(e) => return Err(error::remote(&target, &e).into()),
+    };
+    let (overwrite, mut skip_same) = t.upload_policy(&target, resume);
+    if overwrite {
+        // 目标是指向普通文件的符号链接：写到它指向的文件，链接保持不变
+        if existing.as_ref().is_some_and(is_symlink)
+            && let Ok(resolved) = remote.resolve_link(&target).await
+            && let Ok(st) = remote.stat(&resolved).await
+            && is_regular(&st)
+        {
+            existing = Some(st);
+            target = resolved;
+            skip_same = t.upload_policy(&target, resume).1;
+        }
     }
     let regular = existing.as_ref().filter(|e| is_regular(e));
-    if resume && regular.is_some_and(|e| size_of(e) == size && mtime_of(e) == mtime) {
+    if skip_same && regular.is_some_and(|e| size_of(e) == size && mtime_of(e) == mtime) {
         t.done.fetch_add(size, std::sync::atomic::Ordering::Relaxed);
         return Ok(());
+    }
+    if !overwrite && existing.is_some() {
+        t.lock().conflict = true;
+        return Err(SftpError::AlreadyExists {
+            side: Side::Remote,
+            path: target,
+        }
+        .into());
     }
     let file = match tokio::fs::File::open(local).await {
         Ok(file) => file,
@@ -97,12 +113,19 @@ pub(crate) async fn upload_file(
         .into());
     }
     t.set_safe(size);
-    if let Err(e) = remote.commit_upload(&part, &target, keep_mode).await {
+    if let Err(e) = remote
+        .commit_upload(&part, &target, keep_mode, overwrite)
+        .await
+    {
         let _ = remote.remove_file(&part).await;
         t.set_part(None);
-        return Err(error::remote(&target, &e).into());
+        if matches!(e, CommitError::Exists) {
+            t.lock().conflict = true;
+        }
+        return Err(e.into_sftp(&target).into());
     }
     t.set_part(None);
+    t.mark_uploaded(&target);
     Ok(())
 }
 
@@ -153,9 +176,9 @@ pub(crate) async fn upload_stream<R: AsyncRead + Unpin>(
             other => scp_error(&target, other),
         });
     }
-    if let Err(e) = remote.commit_upload(&part, &target, keep_mode).await {
+    if let Err(e) = remote.commit_upload(&part, &target, keep_mode, true).await {
         let _ = remote.remove_file(&part).await;
-        return Err(error::remote(&target, &e));
+        return Err(e.into_sftp(&target));
     }
     Ok(target)
 }

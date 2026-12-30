@@ -293,6 +293,98 @@ async fn exercise(m: &SftpManager, s: &Arc<SftpSession>, precise_time: bool) {
     );
     assert!(!out.path().join("shadow").exists());
     assert!(local_parts(out.path()).is_empty());
+
+    // A05 + A06（SCP）：未授权 commit_upload 不覆盖已存在目标、不误报成功；冲突后确认覆盖等长同秒文件必须更新。
+    if let Backend::Scp(scp) = s.backend() {
+        let existing = format!("{dir}/keep.txt");
+        let part = format!("{dir}/keep.txt.termlet-part");
+        run(
+            s,
+            &format!("printf 'KEEP' > '{existing}' && printf 'NEW!' > '{part}'"),
+        )
+        .await;
+        assert!(
+            matches!(
+                scp.commit_upload(&part, &existing, None, false).await,
+                Err(crate::sftp::scp::CommitError::Exists)
+            ),
+            "SCP 未授权提交遇到已存在目标必须报 Exists"
+        );
+        assert_eq!(run(s, &format!("cat '{existing}'")).await, "KEEP");
+        let _ = scp.remove_file(&part).await;
+
+        let fresh = format!("{dir}/fresh.txt");
+        let fresh_part = format!("{dir}/fresh.txt.termlet-part");
+        run(s, &format!("printf 'HELLO' > '{fresh_part}'")).await;
+        scp.commit_upload(&fresh_part, &fresh, None, false)
+            .await
+            .unwrap();
+        assert_eq!(run(s, &format!("cat '{fresh}'")).await, "HELLO");
+        assert!(
+            !s.exists(&fresh_part).await.unwrap(),
+            "提交后临时文件应移除"
+        );
+    }
+
+    // 等长同秒冲突 -> 未授权失败 -> 确认覆盖后远端更新为 AAA
+    let eq_local = local.path().join("eq.txt");
+    let eq_remote = format!("{dir}/eq.txt");
+    let fixed_secs: u64 = 1_700_000_000;
+    std::fs::write(&eq_local, b"AAA").unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&eq_local)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(fixed_secs))
+        .unwrap();
+    run(
+        s,
+        &format!("printf 'BBB' > '{eq_remote}' && TZ=UTC0 touch -t 202311142213.20 '{eq_remote}'"),
+    )
+    .await;
+    if precise_time {
+        let eq_entry = s
+            .list(&dir)
+            .await
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.name == "eq.txt")
+            .unwrap();
+        assert_eq!((eq_entry.size, eq_entry.modified), (3, fixed_secs as i64));
+    }
+    let views = m.upload(s, up(&eq_local, &dir, false)).await.unwrap();
+    let eq_id = views[0].id.clone();
+    let v = wait_finished(m, &eq_id).await;
+    assert!(
+        matches!(v.error, Some(SftpError::AlreadyExists { .. })),
+        "SCP 未授权上传已存在文件应报冲突：{v:?}"
+    );
+    assert_eq!(run(s, &format!("cat '{eq_remote}'")).await, "BBB");
+    m.resume(&eq_id, crate::sftp::ResumeOptions::default())
+        .unwrap();
+    let v = wait_finished(m, &eq_id).await;
+    assert!(
+        matches!(v.error, Some(SftpError::AlreadyExists { .. })),
+        "SCP 不授权重试仍应冲突：{v:?}"
+    );
+    assert_eq!(run(s, &format!("cat '{eq_remote}'")).await, "BBB");
+    m.resume(
+        &eq_id,
+        crate::sftp::ResumeOptions {
+            overwrite: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let v = wait_finished(m, &eq_id).await;
+    assert_eq!(v.state, TransferState::Done, "{v:?}");
+    assert_eq!(
+        run(s, &format!("cat '{eq_remote}'")).await,
+        "AAA",
+        "SCP 确认覆盖等长同秒文件后必须更新"
+    );
+
     s.remove(&dir).await.unwrap();
     assert!(!s.exists(&dir).await.unwrap());
     assert!(matches!(

@@ -100,6 +100,7 @@ struct Faults {
     hold_remove: Option<Gate>,
     posix_rename_err: Option<StatusCode>,
     rename_err: Option<StatusCode>,
+    lstat_err: Option<StatusCode>,
     rename_hook: Option<RenameHook>,
 }
 
@@ -223,6 +224,18 @@ impl MemFs {
         let mut faults = self.faults.lock().unwrap();
         faults.posix_rename_err = posix;
         faults.rename_err = plain;
+    }
+
+    /// 让 lstat 返回指定错误（为空时恢复正常）。
+    pub(crate) fn fail_lstat(&self, err: Option<StatusCode>) {
+        self.faults.lock().unwrap().lstat_err = err;
+    }
+
+    /// 直接把已有文件的修改时间改为指定的 Unix 秒（测试等长同秒覆盖用）。
+    pub(crate) fn set_mtime(&self, p: &str, mtime: u32) {
+        if let Some(Node::File(f)) = self.nodes.lock().unwrap().get(p) {
+            f.lock().unwrap().mtime = mtime;
+        }
     }
 
     pub(crate) fn on_rename(&self, hook: Option<RenameHook>) {
@@ -441,10 +454,15 @@ impl MemFs {
                 Ok(attrs) => Packet::Attrs(Attrs { id, attrs }),
                 Err(code) => status(id, code, "stat"),
             },
-            Packet::Lstat(r) => match self.stat(&r.path, false) {
-                Ok(attrs) => Packet::Attrs(Attrs { id, attrs }),
-                Err(code) => status(id, code, "lstat"),
-            },
+            Packet::Lstat(r) => {
+                if let Some(code) = self.faults.lock().unwrap().lstat_err {
+                    return Some(status(id, code, "lstat"));
+                }
+                match self.stat(&r.path, false) {
+                    Ok(attrs) => Packet::Attrs(Attrs { id, attrs }),
+                    Err(code) => status(id, code, "lstat"),
+                }
+            }
             Packet::Fstat(r) => match self.file_of(&r.handle) {
                 Some((node, _)) => Packet::Attrs(Attrs {
                     id,

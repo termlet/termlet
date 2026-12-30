@@ -542,9 +542,9 @@ async fn replace_file_scp(
         let _ = remote.remove_file(&tmp).await;
         return write_in_place_scp(remote, target, data, mode).await;
     }
-    if let Err(e) = remote.commit_upload(&tmp, target, Some(mode)).await {
+    if let Err(e) = remote.commit_upload(&tmp, target, Some(mode), true).await {
         let _ = remote.remove_file(&tmp).await;
-        return Err(error::remote(target, &e));
+        return Err(e.into_sftp(target));
     }
     Ok(())
 }

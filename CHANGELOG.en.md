@@ -13,6 +13,8 @@ This file lists the changes you will notice in each version, newest first. Versi
 ### Fixed
 
 - On macOS and Linux, clicking "Open data folder", "Open log folder", "Third-party licenses", or "Open Folder" on the Backup page failed to open the folder (macOS showed an error `-50` alert and Linux did nothing; issue #22): these buttons passed a local path as a URL instead of opening it with the system file manager.
+- SFTP uploads and downloads now verify the transferred byte length before committing: if a local file changes size during upload or a remote file hits EOF early during download, the transfer fails without replacing the existing target or publishing a truncated file (covering desktop, CLI, MCP, and batch transfers; remote files with unknown size or growing log files during download continue to work).
+- Unauthorized SFTP/SCP uploads (`overwrite=false`) no longer silently overwrite a remote file created concurrently or during a reconnect (SFTP uses non-replacing rename without backup-replace, SCP commits atomically via hard link, and lookup errors such as permission denied or disconnects are preserved instead of treated as missing); clicking "Overwrite" after a conflict now always replaces equal-size same-second targets while keeping normal directory-resume skipping intact.
 
 ## 0.3.11 (2026-12-29)
 
