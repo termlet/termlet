@@ -305,16 +305,16 @@ pub fn set_app_locked(locked: bool, cx: &App) {
 
 /// 打开一个主窗口并登记。
 pub fn open_main_window(cx: &mut App) {
-    open_with(crate::main_window_options(cx), cx);
+    open_with(crate::main_window_options(cx), cx).detach();
 }
 
 /// 为移过来的 Tab 打开一个主窗口（见 `workspace/move_tab.rs`）：大小为 `bounds` 的大小，放在 `bounds` 的位置，
-/// `display` 为所在的显示器；返回它与它的工作区。
+/// `display` 为所在的显示器；窗口建好后返回它与它的工作区。
 pub(crate) fn open_window_at(
     bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
     display: Option<gpui_kit::DisplayId>,
     cx: &mut App,
-) -> Option<(AnyWindowHandle, Entity<Workspace>)> {
+) -> gpui_kit::Task<Option<(AnyWindowHandle, Entity<Workspace>)>> {
     let mut options = crate::main_window_options(cx);
     options.window_bounds = Some(gpui_kit::WindowBounds::Windowed(bounds));
     options.display_id = display;
@@ -324,38 +324,49 @@ pub(crate) fn open_window_at(
 fn open_with(
     options: gpui_kit::WindowOptions,
     cx: &mut App,
-) -> Option<(AnyWindowHandle, Entity<Workspace>)> {
-    match gpui_kit::open_window(options, cx, |window, cx| {
+) -> gpui_kit::Task<Option<(AnyWindowHandle, Entity<Workspace>)>> {
+    if cx.has_global::<Bridge>() {
+        // 又准备打开窗口：不再按之前的退出、留在程序坞处理
+        let bridge = cx.global_mut::<Bridge>();
+        bridge.closing = false;
+        bridge.quitting = false;
+        bridge.in_dock = false;
+    }
+    let task = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| Workspace::new(window, cx))
-    }) {
+    });
+    cx.spawn(async move |cx| match task.await {
         Ok((handle, workspace)) => {
-            if cx.has_global::<Bridge>() {
-                let bridge = cx.global_mut::<Bridge>();
-                bridge.windows.push((handle, workspace.downgrade()));
-                // 又打开了窗口：不再按之前的退出、留在程序坞处理
-                bridge.closing = false;
-                bridge.quitting = false;
-                bridge.in_dock = false;
-            }
-            WINDOW_HANDLES.with(|handles| handles.borrow_mut().push(handle));
+            cx.update(|cx| {
+                if cx.has_global::<Bridge>() {
+                    let bridge = cx.global_mut::<Bridge>();
+                    bridge.windows.push((handle, workspace.downgrade()));
+                    bridge.closing = false;
+                    bridge.quitting = false;
+                    bridge.in_dock = false;
+                }
+                WINDOW_HANDLES.with(|handles| handles.borrow_mut().push(handle));
+            });
             Some((handle, workspace))
         }
         Err(e) => {
             tracing::error!("无法打开主窗口：{e}");
             None
         }
-    }
+    })
 }
 
-/// 没有窗口时从菜单栏（macOS 关闭最后一个窗口后留在程序坞）打开一个主窗口，返回它。启动出错时（没有装好命令行服务）
-/// 不打开。
-pub(crate) fn open_main_window_for_menu(cx: &mut App) -> Option<AnyWindowHandle> {
+/// 没有窗口时从菜单栏（macOS 关闭最后一个窗口后留在程序坞）打开一个主窗口，窗口建好后返回它。启动出错时（没有
+/// 装好命令行服务）不打开。
+pub(crate) fn open_main_window_for_menu(
+    cx: &mut App,
+) -> Option<gpui_kit::Task<Option<AnyWindowHandle>>> {
     if !cx.has_global::<Bridge>() {
         return None;
     }
     tracing::info!("从菜单栏打开主窗口");
-    open_main_window(cx);
-    live_windows(cx).last().map(|(handle, _)| *handle)
+    let task = open_with(crate::main_window_options(cx), cx);
+    Some(cx.spawn(async move |_| task.await.map(|(handle, _)| handle)))
 }
 
 /// 新窗口（Ctrl+Shift+N）：与当前窗口一样大，错开一点放，免得正好盖住它。`display` 为当前窗口所在的显示器（位置
@@ -372,7 +383,7 @@ pub fn open_window_near(
         size: near.size,
     }));
     options.display_id = display;
-    open_with(options, cx);
+    open_with(options, cx).detach();
 }
 
 /// 这个窗口的工作区（快捷命令选择器把内容放进撰写栏时用）。
@@ -1092,14 +1103,17 @@ mod tests {
     fn macos_stays_in_the_dock_after_the_last_window(cx: &mut gpui_kit::TestAppContext) {
         setup(cx, OperatingSystem::Mac);
         cx.update(open_main_window);
+        cx.run_until_parked();
         close_all_windows(cx);
         assert!(in_dock(cx), "留在程序坞");
         assert!(!QUIT_APPROVED.get(), "没有退出");
 
         cx.update(reopen);
+        cx.run_until_parked();
         assert_eq!(cx.update(|cx| live_windows(cx).len()), 1, "重新打开主窗口");
         assert!(!in_dock(cx));
         cx.update(reopen);
+        cx.run_until_parked();
         assert_eq!(
             cx.update(|cx| live_windows(cx).len()),
             1,
@@ -1155,6 +1169,7 @@ mod tests {
         assert!(!quits_with_last_window(OperatingSystem::Mac));
         setup(cx, OperatingSystem::Windows);
         cx.update(open_main_window);
+        cx.run_until_parked();
         close_all_windows(cx);
         assert!(!in_dock(cx));
         assert!(QUIT_APPROVED.get(), "随之退出");
@@ -1311,6 +1326,7 @@ mod tests {
         setup(cx, OperatingSystem::Windows);
         crate::i18n::set_language(crate::i18n::Language::ZhCn);
         cx.update(open_main_window);
+        cx.run_until_parked();
         let handle = cx.update(|cx| live_windows(cx)[0].0);
         let store = cx.update(|cx| AppState::store(cx));
         store
@@ -1409,6 +1425,7 @@ mod tests {
         let mut async_cx = cx.update(|cx| cx.to_async());
         assert!(terminate_requested_async(&mut async_cx), "没有窗口");
         cx.update(open_main_window);
+        cx.run_until_parked();
         let (handle, workspace) = cx.update(|cx| live_windows(cx)[0].clone());
         assert!(terminate_requested_async(&mut async_cx), "没有会话");
         cx.update_window(handle, |_, window, cx| {

@@ -113,20 +113,18 @@ fn open<V: Render>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) -> (AnyWindowHandle, Entity<V>) {
-    cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(1024.), px(720.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| cx.new(|cx| build(window, cx)),
-        )
-        .expect("打开测试窗口")
-    })
+    crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(720.)),
+            ))),
+            ..Default::default()
+        },
+        move |window, cx| cx.new(|cx| build(window, cx)),
+    )
+    .expect("打开测试窗口")
 }
 
 struct EmptyView;

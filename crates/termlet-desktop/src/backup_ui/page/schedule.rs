@@ -491,10 +491,10 @@ impl BackupPage {
                     .child(
                         div().flex_none().child(
                             RadioGroup::horizontal("schedule-frequency")
-                                .children([
+                                .children(crate::radio::indexed([
                                     t!("backup_ui.schedule.daily"),
                                     t!("backup_ui.schedule.weekly"),
-                                ])
+                                ]))
                                 .selected_index(Some(usize::from(view.weekly)))
                                 .disabled(busy)
                                 .on_change(cx.listener(|this, ix: &usize, _, cx| {

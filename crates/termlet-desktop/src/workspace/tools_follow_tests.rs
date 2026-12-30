@@ -32,13 +32,10 @@ pub(super) fn open(cx: &mut TestAppContext, page: &str) -> (AnyWindowHandle, Ent
             )
         })
     });
-    let (handle, workspace) = cx.update(|cx| {
-        gpui_kit::open_window(Default::default(), cx, |window, cx| {
-            cx.new(|cx| Workspace::new(window, cx))
-        })
-        .unwrap()
-    });
-    (handle, workspace)
+    crate::testkit::open_window(cx, Default::default(), |window, cx| {
+        cx.new(|cx| Workspace::new(window, cx))
+    })
+    .unwrap()
 }
 
 /// 新开一个本地终端，等它启动；返回它。

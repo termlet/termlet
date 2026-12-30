@@ -49,15 +49,10 @@ fn open_at(
         ))),
         ..Default::default()
     };
-    let opened = cx
-        .update(|cx| {
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| Workspace::new(window, cx))
-            })
-        })
-        .unwrap();
-    cx.run_until_parked();
-    opened
+    crate::testkit::open_window(cx, options, |window, cx| {
+        cx.new(|cx| Workspace::new(window, cx))
+    })
+    .unwrap()
 }
 
 /// 新开一个本地终端，等它启动。

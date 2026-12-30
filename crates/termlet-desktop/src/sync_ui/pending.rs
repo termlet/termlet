@@ -185,8 +185,8 @@ impl PendingDialog {
                     .child(number(row.remote))
             }));
         let selected = FIRST_SYNC_CHOICES.iter().position(|c| *c == self.choice);
-        let choice = |label: SharedString, hint: SharedString| {
-            Radio::new(label.clone())
+        let choice = |ix: usize, label: SharedString, hint: SharedString| {
+            Radio::new(ix)
                 .label(label)
                 .child(div().text_xs().text_color(muted).child(prose(hint)))
         };
@@ -210,14 +210,17 @@ impl PendingDialog {
                 crate::radio::vertical("sync-first-choice")
                     .children([
                         choice(
+                            0,
                             t!("sync_ui.pending.merge"),
                             t!("sync_ui.pending.merge_hint"),
                         ),
                         choice(
+                            1,
                             t!("sync_ui.pending.use_remote"),
                             t!("sync_ui.pending.use_remote_hint"),
                         ),
                         choice(
+                            2,
                             t!("sync_ui.pending.use_local"),
                             t!("sync_ui.pending.use_local_hint"),
                         ),

@@ -220,7 +220,7 @@ mod tests {
         set_language(original);
     }
 
-    /// gpui-kit 自己的文案：日文、韩文用 Termlet 补上的，其余语言用 gpui-kit 自己的。
+    /// gpui-kit 自己的文案：日文、韩文里用语不同的用 Termlet 补上的，其余用 gpui-kit 自己的。
     #[test]
     fn gpui_kit_texts_follow_the_language() {
         extend_gpui_kit();
@@ -236,9 +236,9 @@ mod tests {
         assert_eq!(kit("en", "Input.Paste"), "Paste");
         // 用语不同的用补上的
         assert_eq!(kit("ja", "Dock.Zoom In"), "拡大");
-        // 没有补的（差异视图）：日文用 gpui-kit 自己的，韩文退回英文
+        // 没有补的（差异视图）：日文、韩文都用 gpui-kit 自己的（1.1 起带韩文）
         assert_eq!(kit("ja", "Diff.NoChanges"), "変更なし");
-        assert_eq!(kit("ko", "Diff.NoChanges"), kit("en", "Diff.NoChanges"));
+        assert_eq!(kit("ko", "Diff.NoChanges"), "변경 사항 없음");
     }
 
     #[test]

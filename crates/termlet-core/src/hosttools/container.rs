@@ -321,7 +321,11 @@ fn stats_of(line: &str) -> Option<ContainerStats> {
     };
     let mem_percent = percent(&m.str(&["MemPerc", "mem_percent"])).or_else(|| {
         let (used, limit) = (used?, limit?);
-        (limit > 0).then(|| used as f64 * 100. / limit as f64)
+        if limit > 0 {
+            Some(used as f64 * 100. / limit as f64)
+        } else {
+            None
+        }
     });
     Some(ContainerStats {
         id: id.to_lowercase(),

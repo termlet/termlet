@@ -823,12 +823,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         for _ in 0..2 {
             cx.update_window(handle, |_, window, cx| {
                 workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
@@ -891,12 +890,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
         })
@@ -944,12 +942,11 @@ mod tests {
                 )
                 .unwrap()
         });
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| {
                 w.open_host(&host, window, cx);
@@ -996,12 +993,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         for _ in 0..2 {
             cx.update_window(handle, |_, window, cx| {
                 workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
@@ -1038,12 +1034,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
         })
@@ -1086,12 +1081,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         for _ in 0..3 {
             cx.update_window(handle, |_, window, cx| {
                 workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
@@ -1144,12 +1138,11 @@ mod tests {
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
         crate::i18n::set_language(crate::i18n::Language::ZhCn);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         for _ in 0..n {
             cx.update_window(handle, |_, window, cx| {
                 workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))

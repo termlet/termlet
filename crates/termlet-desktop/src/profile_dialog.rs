@@ -323,11 +323,11 @@ impl Render for ProfileForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kinds = [AuthKind::Password, AuthKind::Key, AuthKind::Agent];
         let radio = RadioGroup::horizontal("profile-auth")
-            .children([
+            .children(crate::radio::indexed([
                 t!("host.auth.password"),
                 t!("host.auth.key"),
                 t!("host.auth.agent"),
-            ])
+            ]))
             .selected_index(kinds.iter().position(|k| *k == self.auth))
             .on_change(cx.listener(move |this, ix: &usize, _, cx| {
                 this.auth = kinds[*ix];

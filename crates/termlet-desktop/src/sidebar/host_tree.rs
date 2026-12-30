@@ -2544,13 +2544,10 @@ mod tests {
             ))),
             ..Default::default()
         };
-        let (handle, _) = cx
-            .update(|cx| {
-                gpui_kit::open_window(options, cx, |window, cx| {
-                    cx.new(|cx| crate::Workspace::new(window, cx))
-                })
-            })
-            .unwrap();
+        let (handle, _) = crate::testkit::open_window(cx, options, |window, cx| {
+            cx.new(|cx| crate::Workspace::new(window, cx))
+        })
+        .unwrap();
         cx.run_until_parked();
         crate::testkit::expand_host_tree(cx);
         let row = format!("row-host-{id}");
@@ -2643,13 +2640,10 @@ mod tests {
             ))),
             ..Default::default()
         };
-        let (_, tree) = cx
-            .update(|cx| {
-                gpui_kit::open_window(options, cx, |window, cx| {
-                    cx.new(|cx| HostTree::new(window, cx))
-                })
-            })
-            .unwrap();
+        let (_, tree) = crate::testkit::open_window(cx, options, |window, cx| {
+            cx.new(|cx| HostTree::new(window, cx))
+        })
+        .unwrap();
         cx.run_until_parked();
         tree
     }

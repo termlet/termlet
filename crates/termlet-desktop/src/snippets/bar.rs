@@ -481,21 +481,18 @@ mod tests {
                 .pop()
                 .unwrap()
         });
-        let (handle, _) = cx
-            .update(|cx| {
-                gpui_kit::open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            Default::default(),
-                            size(px(480.), px(120.)),
-                        ))),
-                        ..Default::default()
-                    },
-                    cx,
-                    |_, cx| cx.new(SnippetBar::new),
-                )
-            })
-            .unwrap();
+        let (handle, _) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(480.), px(120.)),
+                ))),
+                ..Default::default()
+            },
+            |_, cx| cx.new(SnippetBar::new),
+        )
+        .unwrap();
         cx.run_until_parked();
         let last = SharedString::from(format!("snippet-bar-{last}"));
         let (strip, before) = cx

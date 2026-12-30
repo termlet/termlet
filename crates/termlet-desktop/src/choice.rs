@@ -192,21 +192,18 @@ mod tests {
     fn menu_height_fits_the_window(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         for (height, short) in [(px(800.), false), (px(300.), true)] {
-            let (handle, _) = cx
-                .update(|cx| {
-                    gpui_kit::open_window(
-                        WindowOptions {
-                            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                                Default::default(),
-                                size(px(600.), height),
-                            ))),
-                            ..Default::default()
-                        },
-                        cx,
-                        |_, cx| cx.new(|_| Empty),
-                    )
-                })
-                .unwrap();
+            let (handle, _) = crate::testkit::open_window(
+                cx,
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(600.), height),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| Empty),
+            )
+            .unwrap();
             cx.update_window(handle, |_, window, _| {
                 let max = menu_max_height(window);
                 let default = rems(20.).to_pixels(window.rem_size());

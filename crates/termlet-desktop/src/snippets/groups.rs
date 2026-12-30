@@ -155,10 +155,10 @@ impl Render for DeleteChoice {
         // 与标题隔开一点
         crate::radio::vertical("snippet-group-delete")
             .pt_2()
-            .children([
+            .children(crate::radio::indexed([
                 t!("snippets.group.delete_keep", count = self.count),
                 t!("snippets.group.delete_all", count = self.count),
-            ])
+            ]))
             .selected_index(Some(if self.keep { 0 } else { 1 }))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.keep = *ix == 0;

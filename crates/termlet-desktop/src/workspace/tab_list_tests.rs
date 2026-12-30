@@ -1304,21 +1304,18 @@ fn keyboard_folds_host_groups_and_floats_over_the_rail(cx: &mut TestAppContext) 
     assert!(!ui_state(cx).collapsed_tab_hosts.is_empty(), "折回去");
 
     // 折叠的主机分组在新窗口中照旧（按主机记在界面状态中，重启后读回同一份）
-    let _second = cx
-        .update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1024.), px(640.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-            )
-        })
-        .unwrap();
+    let _second = crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(640.)),
+            ))),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+    )
+    .unwrap();
     cx.run_until_parked();
     assert!(cx.update(|cx| {
         AppState::global(cx)
@@ -1381,21 +1378,18 @@ fn width_and_collapsed_state_are_remembered(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
-    let (second, _) = cx
-        .update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1024.), px(640.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-            )
-        })
-        .unwrap();
+    let (second, _) = crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(640.)),
+            ))),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+    )
+    .unwrap();
     cx.run_until_parked();
     assert!(shown(cx, second, "vtab-rail"), "新开的窗口照样是窄栏");
 }
@@ -1433,7 +1427,8 @@ fn a_narrow_window_uses_the_rail_by_itself(cx: &mut TestAppContext) {
 // 界面放大到 150%、英文、分屏时，列表的各行、关闭按钮都在列表之内，窗格的细标题在窗口之内
 #[gpui_kit::test]
 fn rows_fit_at_150_percent(cx: &mut TestAppContext) {
-    let (handle, workspace) = open(cx, 1280., 800.);
+    // 150% 下英文侧边栏页签按 rem 缩放更宽，1440（≈ 100% 下的 960）能展开左侧列表而非自动收成窄栏
+    let (handle, workspace) = open(cx, 1440., 800.);
     i18n::set_language(Language::En);
     cx.update(|cx| {
         AppState::store(cx)

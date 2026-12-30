@@ -602,7 +602,10 @@ impl BatchPanel {
                 // 单选组自己占满一行：收到内容的宽度，选主机的按钮紧跟在后面
                 div().flex_none().child(
                     RadioGroup::horizontal("batch-target-kind")
-                        .children([t!("batch.target_hosts"), t!("batch.target_terminals")])
+                        .children(crate::radio::indexed([
+                            t!("batch.target_hosts"),
+                            t!("batch.target_terminals"),
+                        ]))
                         .selected_index(kinds.iter().position(|k| *k == self.kind))
                         .disabled(running)
                         .on_change(cx.listener(move |this, ix: &usize, window, cx| {

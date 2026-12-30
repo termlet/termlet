@@ -1594,7 +1594,10 @@ impl ImportDialog {
                     .child(t!("backup_ui.import.on_duplicate"))
                     .child(
                         RadioGroup::horizontal("import-on-duplicate")
-                            .children([t!("backup_ui.import.skip"), t!("backup_ui.import.merge")])
+                            .children(crate::radio::indexed([
+                                t!("backup_ui.import.skip"),
+                                t!("backup_ui.import.merge"),
+                            ]))
                             .selected_index(MODES.iter().position(|m| *m == self.on_duplicate))
                             .disabled(self.busy.is_some())
                             .on_change(cx.listener(|this, ix: &usize, _, cx| {

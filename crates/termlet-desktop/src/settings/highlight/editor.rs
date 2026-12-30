@@ -500,10 +500,10 @@ impl Render for RuleEditor {
             .collect::<Vec<_>>();
 
         let mode = RadioGroup::horizontal("highlight-edit-mode")
-            .children([
+            .children(crate::radio::indexed([
                 t!("settings.highlight.by_keyword"),
                 t!("settings.highlight.by_regex"),
-            ])
+            ]))
             .selected_index(Some(usize::from(self.regex)))
             .on_change(cx.listener(|this, ix: &usize, window, cx| {
                 this.regex = *ix == 1;

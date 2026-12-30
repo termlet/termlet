@@ -18,8 +18,8 @@
 
 use gpui_kit::component::input as text_input;
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, KeyBinding, Menu, MenuItem, OperatingSystem, OsAction,
-    SystemMenuType, Window, actions,
+    AnyWindowHandle, App, AppContext as _, Entity, KeyBinding, Menu, MenuItem, OperatingSystem,
+    OsAction, SystemMenuType, Window, actions,
 };
 use termlet_terminal::view::{Clear, ZoomIn, ZoomOut, ZoomReset};
 
@@ -313,9 +313,14 @@ fn close_window(cx: &mut App) {
 }
 
 /// 没有窗口时从菜单栏打开主窗口，打开后在其中做 `then`。
-fn open_window_then(cx: &mut App, then: impl FnOnce(&mut Window, &mut App)) {
-    if let Some(handle) = crate::cli_bridge::open_main_window_for_menu(cx) {
-        let _ = handle.update(cx, |_, window, cx| then(window, cx));
+fn open_window_then(cx: &mut App, then: impl FnOnce(&mut Window, &mut App) + 'static) {
+    if let Some(open) = crate::cli_bridge::open_main_window_for_menu(cx) {
+        cx.spawn(async move |cx| {
+            if let Some(handle) = open.await {
+                let _ = cx.update_window(handle, |_, window, cx| then(window, cx));
+            }
+        })
+        .detach();
     }
 }
 
@@ -339,7 +344,7 @@ fn bring_all_to_front(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{Action, AppContext as _, Keystroke, TestAppContext};
+    use gpui_kit::{Action, Keystroke, TestAppContext};
 
     use super::*;
     use crate::i18n::{self, Language};
@@ -640,14 +645,11 @@ mod tests {
     #[gpui_kit::test]
     fn quit_without_sessions_closes_at_once(cx: &mut TestAppContext) {
         let handle = crate::testkit::open_workspace(cx);
-        let second = cx
-            .update(|cx| {
-                gpui_kit::open_window(Default::default(), cx, |window, cx| {
-                    cx.new(|cx| Workspace::new(window, cx))
-                })
-            })
-            .unwrap()
-            .0;
+        let second = crate::testkit::open_window(cx, Default::default(), |window, cx| {
+            cx.new(|cx| Workspace::new(window, cx))
+        })
+        .unwrap()
+        .0;
         cx.run_until_parked();
         cx.update_window(second, |_, window, cx| {
             window.activate_window();

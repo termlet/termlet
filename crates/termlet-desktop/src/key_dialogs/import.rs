@@ -224,7 +224,10 @@ impl Render for ImportForm {
         let froms = [Source::File, Source::Pasted];
         let from = self.from;
         let radio = RadioGroup::horizontal("key-import-from")
-            .children([t!("host.key.file"), t!("host.key.pasted")])
+            .children(crate::radio::indexed([
+                t!("host.key.file"),
+                t!("host.key.pasted"),
+            ]))
             .selected_index(froms.iter().position(|f| *f == from))
             .on_change(cx.listener(move |this, ix: &usize, window, cx| {
                 this.from = froms[*ix];

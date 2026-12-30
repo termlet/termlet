@@ -80,33 +80,31 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Rc<Cell<usize>>, Entity<Sy
     cx.update(|cx| cx.set_reduce_motion(true));
     let opened = Rc::new(Cell::new(0));
     let counter = opened.clone();
-    let (handle, harness) = cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(900.), px(900.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| {
-                cx.new(|cx| {
-                    let page = cx.new(|cx| SyncPage::new(window, cx));
-                    let indicator = cx.new(SyncIndicator::new);
-                    let open = cx.subscribe(&indicator, move |_, _, _: &OpenSyncSettings, _| {
-                        counter.set(counter.get() + 1)
-                    });
-                    Harness {
-                        page,
-                        indicator,
-                        _open: open,
-                    }
-                })
-            },
-        )
-        .expect("打开测试窗口")
-    });
+    let (handle, harness) = crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(900.), px(900.)),
+            ))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| {
+                let page = cx.new(|cx| SyncPage::new(window, cx));
+                let indicator = cx.new(SyncIndicator::new);
+                let open = cx.subscribe(&indicator, move |_, _, _: &OpenSyncSettings, _| {
+                    counter.set(counter.get() + 1)
+                });
+                Harness {
+                    page,
+                    indicator,
+                    _open: open,
+                }
+            })
+        },
+    )
+    .expect("打开测试窗口");
     let page = cx.read(|cx| harness.read(cx).page.clone());
     (handle, opened, page)
 }

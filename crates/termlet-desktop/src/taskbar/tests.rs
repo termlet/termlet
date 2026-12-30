@@ -182,13 +182,10 @@ fn set_transfers(cx: &mut TestAppContext, list: Vec<Progress>) {
 fn each_window_shows_its_own_transfers(cx: &mut TestAppContext) {
     let calls = setup(cx, true);
     let open = |cx: &mut TestAppContext| {
-        let (handle, _) = cx
-            .update(|cx| {
-                gpui_kit::open_window(Default::default(), cx, |window, cx| {
-                    cx.new(|cx| crate::Workspace::new(window, cx))
-                })
-            })
-            .unwrap();
+        let (handle, _) = crate::testkit::open_window(cx, Default::default(), |window, cx| {
+            cx.new(|cx| crate::Workspace::new(window, cx))
+        })
+        .unwrap();
         cx.run_until_parked();
         cx.update_window(handle, |_, window, _| window_owner(window))
             .unwrap()
@@ -253,13 +250,10 @@ fn each_window_shows_its_own_transfers(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn app_wide_badge_sums_all_windows(cx: &mut TestAppContext) {
     let calls = setup(cx, false);
-    let (handle, _) = cx
-        .update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
-                cx.new(|cx| crate::Workspace::new(window, cx))
-            })
-        })
-        .unwrap();
+    let (handle, _) = crate::testkit::open_window(cx, Default::default(), |window, cx| {
+        cx.new(|cx| crate::Workspace::new(window, cx))
+    })
+    .unwrap();
     cx.run_until_parked();
     calls.borrow_mut().clear();
     let a = Progress {
@@ -314,13 +308,10 @@ fn real_upload_shows_and_clears_progress(cx: &mut TestAppContext) {
         return;
     };
     let calls = setup(cx, true);
-    let (handle, _) = cx
-        .update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
-                cx.new(|cx| crate::Workspace::new(window, cx))
-            })
-        })
-        .unwrap();
+    let (handle, _) = crate::testkit::open_window(cx, Default::default(), |window, cx| {
+        cx.new(|cx| crate::Workspace::new(window, cx))
+    })
+    .unwrap();
     cx.run_until_parked();
     let owner = cx
         .update_window(handle, |_, window, _| window_owner(window))

@@ -2115,41 +2115,38 @@ mod tests {
         cx.update(AppState::install_in_memory);
         let events: Events = Rc::default();
         let recorded = events.clone();
-        let (handle, harness) = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(800.), px(600.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |_, cx| {
-                    cx.new(|cx| {
-                        let list = cx.new(|cx| {
-                            FileList::new("test-list", DragSource::Local, "空".into(), cx)
-                        });
-                        let events = recorded.clone();
-                        let subscription = cx.subscribe(&list, move |_, _, event, _| {
-                            events.borrow_mut().push(match event {
-                                FileListEvent::Up => "up",
-                                FileListEvent::Open(_) => "open",
-                                FileListEvent::NewFolder => "new_folder",
-                                FileListEvent::FocusPath => "focus_path",
-                                FileListEvent::FindInTerminal(_) => "find",
-                                _ => "other",
-                            })
-                        });
-                        Harness {
-                            list,
-                            _events: subscription,
-                        }
-                    })
-                },
-            )
-            .unwrap()
-        });
+        let (handle, harness) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            move |_, cx| {
+                cx.new(|cx| {
+                    let list =
+                        cx.new(|cx| FileList::new("test-list", DragSource::Local, "空".into(), cx));
+                    let events = recorded.clone();
+                    let subscription = cx.subscribe(&list, move |_, _, event, _| {
+                        events.borrow_mut().push(match event {
+                            FileListEvent::Up => "up",
+                            FileListEvent::Open(_) => "open",
+                            FileListEvent::NewFolder => "new_folder",
+                            FileListEvent::FocusPath => "focus_path",
+                            FileListEvent::FindInTerminal(_) => "find",
+                            _ => "other",
+                        })
+                    });
+                    Harness {
+                        list,
+                        _events: subscription,
+                    }
+                })
+            },
+        )
+        .unwrap();
         let list = cx.read(|cx| harness.read(cx).list.clone());
         (handle, list, events)
     }

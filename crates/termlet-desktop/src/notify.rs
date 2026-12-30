@@ -291,9 +291,8 @@ mod tests {
     #[gpui_kit::test]
     fn notices_go_into_the_dialog_on_top(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (handle, _) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Empty)).unwrap()
-        });
+        let (handle, _) =
+            crate::testkit::open_window(cx, Default::default(), |_, cx| cx.new(|_| Empty)).unwrap();
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             show(Notice::success("a"), window, cx);
@@ -348,15 +347,13 @@ mod tests {
     #[gpui_kit::test]
     fn icon_lines_up_with_the_first_line(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (handle, line) = cx.update(|cx| {
-            let line = NoticeLine::new(cx);
-            let view = line.clone();
-            let handle =
-                gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Narrow(view)))
-                    .unwrap()
-                    .0;
-            (handle, line)
-        });
+        let line = cx.update(NoticeLine::new);
+        let view = line.clone();
+        let handle = crate::testkit::open_window(cx, Default::default(), move |_, cx| {
+            cx.new(|_| Narrow(view))
+        })
+        .unwrap()
+        .0;
         let bounds = |cx: &mut TestAppContext, text: &str| {
             let notice = Notice::success(text.to_string());
             cx.update(|cx| {
@@ -390,11 +387,9 @@ mod tests {
     fn lines_belong_to_their_window(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let open = |cx: &mut TestAppContext| {
-            cx.update(|cx| {
-                gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Empty))
-                    .unwrap()
-                    .0
-            })
+            crate::testkit::open_window(cx, Default::default(), |_, cx| cx.new(|_| Empty))
+                .unwrap()
+                .0
         };
         let (one, two) = (open(cx), open(cx));
         let line = cx

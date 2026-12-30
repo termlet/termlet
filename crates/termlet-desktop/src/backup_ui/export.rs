@@ -612,10 +612,10 @@ impl Render for ExportDialog {
             .child(div().text_xs().text_color(muted).child(prose(hint)))
             .child(
                 RadioGroup::horizontal("export-format")
-                    .children([
+                    .children(crate::radio::indexed([
                         t!("backup_ui.export.format.termlet"),
                         t!("backup_ui.export.format.ssh_config"),
-                    ])
+                    ]))
                     .selected_index(FORMATS.iter().position(|f| *f == self.format))
                     .disabled(self.busy)
                     .on_change(cx.listener(|this, ix: &usize, _, cx| {

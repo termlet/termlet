@@ -4315,12 +4315,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
         })
@@ -4411,12 +4410,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
         })
@@ -4459,12 +4457,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
         })
@@ -4573,12 +4570,10 @@ mod tests {
             ))),
             ..Default::default()
         };
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| Workspace::new(window, cx))
-            })
-            .unwrap()
-        });
+        let (handle, workspace) = crate::testkit::open_window(cx, options, |window, cx| {
+            cx.new(|cx| Workspace::new(window, cx))
+        })
+        .unwrap();
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
         })
@@ -4874,12 +4869,11 @@ mod tests {
         cx.update(gpui_kit::init);
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| w.open_local_terminal(window, cx))
         })

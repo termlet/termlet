@@ -54,11 +54,33 @@ fn open_with(cx: &mut TestAppContext, style: TerminalStyle) -> Fixture {
     open_in(cx, style, |view, _| view)
 }
 
+fn ready<T: 'static>(task: gpui_kit::Task<T>) -> T {
+    use std::future::Future as _;
+    let mut task = std::pin::pin!(task);
+    match task
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(output) => output,
+        std::task::Poll::Pending => panic!("异步任务尚未完成"),
+    }
+}
+
+fn open_window<V: gpui_kit::Render>(
+    cx: &mut TestAppContext,
+    options: WindowOptions,
+    build: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> Entity<V> + 'static,
+) -> gpui_kit::Result<(AnyWindowHandle, Entity<V>)> {
+    let task = cx.update(|cx| gpui_kit::open_window(options, cx, build));
+    cx.run_until_parked();
+    ready(task)
+}
+
 /// 打开终端；`root` 给出窗口的根视图（终端本身，或套着终端的视图）。
 fn open_in<V: gpui_kit::Render>(
     cx: &mut TestAppContext,
     style: TerminalStyle,
-    root: impl FnOnce(Entity<TerminalView>, &mut gpui_kit::App) -> Entity<V>,
+    root: impl FnOnce(Entity<TerminalView>, &mut gpui_kit::App) -> Entity<V> + 'static,
 ) -> Fixture {
     // 引擎线程是真实的系统线程，会在测试调度器运行时唤醒界面的任务
     cx.executor().allow_parking();
@@ -70,27 +92,26 @@ fn open_in<V: gpui_kit::Render>(
         output: rx,
         input: recorder.clone(),
     };
-    let (window, view) = cx.update(|cx| {
-        let mut terminal = None;
-        let (window, _) = gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(800.), px(480.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| {
-                let engine = TerminalEngine::new(io, EngineOptions::default());
-                let view = cx.new(|cx| TerminalView::new(engine, style, window, cx));
-                terminal = Some(view.clone());
-                root(view, cx)
-            },
-        )
-        .expect("打开测试窗口");
-        (window, terminal.expect("已建好终端视图"))
-    });
+    let terminal = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = terminal.clone();
+    let (window, _) = open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(800.), px(480.)),
+            ))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            let engine = TerminalEngine::new(io, EngineOptions::default());
+            let view = cx.new(|cx| TerminalView::new(engine, style, window, cx));
+            *slot.borrow_mut() = Some(view.clone());
+            root(view, cx)
+        },
+    )
+    .expect("打开测试窗口");
+    let view = terminal.borrow_mut().take().expect("已建好终端视图");
     Fixture {
         window,
         view,
@@ -1107,29 +1128,27 @@ fn replay_view_keeps_the_recorded_grid(cx: &mut TestAppContext) {
     });
     let typed = Arc::new(Mutex::new(Vec::<u8>::new()));
     let sink = typed.clone();
-    let (window, view) = cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(800.), px(480.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| {
-                cx.new(|cx| {
-                    let mut view = TerminalView::new(engine, TerminalStyle::default(), window, cx);
-                    view.set_replay(true, cx);
-                    view.set_input_observer(Some(Arc::new(move |bytes: &[u8]| {
-                        sink.lock().unwrap().extend_from_slice(bytes)
-                    })));
-                    view
-                })
-            },
-        )
-        .expect("打开测试窗口")
-    });
+    let (window, view) = open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(800.), px(480.)),
+            ))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| {
+                let mut view = TerminalView::new(engine, TerminalStyle::default(), window, cx);
+                view.set_replay(true, cx);
+                view.set_input_observer(Some(Arc::new(move |bytes: &[u8]| {
+                    sink.lock().unwrap().extend_from_slice(bytes)
+                })));
+                view
+            })
+        },
+    )
+    .expect("打开测试窗口");
     feed.output(b"recorded \x1b[32mtext\x1b[0m".to_vec());
     feed.wait_idle();
     eventually(cx, |cx| {

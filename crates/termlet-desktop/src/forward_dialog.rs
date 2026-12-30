@@ -535,11 +535,11 @@ impl Render for ForwardForm {
             ForwardKind::Dynamic => t!("forward.dialog_hint_dynamic"),
         };
         let radio = crate::radio::vertical("forward-kind")
-            .children([
+            .children(crate::radio::indexed([
                 t!("forward.kind_local"),
                 t!("forward.kind_remote"),
                 t!("forward.kind_dynamic"),
-            ])
+            ]))
             .selected_index(KINDS.iter().position(|k| *k == kind))
             .on_change(cx.listener(|this, ix: &usize, window, cx| {
                 if let Some(kind) = KINDS.get(*ix) {

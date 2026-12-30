@@ -95,15 +95,12 @@ fn open_panel_with(
         ))),
         ..Default::default()
     };
-    let (handle, harness) = cx
-        .update(|cx| {
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| Harness {
-                    panel: SftpPanel::open("web".into(), target, None, prompter, window, cx),
-                })
-            })
+    let (handle, harness) = crate::testkit::open_window(cx, options, move |window, cx| {
+        cx.new(|cx| Harness {
+            panel: SftpPanel::open("web".into(), target, None, prompter, window, cx),
         })
-        .unwrap();
+    })
+    .unwrap();
     let panel = cx.update(|cx| harness.read(cx).panel.clone());
     cx.run_until_parked();
     (handle, panel)

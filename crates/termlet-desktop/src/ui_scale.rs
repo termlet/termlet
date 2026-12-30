@@ -304,22 +304,19 @@ mod tests {
     #[gpui_kit::test]
     fn scale_applies_to_every_window_and_follows_the_system(cx: &mut TestAppContext) {
         let first = open_workspace(cx);
-        let second = cx
-            .update(|cx| {
-                gpui_kit::open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            Default::default(),
-                            size(px(800.), px(600.)),
-                        ))),
-                        ..Default::default()
-                    },
-                    cx,
-                    |window, cx| cx.new(|cx| crate::Workspace::new(window, cx)),
-                )
-            })
-            .unwrap()
-            .0;
+        let second = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            |window, cx| cx.new(|cx| crate::Workspace::new(window, cx)),
+        )
+        .unwrap()
+        .0;
         cx.run_until_parked();
         assert_eq!(rem(cx, first), px(BASE_REM), "测试中系统的文字大小按 100%");
         assert_eq!(rem(cx, second), px(BASE_REM));

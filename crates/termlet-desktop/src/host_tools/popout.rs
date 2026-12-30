@@ -78,9 +78,12 @@ impl Link {
     }
 }
 
-/// 开着的小窗（每台主机最多一个）：主机的键、窗口、视图。
+/// 开着的小窗（每台主机最多一个）：主机的键、窗口、视图，以及正在异步打开中的主机键（避免双击弹出两个）。
 #[derive(Default)]
-struct OpenWindows(Vec<(String, AnyWindowHandle, WeakEntity<OverviewWindow>)>);
+struct OpenWindows {
+    open: Vec<(String, AnyWindowHandle, WeakEntity<OverviewWindow>)>,
+    opening: std::collections::HashSet<String>,
+}
 
 impl Global for OpenWindows {}
 
@@ -89,7 +92,7 @@ fn live(cx: &App) -> Vec<(String, AnyWindowHandle, Entity<OverviewWindow>)> {
     let windows = cx.windows();
     cx.try_global::<OpenWindows>()
         .map(|open| {
-            open.0
+            open.open
                 .iter()
                 .filter(|(_, handle, _)| windows.contains(handle))
                 .filter_map(|(host, handle, view)| {
@@ -101,13 +104,13 @@ fn live(cx: &App) -> Vec<(String, AnyWindowHandle, Entity<OverviewWindow>)> {
 }
 
 /// 把 `target` 所连主机的概览弹出成小窗（`cache` 为主机工具面板各页的缓存：先显示上次读到的进程），`source` 为弹出
-/// 它的窗口（第一次打开时放在它所在的屏幕上）。这台主机的小窗已经开着时把它拿到前面（不抢焦点）。返回小窗。
+/// 它的窗口（第一次打开时放在它所在的屏幕上）。这台主机的小窗已经开着时把它拿到前面（不抢焦点）。
 pub(super) fn pop_out(
     target: &ToolsTarget,
     cache: Rc<RefCell<ToolCache>>,
     source: &Window,
     cx: &mut App,
-) -> Option<Entity<OverviewWindow>> {
+) {
     termlet_core::usage::mark(termlet_core::usage::Feature::HostToolsPopout);
     let host = host_key(target);
     let open = live(cx);
@@ -118,9 +121,17 @@ pub(super) fn pop_out(
             view.pinned
         });
         crate::topmost::apply(*handle, pinned, true, cx);
-        return Some(view.clone());
+        return;
     }
-    target.terminal.upgrade()?;
+    if cx
+        .try_global::<OpenWindows>()
+        .is_some_and(|w| w.opening.contains(&host))
+    {
+        return;
+    }
+    if target.terminal.upgrade().is_none() {
+        return;
+    }
     let saved = AppState::ui(cx)
         .read(cx)
         .state()
@@ -148,25 +159,36 @@ pub(super) fn pop_out(
         app_id: Some(crate::APP_ID.into()),
         ..TitleBar::window_options()
     };
-    let opened = gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| OverviewWindow::new(host.clone(), target, cache, pinned, window, cx))
+    cx.default_global::<OpenWindows>()
+        .opening
+        .insert(host.clone());
+    let name = target.name.clone();
+    let target = target.clone();
+    let host_for_view = host.clone();
+    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+        cx.new(|cx| OverviewWindow::new(host_for_view, &target, cache, pinned, window, cx))
     });
-    match opened {
-        Ok((handle, view)) => {
-            tracing::info!(host = %target.name, pinned, "弹出主机概览的小窗");
+    cx.spawn(async move |cx| {
+        let result = opened.await;
+        cx.update(|cx| {
             let open = cx.default_global::<OpenWindows>();
-            open.0.retain(|(_, _, view)| view.upgrade().is_some());
-            open.0.push((host, handle, view.downgrade()));
-            if pinned {
-                crate::topmost::apply(handle, true, false, cx);
+            open.opening.remove(&host);
+            match result {
+                Ok((handle, view)) => {
+                    tracing::info!(host = %name, pinned, "弹出主机概览的小窗");
+                    open.open.retain(|(_, _, view)| view.upgrade().is_some());
+                    open.open.push((host, handle, view.downgrade()));
+                    if pinned {
+                        crate::topmost::apply(handle, true, false, cx);
+                    }
+                }
+                Err(e) => {
+                    tracing::error!("无法打开主机概览的小窗：{e}");
+                }
             }
-            Some(view)
-        }
-        Err(e) => {
-            tracing::error!("无法打开主机概览的小窗：{e}");
-            None
-        }
-    }
+        });
+    })
+    .detach();
 }
 
 /// 关闭全部小窗（主窗口都关了、隐藏到托盘时），关之前记下位置。

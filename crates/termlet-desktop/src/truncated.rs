@@ -100,11 +100,10 @@ mod tests {
     #[gpui_kit::test]
     fn overflow_follows_the_text_width(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (handle, _) = cx
-            .update(|cx| {
-                gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| gpui_kit::Empty))
-            })
-            .unwrap();
+        let (handle, _) = crate::testkit::open_window(cx, Default::default(), |_, cx| {
+            cx.new(|_| gpui_kit::Empty)
+        })
+        .unwrap();
         cx.update_window(handle, |_, window, _| {
             let long = "alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub".into();
             assert!(overflows(&long, px(80.), window));
@@ -142,13 +141,10 @@ mod tests {
         for (width, cut) in [(80., true), (2000., false)] {
             let clip = Clip::default();
             let view = clip.clone();
-            let (handle, _) = cx
-                .update(|cx| {
-                    gpui_kit::open_window(Default::default(), cx, move |_, cx| {
-                        cx.new(|_| Text { clip: view, width })
-                    })
-                })
-                .unwrap();
+            let (handle, _) = crate::testkit::open_window(cx, Default::default(), move |_, cx| {
+                cx.new(|_| Text { clip: view, width })
+            })
+            .unwrap();
             cx.update_window(handle, |_, window, cx| window.render_frame(cx))
                 .unwrap();
             assert_eq!(clip.full(&text).is_some(), cut, "宽 {width}");

@@ -368,10 +368,10 @@ impl Render for AttachForm {
         let froms = [Source::File, Source::Pasted];
         let from = self.from;
         let radio = RadioGroup::horizontal("key-cert-from")
-            .children([
+            .children(crate::radio::indexed([
                 t!("keys.certificate_from_file"),
                 t!("keys.certificate_from_paste"),
-            ])
+            ]))
             .selected_index(froms.iter().position(|f| *f == from))
             .on_change(cx.listener(move |this, ix: &usize, window, cx| {
                 this.from = froms[*ix];

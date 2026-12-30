@@ -76,21 +76,18 @@ mod tests {
     #[gpui_kit::test]
     fn tall_menu_stays_inside_the_window(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (handle, _) = cx
-            .update(|cx| {
-                gpui_kit::open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            Default::default(),
-                            size(px(500.), px(320.)),
-                        ))),
-                        ..Default::default()
-                    },
-                    cx,
-                    |_, cx| cx.new(|_| Area),
-                )
-            })
-            .unwrap();
+        let (handle, _) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(500.), px(320.)),
+                ))),
+                ..Default::default()
+            },
+            |_, cx| cx.new(|_| Area),
+        )
+        .unwrap();
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.right_click("area", cx);
@@ -138,21 +135,18 @@ mod tests {
     #[gpui_kit::test]
     fn short_menu_does_not_scroll_in_a_tall_window(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (handle, _) = cx
-            .update(|cx| {
-                gpui_kit::open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            Default::default(),
-                            size(px(800.), px(720.)),
-                        ))),
-                        ..Default::default()
-                    },
-                    cx,
-                    |_, cx| cx.new(|_| Short),
-                )
-            })
-            .unwrap();
+        let (handle, _) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(720.)),
+                ))),
+                ..Default::default()
+            },
+            |_, cx| cx.new(|_| Short),
+        )
+        .unwrap();
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.right_click("area", cx);

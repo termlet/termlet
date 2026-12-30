@@ -87,13 +87,10 @@ fn host_menu_opens_sftp_as_root(cx: &mut TestAppContext) {
     setup(cx);
     let web = add_host(cx, "web", false);
     let bastion = add_host(cx, "bastion", true);
-    let (handle, _) = cx
-        .update(|cx| {
-            gpui_kit::open_window(options(), cx, |window, cx| {
-                cx.new(|cx| crate::Workspace::new(window, cx))
-            })
-        })
-        .unwrap();
+    let (handle, _) = crate::testkit::open_window(cx, options(), |window, cx| {
+        cx.new(|cx| crate::Workspace::new(window, cx))
+    })
+    .unwrap();
     cx.run_until_parked();
     crate::testkit::expand_host_tree(cx);
 
@@ -168,31 +165,28 @@ fn open_panel(
 ) -> (AnyWindowHandle, Entity<SftpPanel>, Rc<RefCell<usize>>) {
     let asked = Rc::new(RefCell::new(0));
     let counter = asked.clone();
-    let (handle, harness) = cx
-        .update(|cx| {
-            gpui_kit::open_window(options(), cx, |window, cx| {
-                cx.new(|cx| {
-                    let panel = SftpPanel::open(
-                        "web".into(),
-                        target,
-                        None,
-                        termlet_core::ssh::no_prompt(),
-                        window,
-                        cx,
-                    );
-                    let events = cx.subscribe(&panel, move |_, _, event: &SftpPanelEvent, _| {
-                        if matches!(event, SftpPanelEvent::OpenAsRoot) {
-                            *counter.borrow_mut() += 1;
-                        }
-                    });
-                    Harness {
-                        panel,
-                        _events: events,
-                    }
-                })
-            })
+    let (handle, harness) = crate::testkit::open_window(cx, options(), move |window, cx| {
+        cx.new(|cx| {
+            let panel = SftpPanel::open(
+                "web".into(),
+                target,
+                None,
+                termlet_core::ssh::no_prompt(),
+                window,
+                cx,
+            );
+            let events = cx.subscribe(&panel, move |_, _, event: &SftpPanelEvent, _| {
+                if matches!(event, SftpPanelEvent::OpenAsRoot) {
+                    *counter.borrow_mut() += 1;
+                }
+            });
+            Harness {
+                panel,
+                _events: events,
+            }
         })
-        .unwrap();
+    })
+    .unwrap();
     let panel = cx.update(|cx| harness.read(cx).panel.clone());
     cx.run_until_parked();
     (handle, panel, asked)
@@ -597,7 +591,7 @@ impl Render for Blank {
 
 fn open_blank(cx: &mut TestAppContext) -> AnyWindowHandle {
     setup(cx);
-    cx.update(|cx| gpui_kit::open_window(options(), cx, |_, cx| cx.new(|_| Blank)))
+    crate::testkit::open_window(cx, options(), |_, cx| cx.new(|_| Blank))
         .unwrap()
         .0
 }
@@ -728,13 +722,10 @@ fn root_sftp_uses_the_saved_password(cx: &mut TestAppContext) {
             .unwrap();
         id
     });
-    let (handle, _) = cx
-        .update(|cx| {
-            gpui_kit::open_window(options(), cx, |window, cx| {
-                cx.new(|cx| crate::Workspace::new(window, cx))
-            })
-        })
-        .unwrap();
+    let (handle, _) = crate::testkit::open_window(cx, options(), |window, cx| {
+        cx.new(|cx| crate::Workspace::new(window, cx))
+    })
+    .unwrap();
     cx.run_until_parked();
     crate::testkit::expand_host_tree(cx);
     cx.update_window(handle, |_, window, cx| {
@@ -822,13 +813,10 @@ fn sftp_falls_back_to_scp_and_says_so(cx: &mut TestAppContext) {
             .unwrap();
         id
     });
-    let (handle, _) = cx
-        .update(|cx| {
-            gpui_kit::open_window(options(), cx, |window, cx| {
-                cx.new(|cx| crate::Workspace::new(window, cx))
-            })
-        })
-        .unwrap();
+    let (handle, _) = crate::testkit::open_window(cx, options(), |window, cx| {
+        cx.new(|cx| crate::Workspace::new(window, cx))
+    })
+    .unwrap();
     cx.run_until_parked();
     crate::testkit::expand_host_tree(cx);
     // 主机的右键菜单：打开终端、打开 SFTP……

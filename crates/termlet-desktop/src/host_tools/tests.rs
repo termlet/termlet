@@ -74,44 +74,41 @@ pub(super) fn open(
     });
     let events = Rc::new(RefCell::new(Vec::new()));
     let recorded = events.clone();
-    let (handle, harness) = cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(1024.), px(640.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| {
-                cx.new(|cx| {
-                    let panel = cx.new(|cx| HostToolsPanel::new(window, cx));
-                    let events = recorded.clone();
-                    let subscription =
-                        cx.subscribe(&panel, move |_, _, event: &HostToolsEvent, _| {
-                            events.borrow_mut().push(match event {
-                                HostToolsEvent::RunInTerminal { .. } => "run",
-                                HostToolsEvent::ForwardLocal { .. } => "forward",
-                                HostToolsEvent::OpenInBrowser { .. } => "browser",
-                                HostToolsEvent::OpenLogs(_) => "logs",
-                                HostToolsEvent::OpenSftp { .. } => "sftp",
-                                HostToolsEvent::Close => "close",
-                                HostToolsEvent::FocusTerminal => "terminal",
-                                HostToolsEvent::QuickConnect => "quick",
-                                HostToolsEvent::OpenHost(_) => "host",
-                            })
-                        });
-                    Harness {
-                        panel,
-                        events: recorded.clone(),
-                        _events: subscription,
-                    }
-                })
-            },
-        )
-        .expect("打开测试窗口")
-    });
+    let (handle, harness) = crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(640.)),
+            ))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| {
+                let panel = cx.new(|cx| HostToolsPanel::new(window, cx));
+                let events = recorded.clone();
+                let subscription = cx.subscribe(&panel, move |_, _, event: &HostToolsEvent, _| {
+                    events.borrow_mut().push(match event {
+                        HostToolsEvent::RunInTerminal { .. } => "run",
+                        HostToolsEvent::ForwardLocal { .. } => "forward",
+                        HostToolsEvent::OpenInBrowser { .. } => "browser",
+                        HostToolsEvent::OpenLogs(_) => "logs",
+                        HostToolsEvent::OpenSftp { .. } => "sftp",
+                        HostToolsEvent::Close => "close",
+                        HostToolsEvent::FocusTerminal => "terminal",
+                        HostToolsEvent::QuickConnect => "quick",
+                        HostToolsEvent::OpenHost(_) => "host",
+                    })
+                });
+                Harness {
+                    panel,
+                    events: recorded.clone(),
+                    _events: subscription,
+                }
+            })
+        },
+    )
+    .expect("打开测试窗口");
     let panel = cx.read(|cx| harness.read(cx).panel.clone());
     let events = cx.read(|cx| harness.read(cx).events.clone());
     (handle, panel, events)

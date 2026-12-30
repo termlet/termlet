@@ -6,8 +6,8 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, WindowBounds, WindowOptions,
-    div, px, size,
+    ParentElement as _, Render, SharedString, Styled as _, TaskExt as _, Window, WindowBounds,
+    WindowOptions, div, px, size,
 };
 use termlet_core::CoreError;
 
@@ -34,8 +34,10 @@ pub fn open_message(message: SharedString, cx: &mut App) {
         app_id: Some(crate::APP_ID.into()),
         ..TitleBar::window_options()
     };
-    gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| StartupError { message }))
-        .expect("无法打开窗口");
+    gpui_kit::open_window(options, cx, move |_, cx| {
+        cx.new(|_| StartupError { message })
+    })
+    .detach_and_log_err(cx);
 }
 
 fn message(error: &CoreError) -> SharedString {

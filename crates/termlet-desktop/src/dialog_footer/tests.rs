@@ -57,9 +57,8 @@ fn open(window: &mut Window, cx: &mut gpui_kit::App, counts: Rc<Counts>, own: bo
 
 fn window(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
     cx.update(gpui_kit::init);
-    let (handle, _) = cx.update(|cx| {
-        gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Empty)).unwrap()
-    });
+    let (handle, _) =
+        crate::testkit::open_window(cx, Default::default(), |_, cx| cx.new(|_| Empty)).unwrap();
     handle
 }
 
@@ -97,6 +96,11 @@ fn confirm_goes_through_on_ok(cx: &mut TestAppContext) {
         window.render_frame(cx);
         open(window, cx, counts.clone(), false);
         window.render_frame(cx);
+    })
+    .unwrap();
+    // gpui-kit 1.2 等第一帧后的延迟初始焦点落定后才放行 Confirm
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
         window.click("t-ok", cx);
         window.render_frame(cx);
         assert_eq!(counts.ok.get(), 1);

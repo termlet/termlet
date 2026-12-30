@@ -717,10 +717,14 @@ mod tests {
             let mut layout = self.0.layout_line(text, font_size, runs);
             let mut shift = px(0.);
             for run in &mut layout.runs {
-                for glyph in &mut run.glyphs {
+                let mut glyphs =
+                    std::mem::replace(&mut run.glyphs, gpui_kit::ShapedGlyphs::with_capacity(0))
+                        .into_vec();
+                for glyph in &mut glyphs {
                     glyph.position.x -= shift;
                     shift += px(0.6);
                 }
+                run.glyphs = gpui_kit::ShapedGlyphs::from_vec(glyphs);
             }
             if shift > px(0.) {
                 layout.width -= shift - px(0.6);

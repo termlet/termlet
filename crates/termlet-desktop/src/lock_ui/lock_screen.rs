@@ -2,24 +2,26 @@
 //!
 //! - 主会话在锁定时让 `Workspace::render` 整个返回锁屏，不要把它放进工作区的元素树：否则工作区的动作与快捷键
 //!   会经由焦点路径照样生效。终端视图不渲染，输入进不了会话；会话、传输与转发在后台继续。
-//! - 对话框、通知、提示框由窗口的根画在内容之后，锁屏用 `deferred` 画在它们之上（优先级在对话框之上、弹出菜单
-//!   之下：锁屏自己的输入框菜单照常显示，背景中的菜单在焦点移到锁屏时关闭）。焦点移到密码框，Tab 只在锁屏内
-//!   循环，Esc 关不掉；对话框原样还在，解锁后 [`LockScreen::restore_focus`] 把焦点还给锁定前的元素。
+//! - 对话框、通知、提示框由窗口的根画在内容之后，锁屏经 `gpui_base::Dialog` 的分层作用域画在它们之上（层基准高于
+//!   所有对话框、通知与背景悬停提示；锁屏自己的输入框右键菜单落在这一层之内，优先级加 `POPUP_PRIORITY`，照常画在
+//!   锁屏之上；背景中的菜单在焦点移到锁屏时关闭）。焦点移到密码框，Tab 只在锁屏内循环，Esc 关不掉；对话框原样还在，
+//!   解锁后 [`LockScreen::restore_focus`] 把焦点还给锁定前的元素。
 //! - 密码框 Enter 解锁；输错时清空并提示（返回前核心已经等过输错后的等待，期间按钮显示为忙）。Windows Hello 可用时
 //!   显示“使用 Windows Hello 解锁”；用户取消不提示。
 
 use std::future::Future;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::{Dialog as BaseDialog, TOP_PRIORITY};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, FocusTrapElement as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, StyledExt as _, h_flex, v_flex, window_paddings,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
-    TestSupportExt as _, WeakFocusHandle, Window, deferred, div, prelude::FluentBuilder as _, rems,
+    TestSupportExt as _, WeakFocusHandle, Window, div, prelude::FluentBuilder as _, rems, size,
 };
 use termlet_core::applock::{LockError, Verification};
 use termlet_core::secret::SecretString;
@@ -27,8 +29,12 @@ use termlet_core::secret::SecretString;
 use crate::prose::prose;
 use crate::t;
 
-/// 锁屏的绘制优先级：对话框为 10 起、弹出菜单 100、悬停提示 200。
-const LOCK_PRIORITY: usize = 90;
+/// 锁屏的层序号与层 ID：gpui-kit 1.0 起对话框的绘制优先级按 `(layer + 1) * 1000 + 10` 递增，通知为
+/// `TOP_PRIORITY`、悬停提示为 `TOP_PRIORITY + 1`；取高于 `TOP_PRIORITY` 的层序号，由 `gpui_base::Dialog`
+/// 建立 `LayerScope`，让锁屏盖住所有对话框与通知，同时锁屏密码框自己的右键菜单经 `layer_priority(POPUP_PRIORITY)`
+/// 仍画在锁屏之上。ID 取 `usize::MAX`，不与 `WindowState` 从 0 递增的对话框 ID 冲突。
+const LOCK_LAYER_ID: usize = usize::MAX;
+const LOCK_LAYER: usize = TOP_PRIORITY / 1000 + 1;
 
 /// 解锁失败的原因（渲染时翻译）。
 #[derive(Clone, Debug, PartialEq)]
@@ -277,7 +283,13 @@ impl LockScreen {
 }
 
 impl Render for LockScreen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let paddings = window_paddings(window);
+        let view_size = window.viewport_size()
+            - size(
+                paddings.left + paddings.right,
+                paddings.top + paddings.bottom,
+            );
         let theme = cx.theme();
         let (muted, danger, background, foreground) = (
             theme.muted_foreground,
@@ -345,32 +357,41 @@ impl Render for LockScreen {
             })
             .child(self.render_quit(cx));
         div().size_full().child(
-            deferred(
-                // 焦点陷阱用自己的元素 ID，锁屏的 ID 放在外面一层
-                div().id("lock-screen").test_support().size_full().child(
-                    v_flex()
-                        .size_full()
-                        .occlude()
-                        // 点在锁屏的空白处（下面有对话框时也一样）：焦点留在锁屏里
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| this.keep_focus(window, cx)),
-                        )
-                        .bg(background)
-                        .text_color(foreground)
-                        .child(crate::ui_scale::title_bar())
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_h_0()
-                                .items_center()
-                                .justify_center()
-                                .child(form),
-                        )
-                        .focus_trap("lock-screen-trap", &self.focus),
+            BaseDialog::new(cx)
+                .stacked_layer(LOCK_LAYER_ID, LOCK_LAYER, true)
+                .top(paddings.top)
+                .left(paddings.left)
+                .w(view_size.width)
+                .h(view_size.height)
+                .focus_handle(self.focus.clone())
+                .accessibility_label(t!("lock_ui.screen.title"))
+                .close_on_escape(false)
+                .close_on_backdrop_press(false)
+                .on_ok(|_, _, _| false)
+                .on_cancel(|_, _, _| false)
+                .child(
+                    div().id("lock-screen").test_support().size_full().child(
+                        v_flex()
+                            .size_full()
+                            .occlude()
+                            // 点在锁屏的空白处（下面有对话框时也一样）：焦点留在锁屏里
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| this.keep_focus(window, cx)),
+                            )
+                            .bg(background)
+                            .text_color(foreground)
+                            .child(crate::ui_scale::title_bar())
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(form),
+                            ),
+                    ),
                 ),
-            )
-            .with_priority(LOCK_PRIORITY),
         )
     }
 }

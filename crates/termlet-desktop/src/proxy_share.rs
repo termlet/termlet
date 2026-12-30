@@ -523,21 +523,18 @@ mod tests {
         cx.update(crate::init);
         cx.update(AppState::install_in_memory);
         cx.update(|cx| cx.set_reduce_motion(true));
-        let (handle, workspace) = cx
-            .update(|cx| {
-                gpui_kit::open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            Default::default(),
-                            size(px(1024.), px(640.)),
-                        ))),
-                        ..Default::default()
-                    },
-                    cx,
-                    |window, cx| cx.new(|cx| crate::Workspace::new(window, cx)),
-                )
-            })
-            .expect("打开测试窗口");
+        let (handle, workspace) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1024.), px(640.)),
+                ))),
+                ..Default::default()
+            },
+            |window, cx| cx.new(|cx| crate::Workspace::new(window, cx)),
+        )
+        .expect("打开测试窗口");
         let proxy = fake_proxy();
         let host = cx.update(|cx| {
             let store = AppState::store(cx);

@@ -1028,7 +1028,7 @@ impl SyncPage {
         let testing = self.busy == Some(Op::Test);
         let starting = self.busy == Some(Op::Start);
         let target = RadioGroup::horizontal("sync-target")
-            .children(TARGET_KINDS.map(TargetKind::label))
+            .children(crate::radio::indexed(TARGET_KINDS.map(TargetKind::label)))
             .selected_index(TARGET_KINDS.iter().position(|k| *k == self.kind))
             .disabled(busy)
             .on_change(cx.listener(|this, ix: &usize, _, cx| {

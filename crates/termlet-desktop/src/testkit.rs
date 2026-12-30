@@ -8,11 +8,36 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::test::{ScopedWindow, TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, ElementId, MouseButton, Pixels, Point,
-    SharedString, TestAppContext, Window, WindowBounds, WindowOptions, point, px, rems, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Entity, MouseButton, Pixels, Point,
+    Render, SharedString, Task, TestAppContext, Window, WindowBounds, WindowOptions, point, px,
+    rems, size,
 };
 
 use crate::app_state::AppState;
+
+/// 取出已经跑完的异步任务的结果（测试里先 `run_until_parked()`）。
+pub(crate) fn ready<T: 'static>(task: Task<T>) -> T {
+    use std::future::Future as _;
+    let mut task = std::pin::pin!(task);
+    match task
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(output) => output,
+        std::task::Poll::Pending => panic!("异步任务尚未完成，请先调用 run_until_parked()"),
+    }
+}
+
+/// 打开测试窗口并驱动到建好返回（gpui-kit 0.13 起 `gpui_kit::open_window` 返回异步 `Task`）。
+pub(crate) fn open_window<V: Render>(
+    cx: &mut TestAppContext,
+    options: WindowOptions,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> gpui_kit::Result<(AnyWindowHandle, Entity<V>)> {
+    let task = cx.update(|cx| gpui_kit::open_window(options, cx, build));
+    cx.run_until_parked();
+    ready(task)
+}
 
 /// 打开主窗口（1024 × 640，内存中的数据；关掉动画，免得点击时元素还在移动）。
 pub(crate) fn open_workspace(cx: &mut TestAppContext) -> AnyWindowHandle {
@@ -50,22 +75,18 @@ fn open_workspace_sized_with(
     cx.update(crate::init);
     cx.update(install);
     cx.update(|cx| cx.set_reduce_motion(true));
-    let (handle, _) = cx
-        .update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        window_size,
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| crate::Workspace::new(window, cx)),
-            )
-        })
-        .expect("打开测试窗口");
-    cx.run_until_parked();
+    let (handle, _) = open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                window_size,
+            ))),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| crate::Workspace::new(window, cx)),
+    )
+    .expect("打开测试窗口");
     handle
 }
 

@@ -158,11 +158,10 @@ mod tests {
     }
 
     fn open(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
-        cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Row))
-                .unwrap()
-                .0
-        })
+        cx.update(|cx| cx.set_reduce_motion(true));
+        crate::testkit::open_window(cx, Default::default(), |_, cx| cx.new(|_| Row))
+            .unwrap()
+            .0
     }
 
     // 右键打开菜单后为真；按 Esc 关闭菜单后为假；另一个窗口不受影响

@@ -93,24 +93,19 @@ fn set_close_to_tray(cx: &mut TestAppContext, on: bool) {
 
 /// 打开一个主窗口。
 fn open_window(cx: &mut TestAppContext) -> AnyWindowHandle {
-    let handle = cx
-        .update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1024.), px(640.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-            )
-        })
-        .expect("打开测试窗口")
-        .0;
-    cx.run_until_parked();
-    handle
+    crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(640.)),
+            ))),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+    )
+    .expect("打开测试窗口")
+    .0
 }
 
 /// 点窗口的关闭按钮（经关闭前的回调；回调同意时像系统那样关掉窗口），返回窗口是否关掉了。

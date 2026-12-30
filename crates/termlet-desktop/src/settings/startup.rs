@@ -224,7 +224,11 @@ impl Render for StartupSection {
             .gap_2()
             .child(
                 crate::radio::vertical("settings-startup-open")
-                    .children([t!("startup_open.nothing"), local, t!("startup_open.hosts")])
+                    .children(crate::radio::indexed([
+                        t!("startup_open.nothing"),
+                        local,
+                        t!("startup_open.hosts"),
+                    ]))
                     .selected_index(CHOICES.iter().position(|c| *c == self.open))
                     .on_change(cx.listener(|this, ix: &usize, _, cx| {
                         if let Some(open) = CHOICES.get(*ix) {

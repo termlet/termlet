@@ -112,23 +112,18 @@ mod tests {
 
     /// 打开一个主窗口（不经 testkit：要在打开之前登记启动时打开、改好设置）。
     fn open_window(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
-        let opened = cx
-            .update(|cx| {
-                gpui_kit::open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            Default::default(),
-                            size(px(1024.), px(640.)),
-                        ))),
-                        ..Default::default()
-                    },
-                    cx,
-                    |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-                )
-            })
-            .expect("打开测试窗口");
-        cx.run_until_parked();
-        opened
+        crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1024.), px(640.)),
+                ))),
+                ..Default::default()
+            },
+            |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+        )
+        .expect("打开测试窗口")
     }
 
     /// 连不上的主机（本机的 1 号端口）：打开后很快失败，不用真的 sshd。

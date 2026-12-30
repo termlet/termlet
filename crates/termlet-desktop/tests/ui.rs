@@ -24,6 +24,24 @@ fn open_workspace_view(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Work
     open_workspace_sized(cx, size(px(1024.), px(640.)))
 }
 
+fn open_test_window<V: gpui_kit::Render>(
+    cx: &mut TestAppContext,
+    options: WindowOptions,
+    build: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> Entity<V> + 'static,
+) -> (AnyWindowHandle, Entity<V>) {
+    use std::future::Future as _;
+    let task = cx.update(|cx| gpui_kit::open_window(options, cx, build));
+    cx.run_until_parked();
+    let mut task = std::pin::pin!(task);
+    match task
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(result) => result.expect("打开测试窗口"),
+        std::task::Poll::Pending => panic!("测试窗口尚未建好"),
+    }
+}
+
 /// 按指定的窗口大小打开工作区（主窗口的最小尺寸是 720 × 480）。
 fn open_workspace_sized(
     cx: &mut TestAppContext,
@@ -36,20 +54,17 @@ fn open_workspace_sized(
     cx.update(AppState::install_in_memory);
     // 对话框的入场动画按真实时间推进，动画中元素的位置在变，点击会偶尔落空
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    window_size,
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-        )
-        .expect("打开测试窗口")
-    })
+    open_test_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                window_size,
+            ))),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+    )
 }
 
 /// 主机树的分组与节默认全部折叠：点开“主机”一节（上面有本机的终端时才有这个标题）。
@@ -328,20 +343,17 @@ fn vault_gate_sets_master_password_when_keyring_is_unavailable(cx: &mut TestAppC
     cx.update(gpui_kit::init);
     cx.update(termlet_desktop::init);
     cx.update(|cx| AppState::install_in_memory_with(Box::new(MemoryKeyStore::unavailable()), cx));
-    let (handle, _) = cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(1024.), px(640.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-        )
-        .expect("打开测试窗口")
-    });
+    let (handle, _) = open_test_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(640.)),
+            ))),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+    );
 
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -560,6 +572,11 @@ fn duplicate_session_and_reopen_confirmation(cx: &mut TestAppContext) {
         window.press("ctrl-shift-r", cx);
         window.render_frame(cx);
         assert!(window.try_find("ok").is_some(), "应弹出确认框");
+    })
+    .unwrap();
+    // gpui-kit 1.2 等第一帧后的延迟初始焦点落定后才放行 Confirm
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
         window.click("ok", cx);
     })
     .unwrap();

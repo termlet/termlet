@@ -519,10 +519,10 @@ impl CliPage {
             )))
             .child(
                 RadioGroup::horizontal("cli-approval")
-                    .children([
+                    .children(crate::radio::indexed([
                         t!("cli_ui.rules.approval_ask"),
                         t!("cli_ui.rules.approval_block"),
-                    ])
+                    ]))
                     .selected_index(APPROVALS.iter().position(|a| *a == self.approval))
                     .on_change(cx.listener(|this, ix: &usize, _, cx| {
                         if let Some(approval) = APPROVALS.get(*ix) {

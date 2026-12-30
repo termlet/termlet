@@ -105,9 +105,8 @@ mod tests {
     #[gpui_kit::test]
     fn closes_only_while_on_top(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (handle, _) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Empty)).unwrap()
-        });
+        let (handle, _) =
+            crate::testkit::open_window(cx, Default::default(), |_, cx| cx.new(|_| Empty)).unwrap();
         let first = cx
             .update_window(handle, |_, window, cx| {
                 window.render_frame(cx);
@@ -136,9 +135,8 @@ mod tests {
     #[gpui_kit::test]
     fn closes_after_the_dialog_above_is_closed(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (handle, _) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Empty)).unwrap()
-        });
+        let (handle, _) =
+            crate::testkit::open_window(cx, Default::default(), |_, cx| cx.new(|_| Empty)).unwrap();
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.open_dialog(cx, |dialog, _, _| dialog.titled("first"));

@@ -2571,11 +2571,11 @@ impl SettingsForm {
             [CursorShape::Block, CursorShape::Bar, CursorShape::Underline];
         let current = self.draft.terminal.cursor_shape;
         RadioGroup::horizontal("settings-cursor-shape")
-            .children([
+            .children(crate::radio::indexed([
                 t!("settings.cursor.block"),
                 t!("settings.cursor.bar"),
                 t!("settings.cursor.underline"),
-            ])
+            ]))
             .selected_index(CHOICES.iter().position(|c| *c == current))
             .on_change(cx.listener(|this, ix: &usize, _, cx| {
                 if let Some(choice) = CHOICES.get(*ix) {
@@ -2590,10 +2590,10 @@ impl SettingsForm {
         const CHOICES: [TabPosition; 2] = [TabPosition::Top, TabPosition::Left];
         let current = self.local.window.tab_position;
         RadioGroup::horizontal("settings-tab-position")
-            .children([
+            .children(crate::radio::indexed([
                 t!("settings.tab_position_top"),
                 t!("settings.tab_position_left"),
-            ])
+            ]))
             .selected_index(CHOICES.iter().position(|c| *c == current))
             .on_change(cx.listener(|this, ix: &usize, _, cx| {
                 if let Some(choice) = CHOICES.get(*ix) {
@@ -2608,10 +2608,10 @@ impl SettingsForm {
         const CHOICES: [MonitorBar; 2] = [MonitorBar::Full, MonitorBar::Compact];
         let current = self.draft.terminal.monitor_bar;
         RadioGroup::horizontal("settings-monitor-bar")
-            .children([
+            .children(crate::radio::indexed([
                 t!("monitor.bar.style_full"),
                 t!("monitor.bar.style_compact"),
-            ])
+            ]))
             .selected_index(CHOICES.iter().position(|c| *c == current))
             .on_change(cx.listener(|this, ix: &usize, _, cx| {
                 if let Some(choice) = CHOICES.get(*ix) {
@@ -2630,11 +2630,11 @@ impl SettingsForm {
         ];
         let current = self.draft.connection.external_launch;
         RadioGroup::horizontal("settings-external-launch")
-            .children([
+            .children(crate::radio::indexed([
                 t!("settings.external_launch_ask"),
                 t!("settings.external_launch_allow"),
                 t!("settings.external_launch_off"),
-            ])
+            ]))
             .selected_index(CHOICES.iter().position(|c| *c == current))
             .on_change(cx.listener(|this, ix: &usize, _, cx| {
                 if let Some(choice) = CHOICES.get(*ix) {

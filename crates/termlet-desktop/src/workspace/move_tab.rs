@@ -788,13 +788,29 @@ fn hand_over(
     source: (AnyWindowHandle, WeakEntity<Workspace>),
     cx: &mut App,
 ) {
-    let destination = match (target, bounds) {
-        (MoveTarget::Window(handle), _) => workspace_in(handle, cx).map(|w| (handle, w)),
-        (MoveTarget::NewWindow { .. }, Some((bounds, display))) => {
-            crate::cli_bridge::open_window_at(bounds, display, cx)
+    match (target, bounds) {
+        (MoveTarget::Window(handle), _) => {
+            let destination = workspace_in(handle, cx).map(|w| (handle, w));
+            finish_hand_over(tab, destination, source, cx);
         }
-        (MoveTarget::NewWindow { .. }, None) => None,
-    };
+        (MoveTarget::NewWindow { .. }, Some((bounds, display))) => {
+            let open = crate::cli_bridge::open_window_at(bounds, display, cx);
+            cx.spawn(async move |cx| {
+                let destination = open.await;
+                cx.update(|cx| finish_hand_over(tab, destination, source, cx));
+            })
+            .detach();
+        }
+        (MoveTarget::NewWindow { .. }, None) => finish_hand_over(tab, None, source, cx),
+    }
+}
+
+fn finish_hand_over(
+    tab: MovingTab,
+    destination: Option<(AnyWindowHandle, Entity<Workspace>)>,
+    source: (AnyWindowHandle, WeakEntity<Workspace>),
+    cx: &mut App,
+) {
     let released = tab.released(cx);
     let mut tab = Some(tab);
     if let Some((handle, workspace)) = destination {

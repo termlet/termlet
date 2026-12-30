@@ -1,6 +1,6 @@
 _version: 2
-# gpui-kit 自己的文案没有日文、韩文：在这里补上（键为 gpui_component. 加 gpui-kit 的键，见 i18n.rs 的
-# extend_gpui_kit）。gpui-kit 的差异视图（Diff.*）Termlet 没有用到，缺的退回英文。
+# 覆盖 gpui-kit 自己的日文、韩文文案（键为 gpui_component. 加 gpui-kit 的键，见 i18n.rs 的
+# extend_gpui_kit）：早期版本没有日韩翻译，1.1 起上游已补齐，这里保留用于统一 Termlet 用语。
 gpui_component.Attachment.Remove:
   ja: 削除
   ko: 제거

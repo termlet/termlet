@@ -254,7 +254,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # 在 Debian 12（glibc 2.36）中构建，比在 ubuntu-24.04（glibc 2.39）上构建能在更多系统上运行（package.sh 核对符号 <= 2.35）。
     # 固定到多架构镜像摘要（含 amd64 与 arm64），与 testing/linux/Dockerfile 相同，升级工具链时一起改
-    container: rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
+    container: rust:1.101.0-bookworm@sha256:2c873f08f668851095c2df73442a1a3097ba696d5a3ad46b05b52b69cf6b2e19
     continue-on-error: ${{ matrix.arch == 'arm64' }}
     timeout-minutes: 150
     outputs:

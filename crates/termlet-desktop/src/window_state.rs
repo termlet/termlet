@@ -486,22 +486,19 @@ mod tests {
     #[gpui_kit::test]
     fn closing_a_window_remembers_it(cx: &mut TestAppContext) {
         let first = crate::testkit::open_workspace(cx);
-        let second = cx
-            .update(|cx| {
-                gpui_kit::open_window(
-                    gpui_kit::WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds {
-                            origin: point(px(40.), px(60.)),
-                            size: size(px(900.), px(600.)),
-                        })),
-                        ..Default::default()
-                    },
-                    cx,
-                    |window, cx| cx.new(|cx| crate::Workspace::new(window, cx)),
-                )
-            })
-            .unwrap()
-            .0;
+        let second = crate::testkit::open_window(
+            cx,
+            gpui_kit::WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(40.), px(60.)),
+                    size: size(px(900.), px(600.)),
+                })),
+                ..Default::default()
+            },
+            |window, cx| cx.new(|cx| crate::Workspace::new(window, cx)),
+        )
+        .unwrap()
+        .0;
         cx.run_until_parked();
         let placement = |cx: &mut TestAppContext| {
             cx.update(|cx| AppState::ui(cx).read(cx).state().main_window.clone())

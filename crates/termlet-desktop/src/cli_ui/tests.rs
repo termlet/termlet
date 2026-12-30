@@ -70,32 +70,30 @@ fn open(
     page: Option<(Settings, LocalSettings, CliEnv)>,
 ) -> (AnyWindowHandle, Option<Entity<CliPage>>) {
     setup(cx);
-    let (handle, harness) = cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(1024.), px(3200.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| {
-                cx.new(|cx| Harness {
-                    // 默认收起的两节（接入 AI 工具、内置规则）展开着：这里测的是它们里面的内容
-                    page: page.map(|(settings, local, env)| {
-                        cx.new(|cx| {
-                            let mut page = CliPage::with_env(&settings, &local, env, window, cx);
-                            page.access_open = true;
-                            page.builtin_open = true;
-                            page
-                        })
-                    }),
-                })
-            },
-        )
-        .expect("打开测试窗口")
-    });
+    let (handle, harness) = crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(3200.)),
+            ))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| Harness {
+                // 默认收起的两节（接入 AI 工具、内置规则）展开着：这里测的是它们里面的内容
+                page: page.map(|(settings, local, env)| {
+                    cx.new(|cx| {
+                        let mut page = CliPage::with_env(&settings, &local, env, window, cx);
+                        page.access_open = true;
+                        page.builtin_open = true;
+                        page
+                    })
+                }),
+            })
+        },
+    )
+    .expect("打开测试窗口");
     cx.run_until_parked();
     let page = cx.read(|cx| harness.read(cx).page.clone());
     (handle, page)

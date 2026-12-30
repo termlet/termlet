@@ -219,12 +219,11 @@ mod tests {
                 .update_settings(|s| s.connection.external_launch = ExternalLaunch::Allow)
                 .unwrap()
         });
-        let (handle, workspace) = cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+        let (handle, workspace) =
+            crate::testkit::open_window(cx, Default::default(), |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
-        });
+            .unwrap();
         cx.update(|cx| queue(target(&["ssh://ops@127.0.0.1:1"]), cx));
         cx.update_window(handle, |_, window, cx| {
             workspace.update(cx, |w, cx| w.take_launches(window, cx))

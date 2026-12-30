@@ -890,27 +890,25 @@ mod tests {
     ) -> (AnyWindowHandle, Entity<EditorState>, Eol) {
         let eol = text::detect_eol(file);
         let content = text::to_editor(file, eol).into_owned();
-        let (handle, harness) = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(640.), px(480.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| {
-                    let state = cx.new(|cx| {
-                        EditorState::new(window, cx)
-                            .language("text")
-                            .default_value(content)
-                    });
-                    cx.new(|_| Harness { state, eol })
-                },
-            )
-            .expect("打开测试窗口")
-        });
+        let (handle, harness) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(640.), px(480.)),
+                ))),
+                ..Default::default()
+            },
+            move |window, cx| {
+                let state = cx.new(|cx| {
+                    EditorState::new(window, cx)
+                        .language("text")
+                        .default_value(content)
+                });
+                cx.new(|_| Harness { state, eol })
+            },
+        )
+        .expect("打开测试窗口");
         let state = cx.read(|cx| harness.read(cx).state.clone());
         (handle, state, eol)
     }

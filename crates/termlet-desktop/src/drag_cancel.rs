@@ -99,15 +99,12 @@ mod tests {
             ))),
             ..Default::default()
         };
-        let (handle, harness) = cx
-            .update(|cx| {
-                gpui_kit::open_window(options, cx, |window, cx| {
-                    let focus = cx.focus_handle();
-                    focus.focus(window, cx);
-                    cx.new(|_| Harness { focus, escapes: 0 })
-                })
-            })
-            .unwrap();
+        let (handle, harness) = crate::testkit::open_window(cx, options, |window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            cx.new(|_| Harness { focus, escapes: 0 })
+        })
+        .unwrap();
         cx.run_until_parked();
         let end = point(px(200.), px(150.));
         cx.update_window(handle, |_, window, cx| {

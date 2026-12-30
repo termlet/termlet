@@ -31,15 +31,10 @@ fn open_workspace(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace
         ))),
         ..Default::default()
     };
-    let opened = cx
-        .update(|cx| {
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| Workspace::new(window, cx))
-            })
-        })
-        .unwrap();
-    cx.run_until_parked();
-    opened
+    crate::testkit::open_window(cx, options, |window, cx| {
+        cx.new(|cx| Workspace::new(window, cx))
+    })
+    .unwrap()
 }
 
 /// 测试容器上的主机（保存了密码）。

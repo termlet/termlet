@@ -1762,11 +1762,11 @@ impl HostForm {
     fn render_general(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let protocols = [Protocol::Ssh, Protocol::Telnet, Protocol::Serial];
         let protocol_radio = RadioGroup::horizontal("host-protocol")
-            .children([
+            .children(crate::radio::indexed([
                 SharedString::from("SSH"),
                 SharedString::from("Telnet"),
                 t!("host.protocol.serial"),
-            ])
+            ]))
             .selected_index(protocols.iter().position(|p| *p == self.protocol))
             .on_change(cx.listener(move |this, ix: &usize, window, cx| {
                 if let Some(protocol) = protocols.get(*ix) {
@@ -1993,7 +1993,9 @@ impl HostForm {
         let selected = auth_options.iter().position(|(k, _)| *k == self.auth);
         let kinds: Vec<AuthKind> = auth_options.iter().map(|(k, _)| *k).collect();
         let auth_radio = RadioGroup::horizontal("host-auth")
-            .children(auth_options.into_iter().map(|(_, label)| label))
+            .children(crate::radio::indexed(
+                auth_options.into_iter().map(|(_, label)| label),
+            ))
             .selected_index(selected)
             .on_change(cx.listener(move |this, ix: &usize, window, cx| {
                 if let Some(kind) = kinds.get(*ix) {
@@ -2448,7 +2450,7 @@ impl HostForm {
         };
         let backspaces = [Backspace::Del, Backspace::Bs];
         let enter = RadioGroup::horizontal("host-enter")
-            .children(["CR LF", "CR", "LF"])
+            .children(crate::radio::indexed(["CR LF", "CR", "LF"]))
             .selected_index(enters.iter().position(|e| *e == self.enter))
             .on_change(cx.listener(move |this, ix: &usize, _, cx| {
                 if let Some(enter) = enters.get(*ix) {
@@ -2457,11 +2459,11 @@ impl HostForm {
                 }
             }));
         let echo = RadioGroup::horizontal("host-local-echo")
-            .children(echoes.iter().map(|e| match e {
+            .children(crate::radio::indexed(echoes.iter().map(|e| match e {
                 LocalEcho::Auto => t!("host.line.echo_auto"),
                 LocalEcho::On => t!("host.line.echo_on"),
                 LocalEcho::Off => t!("host.line.echo_off"),
-            }))
+            })))
             .selected_index(echoes.iter().position(|e| *e == self.local_echo))
             .on_change(cx.listener(move |this, ix: &usize, _, cx| {
                 if let Some(echo) = echoes.get(*ix) {
@@ -2470,7 +2472,7 @@ impl HostForm {
                 }
             }));
         let backspace = RadioGroup::horizontal("host-backspace")
-            .children(["DEL (0x7F)", "BS (0x08)"])
+            .children(crate::radio::indexed(["DEL (0x7F)", "BS (0x08)"]))
             .selected_index(backspaces.iter().position(|b| *b == self.backspace))
             .on_change(cx.listener(move |this, ix: &usize, _, cx| {
                 if let Some(backspace) = backspaces.get(*ix) {
@@ -2532,7 +2534,10 @@ impl HostForm {
         }
         if self.cli_allowed && self.cli_separate {
             let radio = RadioGroup::horizontal("host-cli-auth")
-                .children([t!("host.auth.password"), t!("host.auth.key")])
+                .children(crate::radio::indexed([
+                    t!("host.auth.password"),
+                    t!("host.auth.key"),
+                ]))
                 .selected_index(Some(if self.cli_password_auth { 0 } else { 1 }))
                 .on_change(cx.listener(|this, ix: &usize, _, cx| {
                     this.cli_password_auth = *ix == 0;

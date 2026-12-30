@@ -136,7 +136,7 @@ impl Render for GenerateForm {
         let theme = cx.theme();
         let (muted, danger) = (theme.muted_foreground, theme.danger);
         let radio = RadioGroup::horizontal("key-generate-kind")
-            .children(["Ed25519", "RSA"])
+            .children(crate::radio::indexed(["Ed25519", "RSA"]))
             .selected_index(Some(usize::from(self.rsa)))
             .on_change(cx.listener(|this, ix: &usize, _, cx| {
                 this.rsa = *ix == 1;

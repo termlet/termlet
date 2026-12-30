@@ -262,12 +262,10 @@ mod tests {
         });
         // 对话框的入场动画按真实时间推进，动画中点击会偶尔落空
         cx.update(|cx| cx.set_reduce_motion(true));
-        cx.update(|cx| {
-            gpui_kit::open_window(Default::default(), cx, |window, cx| {
-                cx.new(|cx| Workspace::new(window, cx))
-            })
-            .unwrap()
+        crate::testkit::open_window(cx, Default::default(), |window, cx| {
+            cx.new(|cx| Workspace::new(window, cx))
         })
+        .unwrap()
     }
 
     fn wait(cx: &mut TestAppContext, what: &str, mut done: impl FnMut(&mut App) -> bool) {

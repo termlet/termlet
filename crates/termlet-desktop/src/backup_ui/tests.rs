@@ -44,41 +44,38 @@ fn open(cx: &mut TestAppContext, with_page: bool) -> (AnyWindowHandle, Entity<Ha
     cx.update(crate::init);
     cx.update(AppState::install_in_memory);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(1024.), px(720.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| {
-                cx.new(|cx| {
-                    let events = Rc::new(RefCell::new(Vec::new()));
-                    let (page, subscription) = if with_page {
-                        let page =
-                            cx.new(|cx| BackupPage::new(&LocalSettings::default(), window, cx));
-                        let recorded = events.clone();
-                        let subscription =
-                            cx.subscribe(&page, move |_, _, event: &BackupPageEvent, _| {
-                                recorded.borrow_mut().push(event.clone())
-                            });
-                        (Some(page), Some(subscription))
-                    } else {
-                        (None, None)
-                    };
-                    Harness {
-                        page,
-                        events,
-                        _events: subscription,
-                    }
-                })
-            },
-        )
-        .expect("打开测试窗口")
-    })
+    crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(720.)),
+            ))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| {
+                let events = Rc::new(RefCell::new(Vec::new()));
+                let (page, subscription) = if with_page {
+                    let page = cx.new(|cx| BackupPage::new(&LocalSettings::default(), window, cx));
+                    let recorded = events.clone();
+                    let subscription =
+                        cx.subscribe(&page, move |_, _, event: &BackupPageEvent, _| {
+                            recorded.borrow_mut().push(event.clone())
+                        });
+                    (Some(page), Some(subscription))
+                } else {
+                    (None, None)
+                };
+                Harness {
+                    page,
+                    events,
+                    _events: subscription,
+                }
+            })
+        },
+    )
+    .expect("打开测试窗口")
 }
 
 /// 本次测试自己的临时目录（结束时删除）。
@@ -1015,22 +1012,19 @@ fn nyaterm_snippets_from_the_snippets_page(cx: &mut TestAppContext) {
     let file = dir.path("nyaterm-quick-commands.json");
     std::fs::write(&file, NYATERM_EXPORT).unwrap();
     add_snippet(cx, "运维", "磁盘", "df -h\n");
-    let handle = cx
-        .update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1024.), px(720.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| crate::snippets::list::SnippetList::new(window, cx)),
-            )
-        })
-        .unwrap()
-        .0;
+    let handle = crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(720.)),
+            ))),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| crate::snippets::list::SnippetList::new(window, cx)),
+    )
+    .unwrap()
+    .0;
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

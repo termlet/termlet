@@ -1331,20 +1331,18 @@ mod tests {
                 unit: "demo-app.service".into(),
             },
         };
-        let (handle, panel) = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(900.), px(600.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| LogPanel::open(tab, window, cx),
-            )
-            .expect("打开测试窗口")
-        });
+        let (handle, panel) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(900.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            move |window, cx| LogPanel::open(tab, window, cx),
+        )
+        .expect("打开测试窗口");
         let at = 1_793_756_832_000;
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
@@ -1425,20 +1423,18 @@ mod tests {
                 unit: "demo-app.service".into(),
             },
         };
-        let (handle, panel) = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1200.), px(600.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| LogPanel::open(tab, window, cx),
-            )
-            .expect("打开测试窗口")
-        });
+        let (handle, panel) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1200.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            move |window, cx| LogPanel::open(tab, window, cx),
+        )
+        .expect("打开测试窗口");
         let frames = |cx: &mut TestAppContext| {
             for _ in 0..2 {
                 cx.update_window(handle, |_, window, cx| window.render_frame(cx))
@@ -1499,20 +1495,18 @@ mod tests {
                 unit: "demo-app.service".into(),
             },
         };
-        let (handle, panel) = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(900.), px(600.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| LogPanel::open(tab, window, cx),
-            )
-            .expect("打开测试窗口")
-        });
+        let (handle, panel) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(900.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            move |window, cx| LogPanel::open(tab, window, cx),
+        )
+        .expect("打开测试窗口");
         let result = |lines: Vec<LogLine>, limited| LogResult {
             lines,
             truncated: false,
@@ -1555,20 +1549,18 @@ mod tests {
                 unit: "demo-app.service".into(),
             },
         };
-        let (handle, panel) = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(900.), px(600.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| LogPanel::open(tab, window, cx),
-            )
-            .expect("打开测试窗口")
-        });
+        let (handle, panel) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(900.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            move |window, cx| LogPanel::open(tab, window, cx),
+        )
+        .expect("打开测试窗口");
         let lines: Vec<LogLine> = (0..300)
             .map(|i| {
                 line(
