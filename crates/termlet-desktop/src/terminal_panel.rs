@@ -310,12 +310,15 @@ pub struct TerminalPanel {
     active: bool,
     /// 在同步输入的网格中显示（与 Dock 的前台分开记：退出同步后按 Dock 当时的前台）
     in_grid: bool,
+    /// 所在的窗口可见（没最小化、没被完全遮住；Tab 移到别的窗口时重新登记，见 `rebind`）
+    window_visible: bool,
     /// 上一帧在窗口中的位置（Alt+方向键在分屏的窗格之间切换时按位置找）
     bounds: std::rc::Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
     search: Option<Entity<SearchBar>>,
     _search_subscription: Option<Subscription>,
     _view_subscription: Option<Subscription>,
     _focus_subscription: Option<Subscription>,
+    _visibility_subscription: Option<Subscription>,
     /// 连接任务或等待重连的计时
     _connect: Option<Task<()>>,
     /// 连接任务的序号：停止重连、发起新的连接时加一，之前发出的连接任务的结果不再采用
@@ -357,6 +360,8 @@ pub struct TerminalPanel {
     last_command: Option<String>,
     /// 网络延迟（底部状态栏）；测不到时为 `None`
     latency: Option<Duration>,
+    /// 最近一次测延迟的时间（切回前台或恢复窗口时按间隔补测，避免快速切换反复发包）
+    last_latency: Option<Instant>,
     /// 没有 OSC 7 时读取终端当前目录（SFTP 跟随终端目录）；每次连上后重建
     cwd_reader: Option<Arc<TerminalCwd>>,
     wsl_cwd: Option<Arc<termlet_core::wsl::WslCwd>>,
@@ -375,6 +380,8 @@ pub struct TerminalPanel {
     history: History,
     /// 状态条按量出的宽度显示哪几项
     bar_fit: BarFit,
+    /// 最近一次采样资源的时间（切回前台或恢复窗口时按间隔补采）
+    last_monitor: Option<Instant>,
     _monitor: Option<Task<()>>,
     /// 开着的主机概览小窗数（[`Self::keep_sampling`]）：不为 0 时终端不在前台也照常采样
     sampling_holds: Rc<Cell<usize>>,
@@ -569,6 +576,8 @@ impl TerminalPanel {
             // 对话框关闭时会把焦点还给打开前的元素（常是"正在连接"的占位），那时终端视图可能已经建好，
             // 面板自己拿到焦点就转交给终端（Tab 移到别的窗口时重新登记，见 `rebind`）
             let focus_subscription = Self::forward_focus(&focus, window, cx);
+            let visibility_subscription = Self::observe_visibility(window, cx);
+            let window_visible = window.is_visible();
             let transfer_bar = cx.new(TransferBar::new);
             let host_tools = HostTools::new(&identity.key);
             // 提示栏关闭后焦点回到终端
@@ -615,10 +624,12 @@ impl TerminalPanel {
                 activity: false,
                 active: false,
                 in_grid: false,
+                window_visible,
                 search: None,
                 _search_subscription: None,
                 _view_subscription: None,
                 _focus_subscription: Some(focus_subscription),
+                _visibility_subscription: Some(visibility_subscription),
                 _connect: None,
                 connect_epoch: 0,
                 reconnect_deadline: None,
@@ -642,6 +653,7 @@ impl TerminalPanel {
                 prompt_seen: false,
                 last_command: None,
                 latency: None,
+                last_latency: None,
                 cwd_reader: None,
                 wsl_cwd: None,
                 transfer_bar,
@@ -655,6 +667,7 @@ impl TerminalPanel {
                 levels: Levels::default(),
                 history: History::default(),
                 bar_fit: BarFit::default(),
+                last_monitor: None,
                 _monitor: None,
                 sampling_holds: Rc::default(),
                 proxy: None,
@@ -2166,16 +2179,23 @@ impl TerminalPanel {
         self.active || self.in_grid
     }
 
-    /// 现在是否采样资源：终端显示着，或者这台主机的概览小窗开着。
-    pub(crate) fn samples_now(&self) -> bool {
-        self.is_shown() || self.sampling_holds.get() > 0
+    /// 现在是否测量网络延迟：终端显示着且所在窗口可见。
+    pub(crate) fn pings_now(&self) -> bool {
+        self.is_shown() && self.window_visible
     }
 
-    /// 主机概览的小窗开着：终端不在前台时也照常采样（间隔与状态条相同；断开时照常停止、重连后继续）。返回的
-    /// [`SamplingHold`] 丢弃后恢复原来的规则（终端不在前台时不采样）。
-    pub fn keep_sampling(&self) -> SamplingHold {
+    /// 现在是否采样资源：终端显示着且所在窗口可见，或者这台主机的概览小窗开着。
+    pub(crate) fn samples_now(&self) -> bool {
+        (self.is_shown() && self.window_visible) || self.sampling_holds.get() > 0
+    }
+
+    /// 主机概览的小窗开着：终端不在前台或主窗口不可见时也照常采样（间隔与状态条相同；断开时照常停止、重连后继续）。
+    /// 返回的 [`SamplingHold`] 丢弃后恢复原来的规则。
+    pub fn keep_sampling(&mut self, cx: &mut Context<Self>) -> SamplingHold {
         self.sampling_holds.set(self.sampling_holds.get() + 1);
-        SamplingHold(self.sampling_holds.clone())
+        let hold = SamplingHold(self.sampling_holds.clone());
+        self.sync_poll_tasks(cx);
+        hold
     }
 
     /// 在同步输入的网格中。
@@ -2190,6 +2210,7 @@ impl TerminalPanel {
             self.activity = false;
             self.bell = false;
         }
+        self.sync_poll_tasks(cx);
         cx.notify();
     }
 
@@ -2504,38 +2525,72 @@ impl TerminalPanel {
         }));
     }
 
-    /// 底部状态条的网络延迟：终端在前台时每 3 秒测一次往返时间（设置中可以关闭）。
+    /// 底部状态条的网络延迟：终端在前台且窗口可见时每 3 秒测一次往返时间（设置中可以关闭）。
+    /// 不在前台或窗口不可见时停掉计时任务，避免后台唤醒与重绘；回到前台或窗口恢复可见时按间隔补测。
     fn start_latency(&mut self, connection: Arc<Connection>, cx: &mut Context<Self>) {
         self.latency = None;
+        self.last_latency = None;
+        self._latency = None;
         if !self.store.settings().terminal.latency {
-            self._latency = None;
             return;
         }
+        if self.pings_now() {
+            self.spawn_latency(connection, cx);
+        }
+    }
+
+    fn spawn_latency(&mut self, connection: Arc<Connection>, cx: &mut Context<Self>) {
+        let wait = self
+            .last_latency
+            .map(|at| LATENCY_INTERVAL.saturating_sub(at.elapsed()))
+            .unwrap_or_default();
         self._latency = Some(cx.spawn(async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
             loop {
-                // 不在前台时不测
-                let Ok(active) = this.update(cx, |this, _| this.is_shown()) else {
+                // 不在前台或窗口不可见时停止，回到可见时由 sync_poll_tasks 重新启动
+                let Ok(active) = this.update(cx, |this, _| {
+                    let active = this.pings_now();
+                    if !active {
+                        this._latency = None;
+                    }
+                    active
+                }) else {
                     return;
                 };
-                if active {
-                    let ping = connection.clone();
-                    let rtt = termlet_core::runtime::spawn(async move { ping.ping().await })
-                        .await
-                        .ok()
-                        .flatten();
-                    if this
-                        .update(cx, |this, cx| {
-                            this.latency = rtt;
-                            cx.notify();
-                        })
-                        .is_err()
-                    {
-                        return;
-                    }
+                if !active {
+                    return;
+                }
+                let ping = connection.clone();
+                let rtt = termlet_core::runtime::spawn(async move { ping.ping().await })
+                    .await
+                    .ok()
+                    .flatten();
+                if this
+                    .update(cx, |this, cx| {
+                        this.apply_latency(rtt, cx);
+                    })
+                    .is_err()
+                {
+                    return;
                 }
                 cx.background_executor().timer(LATENCY_INTERVAL).await;
             }
         }));
+    }
+
+    /// 写入一次延迟测量结果：显示的毫秒数变了且当前可见时才触发重绘，避免相同读数或后台状态反复唤醒渲染。
+    pub(crate) fn apply_latency(&mut self, rtt: Option<Duration>, cx: &mut Context<Self>) -> bool {
+        self.last_latency = Some(Instant::now());
+        let changed = self.latency.map(|d| d.as_millis()) != rtt.map(|d| d.as_millis());
+        self.latency = rtt;
+        if changed && self.pings_now() {
+            cx.notify();
+            true
+        } else {
+            false
+        }
     }
 
     /// SSH 连接成功后（含重连）识别远程系统：设置中开着时，在这条连接上另开通道执行一条只读命令
@@ -2564,58 +2619,133 @@ impl TerminalPanel {
         }));
     }
 
-    /// 底部状态条的资源使用情况：终端在前台时每 3 秒采样一次（上一次返回后再计时；设置中可以关闭）；这台主机的概览
-    /// 弹出成小窗时（[`Self::keep_sampling`]）终端不在前台也照常采样。每次的结果更新各项的级别、记进历史（概览页的
-    /// 曲线）。服务器不是 Linux 时不再采样；只用一个通道时说明原因；其余错误保留上次的数据，下次再试。
+    /// 底部状态条的资源使用情况：终端在前台且窗口可见时每 3 秒采样一次（上一次返回后再计时；设置中可以关闭）；这台主机的
+    /// 概览弹出成小窗时（[`Self::keep_sampling`]）终端不在前台或主窗口不可见也照常采样。每次的结果更新各项的级别、记进
+    /// 历史（概览页的曲线）。服务器不是 Linux 时不再采样；只用一个通道时说明原因；其余错误保留上次的数据且不重绘，下次再试。
     fn start_monitor(&mut self, target: Target, cx: &mut Context<Self>) {
         self._monitor = None;
+        self.last_monitor = None;
         if !self.store.settings().terminal.monitor {
             self.resources = Resources::Off;
             return;
         }
         self.resources = Resources::Sampling(None);
         self.monitor.reset();
+        if self.samples_now() {
+            self.spawn_monitor(target, cx);
+        }
+    }
+
+    fn spawn_monitor(&mut self, target: Target, cx: &mut Context<Self>) {
+        let wait = self
+            .last_monitor
+            .map(|at| termlet_core::monitor::SAMPLE_INTERVAL.saturating_sub(at.elapsed()))
+            .unwrap_or_default();
         let monitor = self.monitor.clone();
         self._monitor = Some(cx.spawn(async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
             loop {
-                let Ok(active) = this.update(cx, |this, _| this.samples_now()) else {
+                let Ok(active) = this.update(cx, |this, _| {
+                    let active = this.samples_now();
+                    if !active {
+                        this._monitor = None;
+                    }
+                    active
+                }) else {
                     return;
                 };
-                if active {
-                    let result = monitor.sample(&target).await;
-                    let stop = this.update(cx, |this, cx| {
-                        let stop = match result {
-                            Ok(sample) => {
-                                this.levels.update(&sample);
-                                this.history.push(&sample);
-                                this.resources = Resources::Sampling(Some(Box::new(sample)));
-                                false
-                            }
-                            Err(MonitorError::Unsupported) => {
-                                this.resources = Resources::Unsupported;
-                                true
-                            }
-                            Err(MonitorError::Exec(ExecError::SingleChannel)) => {
-                                this.resources = Resources::SingleChannel;
-                                true
-                            }
-                            Err(e) => {
-                                tracing::debug!("资源采样失败：{e}");
-                                false
-                            }
-                        };
-                        cx.notify();
-                        stop
-                    });
-                    if stop.unwrap_or(true) {
-                        return;
-                    }
+                if !active {
+                    return;
+                }
+                let result = monitor.sample(&target).await;
+                let stop = this.update(cx, |this, cx| this.apply_monitor_result(result, cx));
+                if stop.unwrap_or(true) {
+                    return;
                 }
                 cx.background_executor()
                     .timer(termlet_core::monitor::SAMPLE_INTERVAL)
                     .await;
             }
         }));
+    }
+
+    /// 写入一次资源采样结果，返回是否应停止后续采样。临时错误不改变显示内容，不触发重绘；窗口与小窗都不可见时也不重绘。
+    pub(crate) fn apply_monitor_result(
+        &mut self,
+        result: Result<termlet_core::monitor::Sample, MonitorError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.last_monitor = Some(Instant::now());
+        let (changed, stop) = match result {
+            Ok(sample) => {
+                self.levels.update(&sample);
+                self.history.push(&sample);
+                self.resources = Resources::Sampling(Some(Box::new(sample)));
+                (true, false)
+            }
+            Err(MonitorError::Unsupported) => {
+                self.resources = Resources::Unsupported;
+                (true, true)
+            }
+            Err(MonitorError::Exec(ExecError::SingleChannel)) => {
+                self.resources = Resources::SingleChannel;
+                (true, true)
+            }
+            Err(e) => {
+                tracing::debug!("资源采样失败：{e}");
+                (false, false)
+            }
+        };
+        if stop {
+            self._monitor = None;
+        }
+        if changed && self.samples_now() {
+            cx.notify();
+        }
+        stop
+    }
+
+    /// 当前连接上可以用于资源采样的目标（SSH 非单通道、WSL）。
+    fn monitor_target(&self) -> Option<Target> {
+        if !matches!(self.state, State::Connected) {
+            return None;
+        }
+        if let Session::Wsl { distro, user, .. } = &self.session {
+            return Some(Target::wsl(distro, user));
+        }
+        if self.spec.as_ref().is_some_and(|spec| spec.single_channel) {
+            return None;
+        }
+        self.connection.clone().map(|conn| Target::ssh(conn, false))
+    }
+
+    /// 按前台状态、窗口可见性、小窗采样保持与设置，启动或停止周期轮询任务（延迟、资源监控、录制时长）。
+    pub(crate) fn sync_poll_tasks(&mut self, cx: &mut Context<Self>) {
+        let terminal = self.store.settings().terminal;
+        if self.pings_now() && terminal.latency {
+            if self._latency.is_none()
+                && let Some(connection) = self.connection()
+            {
+                self.spawn_latency(connection, cx);
+            }
+        } else {
+            self._latency = None;
+        }
+        if self.samples_now()
+            && terminal.monitor
+            && matches!(self.resources, Resources::Sampling(_))
+        {
+            if self._monitor.is_none()
+                && let Some(target) = self.monitor_target()
+            {
+                self.spawn_monitor(target, cx);
+            }
+        } else {
+            self._monitor = None;
+        }
+        self.sync_record_clock(cx);
     }
 
     /// 当前的编码（SSH、Telnet、串口会话）。
@@ -2897,8 +3027,10 @@ impl TerminalPanel {
         self.end_proxy_lend(cx);
         self._latency = None;
         self.latency = None;
+        self.last_latency = None;
         self._monitor = None;
         self.resources = Resources::Off;
+        self.last_monitor = None;
         self._startup = None;
         self.run_closed = None;
         self.password_prompt = false;
@@ -3120,19 +3252,18 @@ impl TerminalPanel {
         if !terminal.latency {
             self._latency = None;
             self.latency = None;
-        } else if self._latency.is_none()
-            && let Some(connection) = self.connection()
-        {
-            self.start_latency(connection, cx);
+            self.last_latency = None;
         }
         if !terminal.monitor {
             self._monitor = None;
             self.resources = Resources::Off;
-        } else if self.resources == Resources::Off
-            && let ToolsState::Connected(target) = self.tools_state()
-        {
-            self.start_monitor(target, cx);
+            self.last_monitor = None;
+        } else if self.resources == Resources::Off && self.monitor_target().is_some() {
+            self.resources = Resources::Sampling(None);
+            self.monitor.reset();
+            self.last_monitor = None;
         }
+        self.sync_poll_tasks(cx);
         cx.notify();
     }
 
@@ -3367,6 +3498,7 @@ impl BasePanel for TerminalPanel {
             self.bell = false;
             self.focus_handle(cx).focus(window, cx);
         }
+        self.sync_poll_tasks(cx);
         cx.notify();
     }
 }
@@ -5175,6 +5307,209 @@ mod tests {
             stopped_detail(cx, &panel).as_deref(),
             Some("用户停止自动重连")
         );
+        cx.update(|cx| panel.read(cx).end_session(cx));
+    }
+
+    // 窗口不可见（最小化、隐藏、被遮住）时暂停延迟与资源采样以及录制时长刷新；
+    // 延迟毫秒数未变、资源采样偶发失败或窗口不可见时跳过重绘；弹出主机概览小窗仍可见时照常采样并通知。
+    #[gpui_kit::test]
+    fn window_visibility_pauses_polling_and_skips_redundant_redraws(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use gpui_kit::WindowVisibility;
+
+        let handle = crate::testkit::open_workspace(cx);
+        let panel = cx
+            .update_window(handle, |_, window, cx| {
+                let workspace = Workspace::in_window(window, cx).expect("主窗口");
+                workspace.update(cx, |w, cx| w.open_local_terminal(window, cx));
+                workspace.read(cx).live_terminals().pop().expect("终端")
+            })
+            .unwrap();
+        poll_until(cx, "本地终端启动", |cx| {
+            cx.update(|cx| panel.read(cx).view.is_some())
+        });
+        assert!(cx.update(|cx| panel.read(cx).pings_now()));
+        assert!(cx.update(|cx| panel.read(cx).samples_now()));
+
+        let notifications = Rc::new(Cell::new(0usize));
+        let _observe = cx.update(|cx| {
+            let count = notifications.clone();
+            cx.observe(&panel, move |_, _| count.set(count.get() + 1))
+        });
+        let take_notifications = |cx: &mut gpui_kit::TestAppContext| {
+            cx.run_until_parked();
+            notifications.replace(0)
+        };
+
+        // 延迟：毫秒数没变不重绘，变了才重绘
+        assert!(cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_latency(Some(Duration::from_micros(12_200)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 1);
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_latency(Some(Duration::from_micros(12_800)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 0, "同一毫秒读数不触发重绘");
+        assert!(cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_latency(Some(Duration::from_millis(25)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 1);
+
+        // 资源采样：偶发错误不触发重绘，正常样本触发重绘
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_monitor_result(Err(MonitorError::Exec(ExecError::Timeout)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 0, "偶发失败不触发重绘");
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_monitor_result(Ok(bar_sample(1000, 10., 20, 30, 100., 0.1)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 1);
+
+        // 窗口隐藏：停止轮询，在途的延迟与资源结果写入但不重绘
+        cx.simulate_window_visibility_change(handle, WindowVisibility::Hidden);
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| panel.read(cx).is_shown()),
+            "仍是 Dock 前台 Tab"
+        );
+        assert!(!cx.update(|cx| panel.read(cx).pings_now()));
+        assert!(!cx.update(|cx| panel.read(cx).samples_now()));
+        let _ = take_notifications(cx);
+
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_latency(Some(Duration::from_millis(40)), cx)
+            })
+        }));
+        assert_eq!(
+            cx.update(|cx| panel.read(cx).latency),
+            Some(Duration::from_millis(40))
+        );
+        assert_eq!(take_notifications(cx), 0, "窗口不可见时延迟变化不重绘");
+
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_monitor_result(Ok(bar_sample(4000, 20., 25, 30, 200., 0.2)), cx)
+            })
+        }));
+        assert_eq!(
+            take_notifications(cx),
+            0,
+            "窗口不可见且无小窗时资源样本不重绘"
+        );
+
+        // 弹出主机概览小窗仍可见（keep_sampling）：主窗口隐藏时仍采样并通知，延迟仍暂停
+        let hold = cx.update(|cx| panel.update(cx, |p, cx| p.keep_sampling(cx)));
+        assert!(!cx.update(|cx| panel.read(cx).pings_now()));
+        assert!(cx.update(|cx| panel.read(cx).samples_now()));
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_monitor_result(Ok(bar_sample(7000, 30., 30, 30, 300., 0.3)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 1, "小窗可见时样本通知给小窗");
+        drop(hold);
+        assert!(!cx.update(|cx| panel.read(cx).samples_now()));
+
+        // 窗口恢复可见：恢复轮询并补一次重绘
+        cx.simulate_window_visibility_change(handle, WindowVisibility::Visible);
+        assert!(take_notifications(cx) >= 1, "恢复可见时补一次重绘");
+        assert!(cx.update(|cx| panel.read(cx).pings_now()));
+        assert!(cx.update(|cx| panel.read(cx).samples_now()));
+
+        // 录制计时刷新随窗口可见性暂停与恢复（录制本身不中断）
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| p.start_recording(window, cx));
+        })
+        .unwrap();
+        poll_until(cx, "开始录制", |cx| {
+            cx.update(|cx| panel.read(cx).record_clock_running())
+        });
+        cx.simulate_window_visibility_change(handle, WindowVisibility::Hidden);
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| panel.read(cx).is_recording()),
+            "录制本身继续"
+        );
+        assert!(
+            !cx.update(|cx| panel.read(cx).record_clock_running()),
+            "隐藏时停掉录制时长刷新"
+        );
+        cx.simulate_window_visibility_change(handle, WindowVisibility::Visible);
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| panel.read(cx).record_clock_running()),
+            "恢复可见时重启录制时长刷新"
+        );
+
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| p.stop_recording(None, window, cx));
+        })
+        .unwrap();
+        cx.update(|cx| panel.read(cx).end_session(cx));
+    }
+
+    // 终端 Tab 移到别的窗口（rebind_window）：可见性改跟新窗口，隐藏旧窗口不影响它，隐藏新窗口会暂停轮询。
+    #[gpui_kit::test]
+    fn rebind_window_tracks_new_window_visibility(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::WindowVisibility;
+
+        let w1 = crate::testkit::open_workspace(cx);
+        let (w2, _) = crate::testkit::open_window(cx, Default::default(), |window, cx| {
+            cx.new(|cx| Workspace::new(window, cx))
+        })
+        .unwrap();
+        let panel = cx
+            .update_window(w1, |_, window, cx| {
+                let workspace = Workspace::in_window(window, cx).expect("主窗口");
+                workspace.update(cx, |w, cx| w.open_local_terminal(window, cx));
+                workspace.read(cx).live_terminals().pop().expect("终端")
+            })
+            .unwrap();
+        poll_until(cx, "本地终端启动", |cx| {
+            cx.update(|cx| panel.read(cx).view.is_some())
+        });
+
+        // 模拟把 Tab 重新绑定到第二个窗口
+        cx.update_window(w2, |_, window, cx| {
+            let prompter: termlet_core::ssh::Prompter =
+                Arc::new(|_| Box::pin(async { termlet_core::ssh::Answer::Cancel }));
+            panel.update(cx, |p, cx| p.rebind_window(prompter, window, cx));
+        })
+        .unwrap();
+
+        cx.simulate_window_visibility_change(w1, WindowVisibility::Hidden);
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| panel.read(cx).pings_now() && panel.read(cx).samples_now()),
+            "隐藏旧窗口不影响已移出的终端"
+        );
+
+        cx.simulate_window_visibility_change(w2, WindowVisibility::Hidden);
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| !panel.read(cx).pings_now() && !panel.read(cx).samples_now()),
+            "隐藏新窗口会暂停轮询"
+        );
+
+        cx.simulate_window_visibility_change(w2, WindowVisibility::Visible);
+        cx.run_until_parked();
+        assert!(cx.update(|cx| panel.read(cx).pings_now() && panel.read(cx).samples_now()));
+
         cx.update(|cx| panel.read(cx).end_session(cx));
     }
 }

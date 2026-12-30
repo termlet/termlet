@@ -393,6 +393,8 @@ pub struct SftpPanel {
     focus: FocusHandle,
     splitter_focus: FocusHandle,
     active: bool,
+    /// 所在窗口可见（没最小化、没被完全遮住；Tab 移到别的窗口时重新登记）
+    window_visible: bool,
     /// 上一帧的位置（判断宽窄、是否在显示）与远程栏的宽度（工具栏收起）
     bounds: Rc<Cell<Bounds<Pixels>>>,
     remote_width: Rc<Cell<Pixels>>,
@@ -492,6 +494,7 @@ impl SftpPanel {
                 focus: cx.focus_handle(),
                 splitter_focus: cx.focus_handle(),
                 active: false,
+                window_visible: window.is_visible(),
                 bounds: Default::default(),
                 remote_width: Rc::new(Cell::new(px(0.))),
                 narrow_open: false,
@@ -521,6 +524,7 @@ impl SftpPanel {
     pub fn start_at(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(link) = &mut self.link {
             link.follow = false;
+            self.sync_cwd_poll(window, cx);
         }
         if self.ready() {
             self.load(path, true, window, cx);
@@ -985,6 +989,7 @@ impl SftpPanel {
             && link.cwd.as_deref() != Some(self.dir.as_str())
         {
             link.follow = false;
+            self.sync_cwd_poll(window, cx);
         }
     }
 
@@ -1054,6 +1059,20 @@ impl SftpPanel {
             _observe: observe,
             _release: release,
         });
+        self.sync_cwd_poll(window, cx);
+    }
+
+    /// 跟随中且 Tab 在前台、窗口可见时定时补同步与查询终端目录，否则停掉计时任务。
+    pub(super) fn sync_cwd_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted =
+            self.link.as_ref().is_some_and(|l| l.follow) && self.active && self.window_visible;
+        if !wanted {
+            self._poll = None;
+            return;
+        }
+        if self._poll.is_some() {
+            return;
+        }
         // 没有 OSC 7 的终端：显示中、跟随中时定时查询
         self._poll = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -1073,7 +1092,9 @@ impl SftpPanel {
                 };
                 let result = job.await;
                 if this
-                    .update_in(cx, |this, window, cx| this.apply_cwd(result, window, cx))
+                    .update_in(cx, |this, window, cx| {
+                        this.apply_cwd(result, window, cx);
+                    })
                     .is_err()
                 {
                     return;
@@ -1089,7 +1110,9 @@ impl SftpPanel {
         };
         self._cwd_now = Some(cx.spawn_in(window, async move |this, cx| {
             let result = job.await;
-            let _ = this.update_in(cx, |this, window, cx| this.apply_cwd(result, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.apply_cwd(result, window, cx);
+            });
         }));
     }
 
@@ -1098,18 +1121,22 @@ impl SftpPanel {
         result: Result<Result<Option<String>, SftpError>, tokio::task::JoinError>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let Some(link) = &mut self.link else {
-            return;
+            return false;
         };
-        match result {
-            Ok(Ok(Some(cwd))) => link.cwd = Some(cwd),
-            Ok(Ok(None)) => link.cwd = None,
+        let next = match result {
+            Ok(Ok(cwd)) => cwd,
             // 查询失败：保持原来的
-            _ => return,
+            _ => return false,
+        };
+        if link.cwd == next {
+            return false;
         }
+        link.cwd = next;
         self.sync_follow(window, cx);
         cx.notify();
+        true
     }
 
     /// 要不要查询终端的目录：跟随中、在显示、终端没有报告过目录。
@@ -1138,12 +1165,12 @@ impl SftpPanel {
     }
 
     /// 跟随中、终端的目录与显示的不同时切过去（对话框打开期间暂停，免得目录在操作中途变了）。正在加载、
-    /// 开着对话框时跳过的，在加载完成后、下一次定时查询时补上；打不开的目录不反复重试。
-    fn sync_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// 开着对话框或窗口不可见时跳过的，在加载完成后、窗口恢复可见或下一次定时查询时补上；打不开的目录不反复重试。
+    pub(super) fn sync_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(link) = &mut self.link else {
             return;
         };
-        if !link.follow || self.status != Status::Ready || self.loading {
+        if !link.follow || !self.window_visible || self.status != Status::Ready || self.loading {
             return;
         }
         if window.has_active_dialog(cx) {
@@ -1167,6 +1194,7 @@ impl SftpPanel {
                 link.followed = None;
                 self.sync_follow(window, cx);
             }
+            self.sync_cwd_poll(window, cx);
             cx.notify();
         }
     }
@@ -1174,7 +1202,24 @@ impl SftpPanel {
     // ------------------------------------------------------------ 两栏
 
     fn visible(&self) -> bool {
-        self.active && self.bounds.get().size.width > px(0.)
+        self.active && self.window_visible && self.bounds.get().size.width > px(0.)
+    }
+
+    /// 目录轮询任务正在运行（测试用）。
+    #[cfg(test)]
+    pub(crate) fn cwd_poll_running(&self) -> bool {
+        self._poll.is_some()
+    }
+
+    /// 写入一次目录查询结果（测试用，返回是否触发了重绘）。
+    #[cfg(test)]
+    pub(crate) fn feed_cwd_poll(
+        &mut self,
+        cwd: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.apply_cwd(Ok(Ok(cwd)), window, cx)
     }
 
     fn is_narrow(&self, window: &Window) -> bool {
@@ -1506,6 +1551,7 @@ impl BasePanel for SftpPanel {
             self.list.focus_handle(cx).focus(window, cx);
             self.sync_follow(window, cx);
         }
+        self.sync_cwd_poll(window, cx);
         cx.notify();
     }
 }

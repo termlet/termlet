@@ -152,6 +152,8 @@ pub struct LogPanel {
     settling: Option<Point<Pixels>>,
     /// Tab 显示着
     active: bool,
+    /// 所在窗口可见（没最小化、没被完全遮住；Tab 移到别的窗口时重新登记）
+    window_visible: bool,
     /// 每次读取加一：作废进行中的读取
     seq: u64,
     _load: Option<Task<()>>,
@@ -220,6 +222,7 @@ impl LogPanel {
                 pinned: true,
                 settling: None,
                 active: false,
+                window_visible: window.is_visible(),
                 seq: 0,
                 _load: None,
                 _follow: None,
@@ -247,6 +250,18 @@ impl LogPanel {
             cx.observe(editor, |this, _, cx| this.track_scroll(cx)),
             // 换了主题：按新主题的颜色重新着色
             cx.observe_global_in::<Theme>(window, |this, _, cx| this.apply_marks(cx)),
+            // 窗口最小化、隐藏或被遮住时暂停跟随，恢复可见时补读并继续
+            cx.observe_window_visibility(window, |this, visibility, window, cx| {
+                let visible = visibility.is_visible();
+                if this.window_visible == visible {
+                    return;
+                }
+                this.window_visible = visible;
+                if visible && this.active && this.follow {
+                    this.catch_up_follow(window, cx);
+                }
+                this.sync_follow(window, cx);
+            }),
         ]
     }
 
@@ -254,6 +269,7 @@ impl LogPanel {
     /// 获得焦点时开始闪烁光标（编辑区自己的处理登记在打开它的窗口上）。从原来的停靠区取下时停掉的读取（见
     /// `on_removed`）在这里重新开始，跟随在新窗口中显示时接着进行。
     pub(crate) fn rebind_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.window_visible = window.is_visible();
         let mut subscriptions = Self::subscribe(&self.filter, &self.editor, window, cx);
         let editor = self.editor.clone();
         let focus = editor.focus_handle(cx);
@@ -425,9 +441,9 @@ impl LogPanel {
         }
     }
 
-    /// 跟随着且 Tab 显示着时定时增量读取，否则停止。
+    /// 跟随着且 Tab 显示着、窗口可见时定时增量读取，否则停止。
     fn sync_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !(self.follow && self.active) {
+        if !(self.follow && self.active && self.window_visible) {
             self._follow = None;
             return;
         }
@@ -454,6 +470,24 @@ impl LogPanel {
                 }
             }
         }));
+    }
+
+    /// 跟随停过一阵后切回前台或恢复窗口可见：先增量补读一次。
+    fn catch_up_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((seq, job)) = self.begin_more(cx) {
+            self._load = Some(cx.spawn_in(window, async move |this, cx| {
+                let result = job.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.finish_more(seq, result, window, cx)
+                });
+            }));
+        }
+    }
+
+    /// 跟随定时任务正在运行（测试用）。
+    #[cfg(test)]
+    pub(crate) fn follow_task_running(&self) -> bool {
+        self._follow.is_some()
     }
 
     // ------------------------------------------------------------ 显示
@@ -1060,16 +1094,9 @@ impl BasePanel for LogPanel {
         if active {
             self.editor
                 .update(cx, |editor, cx| editor.focus(window, cx));
-            // 不显示期间停了跟随：先补读一次
-            if self.follow
-                && let Some((seq, job)) = self.begin_more(cx)
-            {
-                self._load = Some(cx.spawn_in(window, async move |this, cx| {
-                    let result = job.await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.finish_more(seq, result, window, cx)
-                    });
-                }));
+            // 不显示期间停了跟随：窗口可见时先补读一次
+            if self.follow && self.window_visible {
+                self.catch_up_follow(window, cx);
             }
         }
         self.sync_follow(window, cx);
@@ -1614,5 +1641,60 @@ mod tests {
         wheel(cx, -1000.);
         frame(cx);
         assert!(!paused(cx), "自己滚回底部：立即恢复");
+    }
+
+    /// 窗口隐藏、最小化或被遮住时停止日志跟随轮询，恢复可见时重启。
+    #[gpui_kit::test]
+    fn window_visibility_pauses_follow_task(cx: &mut TestAppContext) {
+        use gpui_kit::WindowVisibility;
+
+        cx.executor().allow_parking();
+        crate::i18n::set_language(crate::i18n::Language::ZhCn);
+        cx.update(gpui_kit::init);
+        cx.update(crate::init);
+        cx.update(AppState::install_in_memory);
+        let tab = LogTab {
+            terminal: WeakEntity::new_invalid(),
+            terminal_id: cx.update(|cx| cx.new(|_| ()).entity_id()),
+            host: "web".into(),
+            name: "demo-app".into(),
+            source: LogSource::Service {
+                unit: "demo-app.service".into(),
+            },
+        };
+        let (handle, panel) = crate::testkit::open_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(900.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            move |window, cx| LogPanel::open(tab, window, cx),
+        )
+        .expect("打开测试窗口");
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |panel, cx| panel.set_active(true, window, cx));
+        })
+        .unwrap();
+        assert!(
+            cx.read(|cx| panel.read(cx).follow_task_running()),
+            "显示中且跟随开启：启动定时任务"
+        );
+
+        cx.simulate_window_visibility_change(handle, WindowVisibility::Hidden);
+        cx.run_until_parked();
+        assert!(
+            !cx.read(|cx| panel.read(cx).follow_task_running()),
+            "窗口不可见：停止定时任务"
+        );
+
+        cx.simulate_window_visibility_change(handle, WindowVisibility::Visible);
+        cx.run_until_parked();
+        assert!(
+            cx.read(|cx| panel.read(cx).follow_task_running()),
+            "窗口恢复可见：重启定时任务"
+        );
     }
 }

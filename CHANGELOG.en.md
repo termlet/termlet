@@ -6,6 +6,10 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 ## 0.3.12 (unreleased)
 
+### Changed
+
+- Pause terminal status-bar latency and resource polling, recording clock refreshes, SFTP terminal-directory polling, and log viewer follow polling while the window is minimized, hidden, occluded, or on another Space (sampling still runs when a popped-out Host Overview window is visible), and skip redundant redraws when displayed latency milliseconds, polled directory, or transient monitor errors leave the UI unchanged, reducing background wakeups and graphics memory spikes (issue #23); polling resumes automatically when the window becomes visible again.
+
 ### Fixed
 
 - On macOS and Linux, clicking "Open data folder", "Open log folder", "Third-party licenses", or "Open Folder" on the Backup page failed to open the folder (macOS showed an error `-50` alert and Linux did nothing; issue #22): these buttons passed a local path as a URL instead of opening it with the system file manager.

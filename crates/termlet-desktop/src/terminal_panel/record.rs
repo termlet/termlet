@@ -136,22 +136,8 @@ impl TerminalPanel {
             path = %recording.path().display(),
             "开始录制终端"
         );
-        // Tab 上的时长每秒更新
-        self._record_clock = Some(cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                let recording = this.update(cx, |this, cx| {
-                    let recording = this.tap.recording().is_some();
-                    if recording {
-                        cx.notify();
-                    }
-                    recording
-                });
-                if !matches!(recording, Ok(true)) {
-                    break;
-                }
-            }
-        }));
+        // Tab 上的时长每秒更新（窗口不可见时暂停，恢复可见时立即重绘并接着计时）
+        self.sync_record_clock(cx);
         let notice = if recording.records_input() {
             Notification::warning(t!("terminal.record.started_with_input"))
         } else {
@@ -159,6 +145,40 @@ impl TerminalPanel {
         };
         window.push_notification(notice, cx);
         cx.notify();
+    }
+
+    /// 录制中且窗口可见时每秒刷新一次 Tab 上的时长，窗口不可见或录制结束时停掉计时任务。
+    pub(super) fn sync_record_clock(&mut self, cx: &mut Context<Self>) {
+        if !(self.window_visible && self.tap.recording().is_some()) {
+            self._record_clock = None;
+            return;
+        }
+        if self._record_clock.is_some() {
+            return;
+        }
+        self._record_clock = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let keep = this.update(cx, |this, cx| {
+                    let keep = this.window_visible && this.tap.recording().is_some();
+                    if keep {
+                        cx.notify();
+                    } else {
+                        this._record_clock = None;
+                    }
+                    keep
+                });
+                if !matches!(keep, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// 录制时长刷新任务正在运行（测试用）。
+    #[cfg(test)]
+    pub(crate) fn record_clock_running(&self) -> bool {
+        self._record_clock.is_some()
     }
 
     /// 停止录制，等文件写完后提示已保存（`reason` 是录制为什么结束，用户停止的为 `None`）。没有在录制时什么也不做；

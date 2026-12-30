@@ -49,6 +49,7 @@ impl SftpPanel {
         self.path = path;
         self.local
             .update(cx, |local, cx| local.rebind_window(window, cx));
+        self.window_visible = window.is_visible();
         self._subscriptions = Self::subscribe_children(
             &self.list,
             &self.local,
@@ -57,6 +58,9 @@ impl SftpPanel {
             window,
             cx,
         );
+        // 目录轮询任务绑在原来的窗口上：在新窗口中重建
+        self._poll = None;
+        self.sync_cwd_poll(window, cx);
         if let Some((requests, saved)) = self.sudo_answers.clone() {
             self._sudo = Some(Self::answer_sudo(requests, saved, window, cx));
         }
@@ -88,6 +92,18 @@ impl SftpPanel {
             cx.observe(transfers, |_, _, cx| cx.notify()),
             // 选择变了：工具栏的按钮可用与否
             cx.observe(list, |_, _, cx| cx.notify()),
+            // 窗口隐藏、最小化或被遮住时暂停终端目录轮询，恢复可见时补同步并继续
+            cx.observe_window_visibility(window, |this, visibility, window, cx| {
+                let visible = visibility.is_visible();
+                if this.window_visible == visible {
+                    return;
+                }
+                this.window_visible = visible;
+                if visible && this.active {
+                    this.sync_follow(window, cx);
+                }
+                this.sync_cwd_poll(window, cx);
+            }),
         ]
     }
 

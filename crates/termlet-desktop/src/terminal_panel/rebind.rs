@@ -35,6 +35,9 @@ impl TerminalPanel {
         // 在原来的窗口中输入过、记住的密码随原来的询问入口一起放下：之后重连时再问一次（保存了密码的不受影响）
         self.prompter = ssh::remembering(prompter);
         self._focus_subscription = Some(Self::forward_focus(&self.focus, window, cx));
+        self.window_visible = window.is_visible();
+        self._visibility_subscription = Some(Self::observe_visibility(window, cx));
+        self.sync_poll_tasks(cx);
         if let Some(view) = self.view.clone() {
             view.update(cx, |view, cx| view.rebind_window(window, cx));
         }
@@ -54,6 +57,21 @@ impl TerminalPanel {
         cx.on_focus(focus, window, |this: &mut Self, window, cx| {
             if let Some(view) = &this.view {
                 view.focus_handle(cx).focus(window, cx);
+            }
+        })
+    }
+
+    /// 观察所在窗口的可见性（最小化、完全被遮住、切到别的桌面空间时暂停延迟与资源轮询及录制计时刷新）。
+    pub(super) fn observe_visibility(window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+        cx.observe_window_visibility(window, |this: &mut Self, visibility, _, cx| {
+            let visible = visibility.is_visible();
+            if this.window_visible == visible {
+                return;
+            }
+            this.window_visible = visible;
+            this.sync_poll_tasks(cx);
+            if visible && (this.is_shown() || this.is_recording()) {
+                cx.notify();
             }
         })
     }

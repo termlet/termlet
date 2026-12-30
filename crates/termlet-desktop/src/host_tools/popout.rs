@@ -376,7 +376,12 @@ impl OverviewWindow {
             page.set_active(active, cx);
         });
         if self.visible != self.hold.is_some() {
-            self.hold = self.visible.then(|| terminal.read(cx).keep_sampling());
+            if self.visible {
+                self.hold = Some(terminal.update(cx, |t, cx| t.keep_sampling(cx)));
+            } else {
+                self.hold = None;
+                terminal.update(cx, |t, cx| t.sync_poll_tasks(cx));
+            }
         }
         if self.link != link {
             tracing::debug!(host = %self.name, ?link, "主机概览的小窗：连接情况变了");

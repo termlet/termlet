@@ -1204,3 +1204,93 @@ fn enters_the_folder_in_the_terminal_over_ssh(cx: &mut TestAppContext) {
         "removed-2",
     );
 }
+
+// 窗口不可见时暂停终端目录轮询，恢复可见时重启；轮询结果与当前目录相同时不触发无意义重绘。
+#[gpui_kit::test]
+fn window_visibility_pauses_cwd_poll_and_unchanged_cwd_skips_notify(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::sync::Arc;
+
+    use gpui_kit::WindowVisibility;
+    use gpui_kit::component::dock::BasePanel as _;
+
+    setup(cx);
+    let web = add_host(cx, "web", false);
+    let (handle, workspace) = crate::testkit::open_window(cx, options(), |window, cx| {
+        cx.new(|cx| crate::Workspace::new(window, cx))
+    })
+    .unwrap();
+    let terminal = cx
+        .update_window(handle, |_, window, cx| {
+            workspace.update(cx, |w, cx| w.open_host(&web, window, cx));
+            workspace.read(cx).live_terminals().pop().expect("终端")
+        })
+        .unwrap();
+    let sftp = cx
+        .update_window(handle, |_, window, cx| {
+            let prompter: termlet_core::ssh::Prompter =
+                Arc::new(|_| Box::pin(async { termlet_core::ssh::Answer::Cancel }));
+            let panel = SftpPanel::open(
+                "web".into(),
+                SftpTarget::Host(web.clone()),
+                Some(terminal.clone()),
+                prompter,
+                window,
+                cx,
+            );
+            panel.update(cx, |p, cx| p.set_active(true, window, cx));
+            panel
+        })
+        .unwrap();
+    assert!(
+        cx.read(|cx| sftp.read(cx).cwd_poll_running()),
+        "前台、跟随中、窗口可见：启动目录轮询"
+    );
+
+    let notifications = Rc::new(Cell::new(0usize));
+    let _observe = cx.update(|cx| {
+        let count = notifications.clone();
+        cx.observe(&sftp, move |_, _| count.set(count.get() + 1))
+    });
+    let take_notifications = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        notifications.replace(0)
+    };
+    let _ = take_notifications(cx);
+
+    assert!(
+        cx.update_window(handle, |_, window, cx| {
+            sftp.update(cx, |p, cx| p.feed_cwd_poll(Some("/srv".into()), window, cx))
+        })
+        .unwrap()
+    );
+    assert_eq!(take_notifications(cx), 1);
+    assert!(
+        !cx.update_window(handle, |_, window, cx| {
+            sftp.update(cx, |p, cx| p.feed_cwd_poll(Some("/srv".into()), window, cx))
+        })
+        .unwrap()
+    );
+    assert_eq!(take_notifications(cx), 0, "目录未变化不触发重绘");
+    assert!(
+        cx.update_window(handle, |_, window, cx| {
+            sftp.update(cx, |p, cx| p.feed_cwd_poll(Some("/var".into()), window, cx))
+        })
+        .unwrap()
+    );
+    assert_eq!(take_notifications(cx), 1);
+
+    cx.simulate_window_visibility_change(handle, WindowVisibility::Hidden);
+    cx.run_until_parked();
+    assert!(
+        !cx.read(|cx| sftp.read(cx).cwd_poll_running()),
+        "窗口隐藏：暂停目录轮询"
+    );
+
+    cx.simulate_window_visibility_change(handle, WindowVisibility::Visible);
+    cx.run_until_parked();
+    assert!(
+        cx.read(|cx| sftp.read(cx).cwd_poll_running()),
+        "窗口恢复可见：重启目录轮询"
+    );
+}
