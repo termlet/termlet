@@ -19,6 +19,14 @@ pub struct SimpleText {
     highlights: Vec<(Range<usize>, HighlightStyle)>,
 }
 
+impl IntoElement for SimpleText {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
 impl Element for SimpleText {
     type RequestLayoutState = StyledText;
     type PrepaintState = Hitbox;
@@ -140,6 +148,14 @@ pub struct SelectableText {
     text: SharedString,
     selectable: bool,
     selection: Option<Selection>,
+}
+
+impl IntoElement for SelectableText {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
 }
 
 impl Element for SelectableText {
@@ -326,6 +342,14 @@ struct ComplexLayoutState {
 struct ComplexPaintState {
     child_bounds: Vec<Bounds<Pixels>>,
     hitbox: Hitbox,
+}
+
+impl IntoElement for ComplexElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
 }
 
 impl Element for ComplexElement {

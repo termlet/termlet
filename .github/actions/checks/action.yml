@@ -16,9 +16,9 @@ runs:
 
     # 预编译的二进制（校验发布页的 SHA-256），不从源码编译；与本机用的版本相同
     - name: 安装 cargo-deny
-      uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
       with:
-        tool: cargo-deny@0.20.2
+        tool: cargo-deny@0.22.3
         fallback: none
 
     # gitleaks（官方预编译，gitleaks-action 在组织账号下要付费许可证）与 actionlint 均固定版本、核对发布页 SHA-256

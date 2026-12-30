@@ -33,9 +33,9 @@ allow = [
 # （都在 crates.io 上）。下面几个是 GPUI 与 dirs 间接带来的、无法替换，原样使用、不修改；
 # Termlet 自己不主动引入 MPL 依赖（例如串口不用 MPL 的 serialport，自己实现）。
 exceptions = [
-    # macOS 构建时生成绑定的工具，不进入程序（gpui-pre-apple 的构建依赖）
+    # macOS 构建时生成绑定的工具，不进入程序（gpui_platform_macos 的构建依赖）
     { crate = "cbindgen", allow = ["MPL-2.0"] },
-    # DirectWrite 绑定（zed-font-kit，经 gpui-pre-apple）
+    # DirectWrite 绑定（zed-font-kit，经 gpui_platform_macos）
     { crate = "dwrote", allow = ["MPL-2.0"] },
     # dirs-sys 的小工具（经 zed-font-kit）
     { crate = "option-ext", allow = ["MPL-2.0"] },

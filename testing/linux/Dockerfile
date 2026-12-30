@@ -28,7 +28,7 @@ RUN apt-get update \
 
 # 官方镜像只有最小的工具链；测试运行器 cargo-nextest（与 CI 的版本相同）从 crates.io 编译，注册表缓存不留在镜像中
 RUN rustup component add rustfmt clippy \
- && cargo install cargo-nextest --version 0.9.150 --locked \
+ && cargo install cargo-nextest --version 0.9.154 --locked \
  && rm -rf /usr/local/cargo/registry
 
 # 卷第一次挂载时沿用这些目录的属主

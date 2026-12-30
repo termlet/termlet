@@ -297,10 +297,19 @@ fn paint(
 
 ## IntoElement Integration
 
-GPUI implements `IntoElement` for every type that implements `Element`
-(`impl<T: Element> IntoElement for T`), so a custom element needs no
-`impl IntoElement` of its own; writing one is a conflicting-implementation
-error. Your custom element can be used directly in the element tree:
+Elements must also implement `IntoElement` to be used as children:
+
+```rust
+impl IntoElement for MyElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+```
+
+This allows your custom element to be used directly in the element tree:
 
 ```rust
 div()
