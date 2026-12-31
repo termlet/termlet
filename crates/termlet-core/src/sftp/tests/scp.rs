@@ -630,3 +630,72 @@ fn docker_scp_mode_with_gnu_ls() {
         m.close_all().await;
     });
 }
+
+// R2 & R6（在真实 SCP 服务端验证）：
+// 1. 先前未授权提交残留的硬链接在正式文件被归档改名后，下一次 SCP 上传必须用新随机临时名，绝不改写归档文件；
+// 2. 允许覆盖与未授权提交遇同名远端目录时必须报错，目录内不新增临时文件，临时文件本身被清理。
+#[test]
+fn nosftp_scp_leftover_link_and_directory_target_safety() {
+    let Some((store, host)) = nosftp_store("nosftp", SSH_USER) else {
+        return;
+    };
+    block_on(async {
+        let m = manager();
+        let s = m.open_ssh(target(&store, &host)).await.unwrap();
+        assert_eq!(s.protocol(), Protocol::Scp);
+        let dir = format!(
+            "{}/termlet-scp-r2r6-{}",
+            s.home(),
+            crate::id::random_token(6)
+        );
+        s.mkdir(&dir).await.unwrap();
+
+        // R2：模拟上次 ln 后 rm 失败留下 a.termlet-part，随后用户把 a 改名为 archived
+        run(
+            &s,
+            &format!(
+                "cd '{dir}' && printf FIRST > a.termlet-part && ln a.termlet-part a && mv a archived"
+            ),
+        )
+        .await;
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a");
+        std::fs::write(&file, b"SECOND").unwrap();
+        let id = m.upload(&s, up(&file, &dir, false)).await.unwrap()[0]
+            .id
+            .clone();
+        let v = wait_finished(&m, &id).await;
+        assert_eq!(v.state, TransferState::Done, "{v:?}");
+        assert_eq!(run(&s, &format!("cat '{dir}/a'")).await, "SECOND");
+        assert_eq!(
+            run(&s, &format!("cat '{dir}/archived'")).await,
+            "FIRST",
+            "SCP 必须使用独立随机临时名，绝不改写残留硬链接指向的归档文件"
+        );
+
+        // R6：远端已有同名目录 target_dir，允许覆盖上传同名文件必须失败且目录保持为空
+        let target_dir = format!("{dir}/target_dir");
+        s.mkdir(&target_dir).await.unwrap();
+        let same_name = tmp.path().join("target_dir");
+        std::fs::write(&same_name, b"PAYLOAD").unwrap();
+        let id = m.upload(&s, up(&same_name, &dir, true)).await.unwrap()[0]
+            .id
+            .clone();
+        let v = wait_finished(&m, &id).await;
+        assert_eq!(v.state, TransferState::Failed, "{v:?}");
+        assert_eq!(
+            v.error,
+            Some(SftpError::Rejected(
+                crate::sftp::error::Rejection::NotRegularFile
+            ))
+        );
+        assert_eq!(
+            run(&s, &format!("ls -A '{target_dir}'")).await.trim(),
+            "",
+            "同名目录内不能被 mv 移入临时文件"
+        );
+
+        s.remove(&dir).await.unwrap();
+        m.close_all().await;
+    });
+}

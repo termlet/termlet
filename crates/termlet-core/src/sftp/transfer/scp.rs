@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicU64;
 use tokio::io::{AsyncRead, BufReader};
 
 use super::upload::local_mtime;
-use super::{FileError, PartPath, Partial, Transfer, claim_remote_part};
+use super::{FileError, PartPath, Partial, Transfer, claim_remote_temp_part};
 use crate::sftp::cancel::Cancel;
 use crate::sftp::client::{is_regular, is_symlink, mtime_of, perm_bits, size_of};
 use crate::sftp::error::{self, Rejection, SftpError, Side};
@@ -69,6 +69,9 @@ pub(crate) async fn upload_file(
         }
         .into());
     }
+    if overwrite && existing.as_ref().is_some_and(|e| !is_regular(e)) {
+        return Err(SftpError::from(Rejection::NotRegularFile).into());
+    }
     let file = match tokio::fs::File::open(local).await {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -86,7 +89,8 @@ pub(crate) async fn upload_file(
         safe: 0,
         file: None,
     };
-    claim_remote_part(inner, t, &mut p);
+    // SCP 不做偏移续传：每次使用独立随机临时名，避免复用旧临时名时写入残留硬链接而改写已归档文件
+    claim_remote_temp_part(inner, t, &mut p);
     let part = p.remote_part().unwrap_or_default().to_string();
     let mut reader = BufReader::with_capacity(READ_BUFFER, file);
     let sent = remote

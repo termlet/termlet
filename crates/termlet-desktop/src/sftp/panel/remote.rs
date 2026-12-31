@@ -511,7 +511,8 @@ impl SftpPanel {
                     let (all, keep) = (weak.clone(), weak.clone());
                     let (paths_all, target_all) = (paths.clone(), target.clone());
                     let (paths_rest, target_rest) = (paths.clone(), target.clone());
-                    let conflicts = conflicts.clone();
+                    let conflicts_ok = conflicts.clone();
+                    let conflicts_cancel = conflicts.clone();
                     alert
                         .confirm()
                         .title(t!("sftp.confirm_overwrite_title"))
@@ -520,21 +521,21 @@ impl SftpPanel {
                         .ok_variant(ButtonVariant::Danger)
                         .cancel_text(t!("sftp.skip_existing"))
                         .on_ok(move |_, _, cx| {
+                            // 仅对预检弹窗中向用户确认过的冲突项授权覆盖；其余未列出的文件仍按未授权上传，
+                            // 防止确认期间远端并发新建同名文件时被意外覆盖。
+                            let (confirmed, fresh) = split_by_conflicts(&paths_all, &conflicts_ok);
                             let _ = all.update(cx, |this, cx| {
-                                this.start_upload(paths_all.clone(), target_all.clone(), true, cx)
+                                if !confirmed.is_empty() {
+                                    this.start_upload(confirmed, target_all.clone(), true, cx);
+                                }
+                                if !fresh.is_empty() {
+                                    this.start_upload(fresh, target_all.clone(), false, cx);
+                                }
                             });
                             true
                         })
                         .on_cancel(move |_, _, cx| {
-                            let rest: Vec<PathBuf> = paths_rest
-                                .iter()
-                                .filter(|p| {
-                                    p.file_name().is_none_or(|n| {
-                                        !conflicts.contains(&n.to_string_lossy().to_string())
-                                    })
-                                })
-                                .cloned()
-                                .collect();
+                            let (_, rest) = split_by_conflicts(&paths_rest, &conflicts_cancel);
                             if !rest.is_empty() {
                                 let _ = keep.update(cx, |this, cx| {
                                     this.start_upload(rest, target_rest.clone(), false, cx)
@@ -1056,5 +1057,40 @@ impl SftpPanel {
             }
         };
         Some(element)
+    }
+}
+
+/// 按预检出的冲突文件名把待上传路径拆成 `(已确认覆盖的冲突项, 其余未授权覆盖项)`。
+fn split_by_conflicts(paths: &[PathBuf], conflicts: &[String]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut confirmed = Vec::new();
+    let mut fresh = Vec::new();
+    for path in paths {
+        let is_conflict = path.file_name().is_some_and(|name| {
+            conflicts
+                .iter()
+                .any(|c| c == name.to_string_lossy().as_ref())
+        });
+        if is_conflict {
+            confirmed.push(path.clone());
+        } else {
+            fresh.push(path.clone());
+        }
+    }
+    (confirmed, fresh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_by_conflicts_isolates_confirmed_items_from_fresh_paths() {
+        let a = PathBuf::from("/tmp/a.txt");
+        let b = PathBuf::from("/tmp/b.txt");
+        let c = PathBuf::from("/tmp/c.txt");
+        let (confirmed, fresh) =
+            split_by_conflicts(&[a.clone(), b.clone(), c.clone()], &["a.txt".into()]);
+        assert_eq!(confirmed, vec![a]);
+        assert_eq!(fresh, vec![b, c]);
     }
 }

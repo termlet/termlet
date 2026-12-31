@@ -47,17 +47,20 @@ const SMALL_LIMIT: usize = 64 * 1024;
 /// 输出中这一行之后才是脚本的输出（之前的是登录脚本可能打印的文字）。
 const BEGIN: &str = "termlet-begin";
 
-/// 脚本的退出码：不存在、没有权限、不是目录、已存在。
+/// 脚本的退出码：不存在、没有权限、不是目录、已存在、目标是目录。
 const EXIT_NOT_FOUND: u32 = 2;
 const EXIT_DENIED: u32 = 3;
 const EXIT_NOT_DIR: u32 = 4;
 const EXIT_EXISTS: u32 = 5;
+const EXIT_IS_DIR: u32 = 6;
 
 /// 提交 SCP 上传的临时文件失败的原因。
 #[derive(Debug)]
 pub(crate) enum CommitError {
     /// 未允许覆盖且目标已存在
     Exists,
+    /// 目标是目录（文件上传不能覆盖或移入同名目录）
+    IsDirectory,
     /// 其他远程错误（权限、连接断开、文件系统不支持等）
     Client(ClientError),
 }
@@ -69,6 +72,7 @@ impl CommitError {
                 side: super::error::Side::Remote,
                 path: target.to_string(),
             },
+            CommitError::IsDirectory => super::error::Rejection::NotRegularFile.into(),
             CommitError::Client(e) => super::error::remote(target, &e),
         }
     }
@@ -552,6 +556,7 @@ impl ScpRemote {
     }
 
     /// 上传完成后提交临时文件 `part` 为 `target`：
+    /// - 目标是目录时一律返回 [`CommitError::IsDirectory`]，避免 `mv -f` 或 `ln` 把临时文件移入目录内并返回成功；
     /// - `overwrite` 为真：设好权限 `mode`（有时）再 `mv -f` 原子覆盖；
     /// - `overwrite` 为假：用 POSIX 原子硬链接 `ln` + `rm -f` 提交，目标已存在时由内核 `link(2)` 原子拒绝并返回
     ///   [`CommitError::Exists`]（不依赖 GNU/BusyBox 下行为不一致的 `mv -n` 退出码）；不支持硬链接等其他错误照实返回并保留目标。
@@ -562,37 +567,16 @@ impl ScpRemote {
         mode: Option<u32>,
         overwrite: bool,
     ) -> Result<(), CommitError> {
-        if overwrite {
-            let script = match mode {
-                Some(mode) => format!(
-                    "chmod {:o} \"$1\" 2>/dev/null; LC_ALL=C mv -f \"$1\" \"$2\"",
-                    mode & 0o7777
-                ),
-                None => "LC_ALL=C mv -f \"$1\" \"$2\"".to_string(),
-            };
-            return self
-                .run_ok(&script, &[part, target], COMMAND_TIMEOUT)
-                .await
-                .map_err(CommitError::Client);
-        }
-        let script = format!(
-            "if [ -e \"$2\" ] || [ -L \"$2\" ]; then exit {EXIT_EXISTS}; fi;\n\
-             if LC_ALL=C ln \"$1\" \"$2\"; then\n\
-               LC_ALL=C rm -f \"$1\" 2>/dev/null || true;\n\
-             else\n\
-               rc=$?;\n\
-               if [ -e \"$2\" ] || [ -L \"$2\" ]; then exit {EXIT_EXISTS}; fi;\n\
-               exit $rc;\n\
-             fi"
-        );
+        let script = commit_upload_script(mode, overwrite);
         let result = self
             .run(&script, &[part, target], SMALL_LIMIT, COMMAND_TIMEOUT)
             .await
             .map_err(CommitError::Client)?;
-        if result.exit_code == Some(EXIT_EXISTS) {
-            return Err(CommitError::Exists);
+        match result.exit_code {
+            Some(EXIT_EXISTS) => Err(CommitError::Exists),
+            Some(EXIT_IS_DIR) => Err(CommitError::IsDirectory),
+            _ => check(&result).map_err(CommitError::Client),
         }
-        check(&result).map_err(CommitError::Client)
     }
 
     /// 把 `reader` 中 `size` 字节写成服务器上的 `target`（SCP），权限 `mode`、修改时间 `mtime`。
@@ -666,6 +650,45 @@ fn check(result: &ExecResult) -> ClientResult<()> {
         }
         _ => Err(status_from_message(&last_line(&result.stderr))),
     }
+}
+
+/// 生成 SCP 上传提交脚本（POSIX sh，兼容 GNU 与 BusyBox；由 `one_line` 合成单行执行）。
+fn commit_upload_script(mode: Option<u32>, overwrite: bool) -> String {
+    if overwrite {
+        let chmod = match mode {
+            Some(mode) => format!("chmod {:o} \"$1\" 2>/dev/null;\n", mode & 0o7777),
+            None => String::new(),
+        };
+        return format!(
+            "if [ -d \"$2\" ]; then exit {EXIT_IS_DIR}; fi;\n\
+             {chmod}if LC_ALL=C mv -f \"$1\" \"$2\"; then\n\
+               if [ -d \"$2\" ]; then\n\
+                 LC_ALL=C rm -f \"$2/${{1##*/}}\" 2>/dev/null || true;\n\
+                 exit {EXIT_IS_DIR};\n\
+               fi;\n\
+             else\n\
+               rc=$?;\n\
+               if [ -d \"$2\" ]; then exit {EXIT_IS_DIR}; fi;\n\
+               exit $rc;\n\
+             fi"
+        );
+    }
+    format!(
+        "if [ -d \"$2\" ]; then exit {EXIT_IS_DIR}; fi;\n\
+         if [ -e \"$2\" ] || [ -L \"$2\" ]; then exit {EXIT_EXISTS}; fi;\n\
+         if LC_ALL=C ln \"$1\" \"$2\"; then\n\
+           if [ -d \"$2\" ]; then\n\
+             LC_ALL=C rm -f \"$2/${{1##*/}}\" 2>/dev/null || true;\n\
+             exit {EXIT_IS_DIR};\n\
+           fi;\n\
+           LC_ALL=C rm -f \"$1\" 2>/dev/null || true;\n\
+         else\n\
+           rc=$?;\n\
+           if [ -d \"$2\" ]; then exit {EXIT_IS_DIR}; fi;\n\
+           if [ -e \"$2\" ] || [ -L \"$2\" ]; then exit {EXIT_EXISTS}; fi;\n\
+           exit $rc;\n\
+         fi"
+    )
 }
 
 /// SCP 的失败换成带路径的 [`SftpError`]。
@@ -778,5 +801,23 @@ mod tests {
             Some(&b"/home/a\n"[..])
         );
         assert_eq!(after_begin(b"nothing"), None);
+    }
+
+    #[test]
+    fn commit_scripts_reject_directory_targets() {
+        let over = commit_upload_script(Some(0o640), true);
+        assert!(over.contains(&format!("[ -d \"$2\" ]; then exit {EXIT_IS_DIR}")));
+        assert!(over.contains("chmod 640 \"$1\""));
+        assert!(over.contains("mv -f \"$1\" \"$2\""));
+        assert!(over.contains("rm -f \"$2/${1##*/}\""));
+
+        let safe = commit_upload_script(None, false);
+        assert!(safe.contains(&format!("[ -d \"$2\" ]; then exit {EXIT_IS_DIR}")));
+        assert!(safe.contains(&format!("exit {EXIT_EXISTS}")));
+        assert!(safe.contains("rm -f \"$2/${1##*/}\""));
+        assert_eq!(
+            CommitError::IsDirectory.into_sftp("/dir"),
+            SftpError::Rejected(super::super::error::Rejection::NotRegularFile)
+        );
     }
 }

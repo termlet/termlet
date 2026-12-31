@@ -1618,3 +1618,67 @@ fn confirmed_overwrite_still_enforces_length_integrity() {
         m.close_all().await;
     });
 }
+
+// R3：初始已同意覆盖的单文件任务若首次提交失败，重试时即使旧目标等长同秒也不得跳过，必须发布新内容
+#[test]
+fn initial_overwrite_single_file_retry_must_publish() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("same.txt");
+        std::fs::write(&path, b"AAA").unwrap();
+        fs.put("/same.txt", b"BBB");
+        let stamp = crate::sftp::transfer::upload::local_mtime(&std::fs::metadata(&path).unwrap());
+        fs.set_mtime("/same.txt", stamp as u32);
+        fs.fail_rename(
+            Some(StatusCode::PermissionDenied),
+            Some(StatusCode::Failure),
+        );
+        let id = m.upload(&s, up(&path, true)).await.unwrap()[0].id.clone();
+        let first = wait_finished(&m, &id).await;
+        assert_eq!(first.state, TransferState::Failed);
+        fs.fail_rename(None, None);
+        m.resume(&id, ResumeOptions::default()).unwrap();
+        let second = wait_finished(&m, &id).await;
+        assert_eq!(second.state, TransferState::Done);
+        let content = fs.read("/same.txt").unwrap();
+        m.close_all().await;
+        assert_eq!(content, b"AAA", "单文件重试完成后目标内容必须替换为新文件");
+    });
+}
+
+// R1 核心侧对照：仅对已确认冲突项 A 传 overwrite=true，其余未确认项 B 传 overwrite=false；
+// 即使确认期间远端新建了 B，A 被更新、B 保留并报冲突
+#[test]
+fn split_overwrite_preserves_unconfirmed_concurrent_file() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let tmp = tempfile::tempdir().unwrap();
+        let a = tmp.path().join("a.txt");
+        let b = tmp.path().join("b.txt");
+        std::fs::write(&a, b"new-A").unwrap();
+        std::fs::write(&b, b"new-B").unwrap();
+        fs.put("/a.txt", b"old-A");
+        // 模拟弹窗确认期间外部新建了 b.txt
+        fs.put("/b.txt", b"other-B");
+
+        let va = m.upload(&s, up(&a, true)).await.unwrap()[0].id.clone();
+        let vb = m.upload(&s, up(&b, false)).await.unwrap()[0].id.clone();
+        let ra = wait_finished(&m, &va).await;
+        let rb = wait_finished(&m, &vb).await;
+
+        assert_eq!(ra.state, TransferState::Done);
+        assert_eq!(rb.state, TransferState::Failed);
+        assert!(
+            matches!(rb.error, Some(SftpError::AlreadyExists { .. })),
+            "{rb:?}"
+        );
+        assert_eq!(fs.read("/a.txt").unwrap(), b"new-A");
+        assert_eq!(fs.read("/b.txt").unwrap(), b"other-B");
+        m.close_all().await;
+    });
+}

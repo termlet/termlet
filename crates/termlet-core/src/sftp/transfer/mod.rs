@@ -501,13 +501,15 @@ impl Transfer {
     }
 
     /// 上传一个文件时遵循的策略：`(overwrite, skip_same)`。
-    /// - 未授权覆盖时，仅跳过本任务自己在 earlier run 已提交的文件（目录断线重连），绝不跳过外部新建的同名文件；
-    /// - 冲突后刚确认覆盖（`replace_confirmed`）时，仅跳过确认后本任务自己已提交的文件，不把旧目标按等长同时间误跳过；
-    /// - 初始就允许覆盖的普通续传照旧按大小与修改时间跳过已完成文件。
+    /// - 仅目录传输（`self.is_dir`）的续传按大小与修改时间跳过已完成文件；单文件任务从未提交成功，重试时绝不跳过；
+    /// - 未授权覆盖时，目录续传仅跳过本任务自己在 earlier run 已提交的文件，绝不跳过外部新建的同名文件；
+    /// - 冲突后刚确认覆盖（`replace_confirmed`）时，目录续传仅跳过确认后本任务自己已提交的文件，不把旧目标按等长同时间误跳过；
+    /// - 初始就允许覆盖的普通目录续传照旧按大小与修改时间跳过已完成文件。
     pub(crate) fn upload_policy(&self, remote: &str, resume: bool) -> (bool, bool) {
         let s = self.lock();
         let already = s.uploaded.contains(remote);
-        let skip_same = resume
+        let skip_same = self.is_dir
+            && resume
             && if s.overwrite {
                 !s.replace_confirmed || already
             } else {
@@ -1312,6 +1314,24 @@ pub(crate) fn claim_remote_part(inner: Option<&Inner>, t: &Transfer, p: &mut Par
             break candidate;
         }
         n += 1;
+    };
+    p.part = PartPath::Remote(part);
+    t.set_part(Some(p.clone()));
+}
+
+/// 为不支持断点续传的 SCP 上传分配一次性随机临时文件（不复用任何固定临时名，防止先前清理失败留下的硬链接在目标被归档后被改写）。
+pub(crate) fn claim_remote_temp_part(inner: Option<&Inner>, t: &Transfer, p: &mut Partial) {
+    let part = match inner {
+        None => remote_temp_part(&p.remote),
+        Some(inner) => {
+            let list = inner.transfers.lock().unwrap();
+            loop {
+                let candidate = remote_temp_part(&p.remote);
+                if !part_held(&list, &t.host, &candidate, t) {
+                    break candidate;
+                }
+            }
+        }
     };
     p.part = PartPath::Remote(part);
     t.set_part(Some(p.clone()));
