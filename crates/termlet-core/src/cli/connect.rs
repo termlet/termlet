@@ -19,7 +19,10 @@ fn refusing_prompter() -> (Prompter, Arc<Mutex<Option<Refused>>>) {
     let record = refused.clone();
     let prompter: Prompter = Arc::new(move |prompt| {
         let (code, subject) = match &prompt {
-            Prompt::HostKey(p) => (ErrorCode::HostKeyUnknown, format!("{}:{}", p.host, p.port)),
+            Prompt::HostKey(p) => (
+                ErrorCode::HostKeyUnknown,
+                crate::model::join_host_port(&p.host, p.port),
+            ),
             // 第一次询问密码：没有保存；再次询问（retry）：保存的不对
             Prompt::Password {
                 host,

@@ -6,23 +6,23 @@ ssh.error.dns:
   ja: アドレス %{host} を解決できません。アドレスが正しいか、ネットワークや DNS が正常か確認してください。
   ko: "%{host} 주소를 확인할 수 없습니다. 주소가 올바른지, 네트워크나 DNS가 정상인지 확인하세요."
 ssh.error.refused:
-  zh-CN: "%{host}:%{port} 拒绝连接：端口上没有 SSH 服务，或被防火墙拦截。"
-  en: "%{host}:%{port} refused the connection. Nothing is listening on that port, or a firewall blocked it."
-  zh-TW: "%{host}:%{port} 拒絕連線：連接埠上沒有 SSH 服務，或被防火牆阻擋。"
-  ja: "%{host}:%{port} が接続を拒否しました。ポートで SSH サービスが動いていないか、ファイアウォールでブロックされています。"
-  ko: "%{host}:%{port}에서 연결을 거부했습니다. 해당 포트에서 SSH 서비스가 실행되고 있지 않거나 방화벽에서 차단되었습니다."
+  zh-CN: "%{address} 拒绝连接：端口上没有 SSH 服务，或被防火墙拦截。"
+  en: "%{address} refused the connection. Nothing is listening on that port, or a firewall blocked it."
+  zh-TW: "%{address} 拒絕連線：連接埠上沒有 SSH 服務，或被防火牆阻擋。"
+  ja: "%{address} が接続を拒否しました。ポートで SSH サービスが動いていないか、ファイアウォールでブロックされています。"
+  ko: "%{address}에서 연결을 거부했습니다. 해당 포트에서 SSH 서비스가 실행되고 있지 않거나 방화벽에서 차단되었습니다."
 ssh.error.timeout:
-  zh-CN: 连接 %{host}:%{port} 超时，请检查网络、地址与端口。
-  en: Connecting to %{host}:%{port} timed out. Check the network, address and port.
-  zh-TW: 連線到 %{host}:%{port} 逾時，請檢查網路、位址與連接埠。
-  ja: "%{host}:%{port} への接続がタイムアウトしました。ネットワーク、アドレス、ポートを確認してください。"
-  ko: "%{host}:%{port} 연결 시간이 초과되었습니다. 네트워크, 주소, 포트를 확인하세요."
+  zh-CN: 连接 %{address} 超时，请检查网络、地址与端口。
+  en: Connecting to %{address} timed out. Check the network, address and port.
+  zh-TW: 連線到 %{address} 逾時，請檢查網路、位址與連接埠。
+  ja: "%{address} への接続がタイムアウトしました。ネットワーク、アドレス、ポートを確認してください。"
+  ko: "%{address} 연결 시간이 초과되었습니다. 네트워크, 주소, 포트를 확인하세요."
 ssh.error.network:
-  zh-CN: 无法连接 %{host}:%{port}：%{reason}
-  en: "Couldn't connect to %{host}:%{port}: %{reason}"
-  zh-TW: 無法連線到 %{host}:%{port}：%{reason}
-  ja: "%{host}:%{port} に接続できません：%{reason}"
-  ko: "%{host}:%{port}에 연결할 수 없습니다: %{reason}"
+  zh-CN: 无法连接 %{address}：%{reason}
+  en: "Couldn't connect to %{address}: %{reason}"
+  zh-TW: 無法連線到 %{address}：%{reason}
+  ja: "%{address} に接続できません：%{reason}"
+  ko: "%{address}에 연결할 수 없습니다: %{reason}"
 ssh.error.proxy:
   zh-CN: 代理失败：%{reason}
   en: "The proxy failed: %{reason}"
@@ -204,11 +204,11 @@ ssh.error.jump:
   ja: 踏み台ホスト %{jump} 経由の接続に失敗しました：%{reason}
   ko: "점프 호스트 %{jump}을(를) 거친 연결에 실패했습니다: %{reason}"
 ssh.error.jump_target:
-  zh-CN: 跳板机无法连到 %{host}:%{port}：%{reason}
-  en: "The jump host couldn't reach %{host}:%{port}: %{reason}"
-  zh-TW: 跳板機無法連到 %{host}:%{port}：%{reason}
-  ja: 踏み台ホストから %{host}:%{port} に接続できません：%{reason}
-  ko: "점프 호스트에서 %{host}:%{port}에 연결할 수 없습니다: %{reason}"
+  zh-CN: 跳板机无法连到 %{address}：%{reason}
+  en: "The jump host couldn't reach %{address}: %{reason}"
+  zh-TW: 跳板機無法連到 %{address}：%{reason}
+  ja: 踏み台ホストから %{address} に接続できません：%{reason}
+  ko: "점프 호스트에서 %{address}에 연결할 수 없습니다: %{reason}"
 ssh.error.channel:
   zh-CN: 打开终端失败：%{reason}
   en: "Couldn't open the terminal: %{reason}"

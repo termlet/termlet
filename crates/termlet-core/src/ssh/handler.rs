@@ -316,8 +316,16 @@ impl Handler for ClientHandler {
             originator_port,
             "服务器打开了 x11 通道"
         );
-        self.x11
-            .serve(channel, format!("{originator_address}:{originator_port}"));
+        let originator = u16::try_from(originator_port)
+            .map(|port| crate::model::join_host_port(originator_address, port))
+            .unwrap_or_else(|_| {
+                if originator_address.contains(':') && !originator_address.starts_with('[') {
+                    format!("[{originator_address}]:{originator_port}")
+                } else {
+                    format!("{originator_address}:{originator_port}")
+                }
+            });
+        self.x11.serve(channel, originator);
         Ok(())
     }
 

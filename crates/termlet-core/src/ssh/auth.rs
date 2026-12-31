@@ -238,7 +238,7 @@ impl<'a> Authenticator<'a> {
             host: self.hop.label.clone(),
             username: self.hop.username.clone(),
             retry,
-            endpoint: format!("{}:{}", self.hop.address, self.hop.port),
+            endpoint: crate::model::join_host_port(&self.hop.address, self.hop.port),
         })
         .await
         {

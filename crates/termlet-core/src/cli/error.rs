@@ -110,7 +110,10 @@ pub(crate) fn from_ssh(error: &SshError, refused: Option<&Refused>) -> CliError 
             ..
         } => CliError::new(
             ErrorCode::HostKeyMismatch,
-            format!("{host}:{port} {fingerprint}（记录的是 {known_fingerprint}）"),
+            format!(
+                "{} {fingerprint}（记录的是 {known_fingerprint}）",
+                crate::model::join_host_port(host, *port)
+            ),
         ),
         SshError::AuthFailed { .. } | SshError::Certificate(_) => {
             CliError::new(ErrorCode::AuthFailed, error.to_string())

@@ -134,8 +134,8 @@ pub(crate) async fn first_hop(
 async fn proxy_tcp(proxy: &ProxyPlan) -> Result<TcpStream, SshError> {
     tcp(&proxy.address, proxy.port).await.map_err(|e| {
         SshError::Proxy(format!(
-            "连不上代理 {}:{}（{e}）",
-            proxy.address, proxy.port
+            "连不上代理 {}（{e}）",
+            crate::model::join_host_port(&proxy.address, proxy.port)
         ))
     })
 }
@@ -268,11 +268,7 @@ async fn http_connect<S: Stream>(
     host: &str,
     port: u16,
 ) -> Result<(), SshError> {
-    let authority = if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    };
+    let authority = crate::model::join_host_port(host, port);
     // 带着代理的密码：用完清零
     let mut request = Zeroizing::new(format!(
         "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n"

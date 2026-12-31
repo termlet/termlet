@@ -247,13 +247,11 @@ impl Render for DeployForm {
         for host in visible {
             let id = host.id.clone();
             let checked = self.selected.contains(&id);
+            let endpoint = termlet_core::model::join_host_port(&host.doc.address, host.doc.port);
             let address = if host.doc.username.is_empty() {
-                format!("{}:{}", host.doc.address, host.doc.port)
+                endpoint
             } else {
-                format!(
-                    "{}@{}:{}",
-                    host.doc.username, host.doc.address, host.doc.port
-                )
+                format!("{}@{endpoint}", host.doc.username)
             };
             let status = self.progress.get(&id).map(|p| self.describe(p, cx));
             let toggle = id.clone();

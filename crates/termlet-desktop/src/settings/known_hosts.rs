@@ -12,7 +12,7 @@ use gpui_kit::{
     AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
-use termlet_core::model::Host;
+use termlet_core::model::{Host, join_host_port};
 use termlet_core::ssh::{KnownHostEntry, KnownHosts};
 
 use crate::app_state::AppState;
@@ -81,7 +81,7 @@ impl KnownHostsPage {
         cx: &mut Context<Self>,
     ) {
         let this = cx.entity().downgrade();
-        let host = format!("{}:{}", entry.host, entry.port);
+        let host = join_host_port(&entry.host, entry.port);
         crate::ui_scale::open_alert(window, cx, move |alert: AlertDialog, _, _| {
             let this = this.clone();
             let entry = entry.clone();
@@ -128,6 +128,9 @@ impl Render for KnownHostsPage {
             .filter(|(e, names)| {
                 query.is_empty()
                     || e.host.to_lowercase().contains(&query)
+                    || join_host_port(&e.host, e.port)
+                        .to_lowercase()
+                        .contains(&query)
                     || e.fingerprint.to_lowercase().contains(&query)
                     || names.iter().any(|n| n.to_lowercase().contains(&query))
             })
@@ -181,7 +184,7 @@ impl Render for KnownHostsPage {
                                         h_flex()
                                             .gap_2()
                                             .text_sm()
-                                            .child(format!("{}:{}", entry.host, entry.port))
+                                            .child(join_host_port(&entry.host, entry.port))
                                             .child(
                                                 div()
                                                     .text_xs()

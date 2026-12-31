@@ -1,6 +1,7 @@
 //! 把 SSH 连接的错误说成用户能理解的话，并给出下一步。
 
 use gpui_kit::SharedString;
+use termlet_core::model::join_host_port;
 use termlet_core::ssh::SshError;
 use termlet_core::ssh::proxy_command::CommandIssue;
 use termlet_core::sshcert::{CertProblem, CertReadIssue};
@@ -10,13 +11,16 @@ use crate::t;
 pub fn describe(error: &SshError) -> SharedString {
     match error {
         SshError::Dns { host, .. } => t!("ssh.error.dns", host = host),
-        SshError::Refused { host, port } => t!("ssh.error.refused", host = host, port = port),
-        SshError::Timeout { host, port } => t!("ssh.error.timeout", host = host, port = port),
+        SshError::Refused { host, port } => {
+            t!("ssh.error.refused", address = join_host_port(host, *port))
+        }
+        SshError::Timeout { host, port } => {
+            t!("ssh.error.timeout", address = join_host_port(host, *port))
+        }
         SshError::Network { host, port, reason } => {
             t!(
                 "ssh.error.network",
-                host = host,
-                port = port,
+                address = join_host_port(host, *port),
                 reason = reason
             )
         }
@@ -78,8 +82,7 @@ pub fn describe(error: &SshError) -> SharedString {
         SshError::JumpTarget { host, port, reason } => {
             t!(
                 "ssh.error.jump_target",
-                host = host,
-                port = port,
+                address = join_host_port(host, *port),
                 reason = reason
             )
         }
@@ -198,5 +201,38 @@ mod tests {
             text.contains("id-cert.pub") && text.contains("不是证书"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn ipv6_addresses_are_bracketed() {
+        for error in [
+            SshError::Refused {
+                host: "::1".into(),
+                port: 2222,
+            },
+            SshError::Timeout {
+                host: "::1".into(),
+                port: 2222,
+            },
+            SshError::Network {
+                host: "::1".into(),
+                port: 2222,
+                reason: "net".into(),
+            },
+            SshError::JumpTarget {
+                host: "::1".into(),
+                port: 2222,
+                reason: "denied".into(),
+            },
+        ] {
+            let text = describe(&error);
+            assert!(text.contains("[::1]:2222"), "{text}");
+            assert!(!text.contains("::1:2222"), "{text}");
+        }
+        let ipv4 = describe(&SshError::Refused {
+            host: "127.0.0.1".into(),
+            port: 22,
+        });
+        assert!(ipv4.contains("127.0.0.1:22"), "{ipv4}");
     }
 }

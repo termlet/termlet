@@ -153,8 +153,9 @@ impl Forward {
     }
 }
 
-/// `host:port`，IPv6 地址加方括号。
+/// `host:port`，IPv6 地址加方括号（已有方括号时不重复加）。
 pub fn join_host_port(host: &str, port: u16) -> String {
+    let host = strip(host);
     if host.contains(':') {
         format!("[{host}]:{port}")
     } else {

@@ -7,13 +7,13 @@ pub enum SshError {
     #[error("无法解析地址 {host}：{reason}")]
     Dns { host: String, reason: String },
     /// 对方拒绝连接（端口没有服务）
-    #[error("{host}:{port} 拒绝连接")]
+    #[error("{} 拒绝连接", crate::model::join_host_port(.host, *.port))]
     Refused { host: String, port: u16 },
     /// 连接超时
-    #[error("连接 {host}:{port} 超时")]
+    #[error("连接 {} 超时", crate::model::join_host_port(.host, *.port))]
     Timeout { host: String, port: u16 },
     /// 网络不可达等其他网络错误
-    #[error("无法连接 {host}:{port}：{reason}")]
+    #[error("无法连接 {}：{reason}", crate::model::join_host_port(.host, *.port))]
     Network {
         host: String,
         port: u16,
@@ -76,7 +76,7 @@ pub enum SshError {
     #[error("经跳板机 {jump} 连接失败：{reason}")]
     Jump { jump: String, reason: String },
     /// 跳板机拒绝转发到目标
-    #[error("跳板机无法连到 {host}:{port}：{reason}")]
+    #[error("跳板机无法连到 {}：{reason}", crate::model::join_host_port(.host, *.port))]
     JumpTarget {
         host: String,
         port: u16,
@@ -166,5 +166,57 @@ impl From<russh::Error> for SshError {
             }
             other => SshError::Protocol(other.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ipv6_addresses_are_bracketed() {
+        assert_eq!(
+            SshError::Refused {
+                host: "::1".into(),
+                port: 2222,
+            }
+            .to_string(),
+            "[::1]:2222 拒绝连接"
+        );
+        assert_eq!(
+            SshError::Timeout {
+                host: "2001:db8::1".into(),
+                port: 22,
+            }
+            .to_string(),
+            "连接 [2001:db8::1]:22 超时"
+        );
+        assert_eq!(
+            SshError::Network {
+                host: "::1".into(),
+                port: 2222,
+                reason: "unreachable".into(),
+            }
+            .to_string(),
+            "无法连接 [::1]:2222：unreachable"
+        );
+        assert_eq!(
+            SshError::JumpTarget {
+                host: "::1".into(),
+                port: 2222,
+                reason: "denied".into(),
+            }
+            .to_string(),
+            "跳板机无法连到 [::1]:2222：denied"
+        );
+        // IPv4 与域名不加方括号
+        assert_eq!(
+            SshError::Refused {
+                host: "127.0.0.1".into(),
+                port: 22,
+            }
+            .to_string(),
+            "127.0.0.1:22 拒绝连接"
+        );
     }
 }
