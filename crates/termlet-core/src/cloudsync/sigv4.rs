@@ -368,4 +368,36 @@ mod tests {
         let auth = s3_example().authorization(&request, DATE);
         assert!(!auth.contains("wJalrXUtnFEMI"));
     }
+
+    #[test]
+    fn security_token_is_signed_in_order() {
+        let url = Url::parse("https://b.s3.amazonaws.com/k").unwrap();
+        let headers = [
+            ("x-amz-content-sha256", EMPTY_SHA256),
+            ("x-amz-date", DATE),
+            ("x-amz-security-token", "IQoJb3JpZ2luX2VjECQ/example=="),
+        ];
+        let request = Request {
+            method: "GET",
+            url: &url,
+            headers: &headers,
+            payload_sha256: EMPTY_SHA256,
+        };
+        let (canonical, signed) = canonical_request(&request);
+        assert_eq!(
+            signed,
+            "host;x-amz-content-sha256;x-amz-date;x-amz-security-token"
+        );
+        assert!(
+            canonical.contains("x-amz-security-token:IQoJb3JpZ2luX2VjECQ/example==\n"),
+            "{canonical}"
+        );
+        let auth = s3_example().authorization(&request, DATE);
+        assert!(
+            auth.contains(
+                "SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token"
+            ),
+            "{auth}"
+        );
+    }
 }

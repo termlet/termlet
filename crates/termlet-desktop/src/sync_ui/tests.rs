@@ -239,6 +239,7 @@ fn first_sync_with_data_on_both_sides_asks_how_to_sync(cx: &mut TestAppContext) 
                     path: dir.0.clone(),
                 },
                 credential: SecretString::default(),
+                session_token: SecretString::default(),
                 password: SecretString::new(PASSWORD),
                 device_name: "other".into(),
             })

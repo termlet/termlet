@@ -19,6 +19,7 @@ fn webdav_input(url: &str, password: &str) -> SetupInput {
             allow_http: true,
         },
         credential: SecretString::new(password),
+        session_token: SecretString::default(),
         password: SecretString::new(PASSWORD),
         device_name: "dev".into(),
     }
@@ -263,6 +264,7 @@ fn real_webdav_server() {
             allow_http: true,
         },
         credential: SecretString::new(pass.as_str()),
+        session_token: SecretString::default(),
         password: SecretString::new(PASSWORD),
         device_name: device.into(),
     };

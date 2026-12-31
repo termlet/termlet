@@ -220,6 +220,7 @@ fn gist_input(gist_id: &str, token: &str, device: &str) -> SetupInput {
             gist_id: gist_id.into(),
         },
         credential: SecretString::new(token),
+        session_token: SecretString::default(),
         password: SecretString::new(PASSWORD),
         device_name: device.into(),
     }

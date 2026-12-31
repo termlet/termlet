@@ -1565,7 +1565,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
   |---|---|---|
   | Local folder | the folder | for example a folder synced by OneDrive, Nutstore or iCloud, which carries it between computers, or a USB drive |
   | WebDAV | the address, user name and password | for Nutstore use `https://dav.jianguoyun.com/dav/<folder>/` with an app password; Nextcloud, Synology and others work too |
-  | S3-compatible storage | endpoint, region, bucket, path prefix, access key ID and secret access key | check "Use path-style addresses" for MinIO and similar, and use the region `auto` for Cloudflare R2 |
+  | S3-compatible storage | endpoint, region, bucket, path prefix, access key ID, secret access key and optional session token | check "Use path-style addresses" for MinIO and similar, use the region `auto` for Cloudflare R2, and enter the session token for temporary credentials such as AWS STS |
   | GitHub Gist | a personal access token | a classic token with the `gist` scope, or a fine-grained token with read and write access to Gists; leave the Gist empty to find Termlet's Gist in the account, or create a secret Gist if there is none |
 
 - Optionally "Test connection", then set a sync password and click "Start syncing".
@@ -1573,7 +1573,7 @@ The compose bar, sync input and snippets only *send* text, and you read the resu
 - WebDAV and S3 addresses must use `https://` by default:
   - for a NAS or MinIO on your local network over `http://`, check "Allow insecure HTTP" (the user name and password or the requests can then be seen or tampered with by others on the same network, while the synced data stays encrypted);
   - this choice belongs to this computer only.
-- The WebDAV password, the S3 secret access key and the GitHub token are kept on this computer, encrypted by the vault; they are not synced or written to logs.
+- The WebDAV password, the S3 secret access key and session token, and the GitHub token are kept on this computer, encrypted by the vault; they are not synced or written to logs.
 
 ### Encryption
 

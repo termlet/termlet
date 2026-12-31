@@ -169,6 +169,8 @@ pub(crate) struct S3 {
     object: Url,
     probe: Url,
     signer: Signer,
+    /// 可选的临时凭据会话令牌（`X-Amz-Security-Token`），参与 SigV4 签名并随请求发送
+    session_token: Option<SecretString>,
     client: Client,
     /// 测试用：跳过写入前的比较，只靠条件写入（验证服务是否真的按 If-Match / If-None-Match 拒绝）
     #[cfg(test)]
@@ -198,9 +200,15 @@ fn classify(
         (_, "AuthorizationHeaderMalformed" | "IllegalLocationConstraintException") => {
             SyncError::invalid("region", "mismatch")
         }
-        (_, "InvalidAccessKeyId" | "SignatureDoesNotMatch" | "AccessDenied" | "InvalidToken") => {
-            SyncError::AuthFailed
-        }
+        (
+            _,
+            "InvalidAccessKeyId"
+            | "SignatureDoesNotMatch"
+            | "AccessDenied"
+            | "InvalidToken"
+            | "ExpiredToken"
+            | "TokenRefreshRequired",
+        ) => SyncError::AuthFailed,
         (_, "EntityTooLarge") => SyncError::TooLarge,
         (_, "SlowDown") | (429, _) => SyncError::RateLimited { retry_after: None },
         (301 | 302 | 307 | 308, _) => SyncError::Redirected {
@@ -227,10 +235,19 @@ enum Outcome {
 }
 
 impl S3 {
-    pub fn new(location: &Location, secret: SecretString) -> Result<Self, SyncError> {
+    pub fn new(
+        location: &Location,
+        secret: SecretString,
+        session_token: SecretString,
+    ) -> Result<Self, SyncError> {
         if secret.is_empty() {
             return Err(SyncError::invalid("secret_key", "required"));
         }
+        let token = session_token.expose().trim();
+        if token.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(SyncError::invalid("session_token", "invalid"));
+        }
+        let session_token = (!token.is_empty()).then(|| SecretString::new(token));
         Ok(Self {
             object: location.object_url(FILE_NAME)?,
             probe: location.object_url(PROBE_NAME)?,
@@ -240,6 +257,7 @@ impl S3 {
                 region: location.region.clone(),
                 service: "s3".into(),
             },
+            session_token,
             client: client(reqwest::redirect::Policy::none())?,
             #[cfg(test)]
             skip_precheck: false,
@@ -260,6 +278,9 @@ impl S3 {
             ("x-amz-content-sha256", payload.as_str()),
             ("x-amz-date", date.as_str()),
         ];
+        if let Some(token) = &self.session_token {
+            signed.push(("x-amz-security-token", token.expose()));
+        }
         for (name, value) in headers {
             signed.push((name.as_str(), value.as_str()));
         }
@@ -278,6 +299,9 @@ impl S3 {
             .header("x-amz-content-sha256", &payload)
             .header("x-amz-date", &date)
             .header(reqwest::header::AUTHORIZATION, auth);
+        if let Some(token) = &self.session_token {
+            request = request.header("x-amz-security-token", token.expose());
+        }
         for (name, value) in headers {
             request = request.header(name.clone(), value);
         }
@@ -524,10 +548,20 @@ mod tests {
         assert!(matches!(
             S3::new(
                 &location("https://x.example.com", false, ""),
-                SecretString::default()
+                SecretString::default(),
+                SecretString::default(),
             ),
             Err(SyncError::Invalid { .. })
         ));
+        assert_eq!(
+            S3::new(
+                &location("https://x.example.com", false, ""),
+                SecretString::new("secret"),
+                SecretString::new("bad\ntoken"),
+            )
+            .err(),
+            Some(SyncError::invalid("session_token", "invalid"))
+        );
     }
 
     #[test]
@@ -537,6 +571,8 @@ mod tests {
         };
         assert_eq!(c(403, "SignatureDoesNotMatch"), SyncError::AuthFailed);
         assert_eq!(c(403, "InvalidAccessKeyId"), SyncError::AuthFailed);
+        assert_eq!(c(400, "ExpiredToken"), SyncError::AuthFailed);
+        assert_eq!(c(400, "TokenRefreshRequired"), SyncError::AuthFailed);
         assert_eq!(c(403, "RequestTimeTooSkewed"), SyncError::ClockSkew);
         assert_eq!(
             c(404, "NoSuchBucket"),

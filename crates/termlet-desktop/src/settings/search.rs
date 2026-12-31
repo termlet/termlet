@@ -786,6 +786,7 @@ pub(super) static ITEMS: &[Item] = &[
             "sync_ui.form.bucket",
             "sync_ui.form.region",
             "sync_ui.form.access_key",
+            "sync_ui.form.session_token",
             "sync_ui.form.token",
             "sync_ui.form.password",
             "sync_ui.form.device_name",

@@ -220,6 +220,8 @@ pub struct SetupInput {
     /// 同步位置的凭据：WebDAV 的密码（坚果云等为应用密码）、S3 的秘密访问密钥、GitHub 的个人访问令牌；
     /// 本机文件夹不用，留空即可
     pub credential: SecretString,
+    /// S3 临时凭据的会话令牌（`X-Amz-Security-Token`，如 AWS STS、R2 临时凭据）；不用时留空，其他位置忽略
+    pub session_token: SecretString,
     /// 同步密码：各设备相同，用于加密同步文件（至少 [`MIN_PASSWORD_LEN`] 个字符）。同步位置中已有同步文件时
     /// 必须能用它解开
     pub password: SecretString,
@@ -599,9 +601,15 @@ impl CloudSync {
     pub async fn setup(&self, input: SetupInput) -> Result<RemoteInfo, SyncError> {
         let _guard = self.inner.lock.lock().await;
         let (config, info) = self.probe(&input, true).await?;
+        let session_token = if matches!(config.target, SyncTarget::S3 { .. }) {
+            SecretString::new(input.session_token.expose().trim())
+        } else {
+            SecretString::default()
+        };
         let secrets = Secrets {
             password: input.password.clone(),
             credential: input.credential.clone(),
+            session_token,
         };
         let persisted = Persisted {
             devices: info.devices.clone(),
@@ -732,7 +740,7 @@ impl CloudSync {
                 .map_or(DEFAULT_INTERVAL_MINUTES, |c| c.interval_minutes),
             device_name,
         };
-        let backend = self.backend(&config, &input.credential)?;
+        let backend = self.backend(&config, &input.credential, &input.session_token)?;
         backend.check().await?;
         let mut info = RemoteInfo::default();
         if let Fetch::Found { data, .. } = backend.get().await? {
@@ -893,6 +901,7 @@ impl CloudSync {
         &self,
         config: &SyncConfig,
         credential: &SecretString,
+        session_token: &SecretString,
     ) -> Result<Arc<dyn Backend>, SyncError> {
         let backend: Arc<dyn Backend> = match &config.target {
             SyncTarget::Folder { path } => Arc::new(Folder::new(path.clone())),
@@ -924,7 +933,11 @@ impl CloudSync {
                     *path_style,
                     *allow_http,
                 )?;
-                Arc::new(s3::S3::new(&location, credential.clone())?)
+                Arc::new(s3::S3::new(
+                    &location,
+                    credential.clone(),
+                    session_token.clone(),
+                )?)
             }
             SyncTarget::Gist { gist_id } => Arc::new(gist::Gist::new(
                 &self.gist_api(),
@@ -1020,7 +1033,7 @@ impl CloudSync {
         let (config, secrets) = blocking(move || state::load(&store)).await?;
         let store = self.store().clone();
         let device = blocking(move || state::device_id(store.database())).await?;
-        let backend = self.backend(&config, &secrets.credential)?;
+        let backend = self.backend(&config, &secrets.credential, &secrets.session_token)?;
         let app = self.app();
         let mut report = SyncReport::default();
         let mut conflicts: Vec<ConflictEntry> = Vec::new();

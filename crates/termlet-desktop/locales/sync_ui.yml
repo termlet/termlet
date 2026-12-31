@@ -179,6 +179,24 @@ sync_ui.form.secret_key:
   zh-TW: "秘密存取金鑰"
   ja: シークレットアクセスキー
   ko: 비밀 액세스 키
+sync_ui.form.session_token:
+  zh-CN: "会话令牌（可选）"
+  en: "Session token (optional)"
+  zh-TW: "工作階段權杖（選填）"
+  ja: セッショントークン（省略可）
+  ko: 세션 토큰(선택 사항)
+sync_ui.form.session_token_hint:
+  zh-CN: "仅在使用临时凭据（如 AWS STS、R2 临时密钥）时填写，留空即可。"
+  en: "Only needed for temporary credentials (such as AWS STS or temporary R2 keys)."
+  zh-TW: "僅在使用臨時認證資訊（如 AWS STS、R2 臨時金鑰）時填寫，留空即可。"
+  ja: 一時的な認証情報（AWS STS や R2 の一時キーなど）を使う場合のみ入力します。
+  ko: 임시 자격 증명(AWS STS, R2 임시 키 등)을 사용할 때만 입력하세요.
+sync_ui.form.session_token_placeholder:
+  zh-CN: "使用临时凭据时填写"
+  en: "Optional, for temporary credentials"
+  zh-TW: "使用臨時認證資訊時填寫"
+  ja: 省略可（一時的な認証情報用）
+  ko: 선택 사항(임시 자격 증명용)
 sync_ui.form.path_style:
   zh-CN: "使用路径风格的地址（MinIO 等需要）"
   en: "Use path-style addresses (needed by MinIO and similar)"
@@ -1115,6 +1133,12 @@ sync_ui.error.secret_key_required:
   zh-TW: "請填寫秘密存取金鑰。"
   ja: シークレットアクセスキーを入力してください。
   ko: 비밀 액세스 키를 입력하세요.
+sync_ui.error.session_token_invalid:
+  zh-CN: "会话令牌不能包含空白或控制字符。"
+  en: "The session token can't contain spaces or control characters."
+  zh-TW: "工作階段權杖不能包含空白或控制字元。"
+  ja: セッショントークンに空白や制御文字は使えません。
+  ko: 세션 토큰에는 공백이나 제어 문자를 넣을 수 없습니다.
 sync_ui.error.token_required:
   zh-CN: "请填写 GitHub 的个人访问令牌。"
   en: "Enter a GitHub personal access token."
@@ -1158,11 +1182,11 @@ sync_ui.error.s3_network:
   ja: S3 サービスに接続できません：%{message}
   ko: "S3 서비스에 연결할 수 없습니다: %{message}"
 sync_ui.error.s3_auth_failed:
-  zh-CN: "访问密钥 ID 或秘密访问密钥不正确，或没有读写这个桶的权限。"
-  en: "The access key ID or secret access key is wrong, or the key cannot read and write this bucket."
-  zh-TW: "存取金鑰 ID 或秘密存取金鑰不正確，或沒有讀寫這個儲存貯體的權限。"
-  ja: アクセスキー ID またはシークレットアクセスキーが正しくないか、このバケットを読み書きする権限がありません。
-  ko: 액세스 키 ID 또는 비밀 액세스 키가 올바르지 않거나 이 버킷을 읽고 쓸 권한이 없습니다.
+  zh-CN: "访问密钥、会话令牌不正确或已过期，或没有读写这个桶的权限。"
+  en: "The access key or session token is wrong or expired, or the key cannot read and write this bucket."
+  zh-TW: "存取金鑰、工作階段權杖不正確或已過期，或沒有讀寫這個儲存貯體的權限。"
+  ja: アクセスキーまたはセッショントークンが正しくないか期限切れであるか、このバケットを読み書きする権限がありません。
+  ko: 액세스 키 또는 세션 토큰이 올바르지 않거나 만료되었거나, 이 버킷을 읽고 쓸 권한이 없습니다.
 sync_ui.error.s3_redirected:
   zh-CN: "S3 服务要求改用终端节点 %{location}（%{status}），区域或终端节点可能不对。"
   en: "The S3 service asks to use the endpoint %{location} (%{status}); the region or endpoint may be wrong."

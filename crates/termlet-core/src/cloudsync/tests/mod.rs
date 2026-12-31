@@ -84,6 +84,7 @@ impl Dev {
         SetupInput {
             target: SyncTarget::Folder { path: dir.into() },
             credential: SecretString::default(),
+            session_token: SecretString::default(),
             password: SecretString::new(password),
             device_name: "dev".into(),
         }

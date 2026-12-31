@@ -43,11 +43,13 @@ const ALL_KEYS: [&str; 6] = [
 /// 加密同步密码时的附加数据。
 const SECRETS_AAD: &[u8] = b"termlet:sync:v1:secrets";
 
-/// 同步密码与同步位置的凭据（WebDAV 密码、S3 的秘密访问密钥、GitHub 的个人访问令牌）。
+/// 同步密码与同步位置的凭据（WebDAV 密码、S3 的秘密访问密钥与可选的会话令牌、GitHub 的个人访问令牌）。
 #[derive(Clone)]
 pub(crate) struct Secrets {
     pub password: SecretString,
     pub credential: SecretString,
+    /// S3 临时凭据的会话令牌（`X-Amz-Security-Token`）；留空表示不使用
+    pub session_token: SecretString,
 }
 
 impl std::fmt::Debug for Secrets {
@@ -62,6 +64,8 @@ struct SecretsWire {
     password: String,
     #[serde(default)]
     webdav_password: String,
+    #[serde(default)]
+    session_token: String,
 }
 
 /// 本机写到云端的记录，用来发现写入丢失：`at` 是上次写入时同步文件中本机的 `lastSync`，`keys` 是各记录最后一次
@@ -130,6 +134,7 @@ pub(crate) fn load(store: &Store) -> Result<(SyncConfig, Secrets), SyncError> {
     let secrets = Secrets {
         password: SecretString::new(wire.password),
         credential: SecretString::new(wire.webdav_password),
+        session_token: SecretString::new(wire.session_token),
     };
     Ok((config, secrets))
 }
@@ -154,6 +159,12 @@ pub(crate) fn save_setup(
     plain.push_str(&Zeroizing::new(serde_json::to_string(
         secrets.credential.expose(),
     )?));
+    if !secrets.session_token.is_empty() {
+        plain.push_str(",\"session_token\":");
+        plain.push_str(&Zeroizing::new(serde_json::to_string(
+            secrets.session_token.expose(),
+        )?));
+    }
     plain.push('}');
     let blob = store.vault().seal(SECRETS_AAD, plain.as_bytes())?;
     let config = serde_json::to_vec(config)?;

@@ -117,6 +117,7 @@ struct FormValues {
     prefix: String,
     access_key: String,
     secret_key: String,
+    session_token: String,
     path_style: bool,
     token: String,
     gist_id: String,
@@ -246,9 +247,14 @@ fn build_input(values: &FormValues, require_confirm: bool) -> Result<SetupInput,
         TargetKind::Gist => values.token.trim().to_string(),
         TargetKind::Folder => String::new(),
     };
+    let session_token = match values.kind {
+        TargetKind::S3 => values.session_token.trim().to_string(),
+        _ => String::new(),
+    };
     Ok(SetupInput {
         target,
         credential: SecretString::new(credential),
+        session_token: SecretString::new(session_token),
         password: SecretString::new(values.password.clone()),
         device_name: device_name.into(),
     })
@@ -315,6 +321,7 @@ pub(crate) struct SyncPage {
     prefix: Entity<InputState>,
     access_key: Entity<InputState>,
     secret_key: Entity<InputState>,
+    session_token: Entity<InputState>,
     path_style: bool,
     token: Entity<InputState>,
     gist_id: Entity<InputState>,
@@ -428,6 +435,13 @@ impl SyncPage {
             cx,
         );
         let secret_key = text(String::new(), SharedString::default(), true, window, cx);
+        let session_token = text(
+            String::new(),
+            t!("sync_ui.form.session_token_placeholder"),
+            true,
+            window,
+            cx,
+        );
         let token = text(String::new(), SharedString::default(), true, window, cx);
         let gist_id = text(
             prefill.gist_id,
@@ -477,6 +491,7 @@ impl SyncPage {
             &prefix,
             &access_key,
             &secret_key,
+            &session_token,
             &token,
             &gist_id,
             &password,
@@ -511,6 +526,7 @@ impl SyncPage {
             prefix,
             access_key,
             secret_key,
+            session_token,
             path_style: prefill.path_style,
             token,
             gist_id,
@@ -559,6 +575,7 @@ impl SyncPage {
             prefix: value(&self.prefix),
             access_key: value(&self.access_key),
             secret_key: value(&self.secret_key),
+            session_token: value(&self.session_token),
             path_style: self.path_style,
             token: value(&self.token),
             gist_id: value(&self.gist_id),
@@ -588,12 +605,13 @@ impl SyncPage {
     }
 
     /// 输入了秘密的框（完成、取消设置时清空，不留在表单里）。
-    fn secret_inputs(&self) -> [&Entity<InputState>; 5] {
+    fn secret_inputs(&self) -> [&Entity<InputState>; 6] {
         [
             &self.password,
             &self.confirm,
             &self.webdav_password,
             &self.secret_key,
+            &self.session_token,
             &self.token,
         ]
     }
@@ -1336,6 +1354,17 @@ impl SyncPage {
                 .into_any_element(),
         ))
         .child(
+            field()
+                .label(t!("sync_ui.form.session_token"))
+                .description(prose(t!("sync_ui.form.session_token_hint")))
+                .child(
+                    Input::new(&self.session_token)
+                        .id("sync-s3-session-token")
+                        .mask_toggle()
+                        .disabled(busy),
+                ),
+        )
+        .child(
             field().child(
                 v_flex()
                     .gap_1()
@@ -2030,6 +2059,7 @@ mod tests {
             Some(FormError::SecretKeyRequired)
         );
         v.secret_key = " secret ".into();
+        v.session_token = "  sts-token  ".into();
         v.prefix = " /team/ ".into();
         v.path_style = true;
         v.allow_http = true;
@@ -2047,6 +2077,14 @@ mod tests {
             }
         );
         assert_eq!(input.credential.expose(), "secret", "只带 S3 的密钥");
+        assert_eq!(
+            input.session_token.expose(),
+            "sts-token",
+            "会话令牌去首尾空白"
+        );
+        // 切到其他同步位置时不带出 S3 的会话令牌
+        v.kind = TargetKind::Folder;
+        assert!(build_input(&v, false).unwrap().session_token.is_empty());
     }
 
     #[test]

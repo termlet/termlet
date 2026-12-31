@@ -25,6 +25,8 @@ pub(crate) struct FakeS3 {
     pub ignore_conditions: bool,
     /// 带条件写入时返回 501（明确不支持条件写入的服务）
     pub reject_conditions: bool,
+    /// 需要临时凭据会话令牌（`x-amz-security-token`）：必须随请求发送且参与签名
+    pub expected_session_token: Option<String>,
     pub puts: usize,
     /// 签名核对失败的次数
     pub bad_signatures: usize,
@@ -42,7 +44,7 @@ fn error(status: u16, code: &str) -> Response {
 }
 
 /// 按收到的请求重新计算签名（与客户端是否签了真正发出的内容核对）。
-fn verify(r: &Request, body: &[u8]) -> Result<(), Response> {
+fn verify(r: &Request, body: &[u8], expected_token: Option<&str>) -> Result<(), Response> {
     let Some(auth) = r.header("authorization") else {
         return Err(error(403, "AccessDenied"));
     };
@@ -70,6 +72,12 @@ fn verify(r: &Request, body: &[u8]) -> Result<(), Response> {
     let host = r.header("host").unwrap_or_default();
     let url = Url::parse(&format!("http://{host}{}", r.path)).unwrap();
     let names: Vec<&str> = signed.split(';').collect();
+    if let Some(expected) = expected_token
+        && (r.header("x-amz-security-token") != Some(expected)
+            || !names.contains(&"x-amz-security-token"))
+    {
+        return Err(error(403, "InvalidToken"));
+    }
     let values: Vec<(String, String)> = names
         .iter()
         .map(|n| (n.to_string(), r.header(n).unwrap_or_default().to_string()))
@@ -113,7 +121,8 @@ pub(crate) fn s3_server() -> (Arc<Mutex<FakeS3>>, Server) {
     let shared = state.clone();
     let server = serve(move |r| {
         let mut s = shared.lock().unwrap();
-        if let Err(response) = verify(r, &r.body) {
+        let expected_token = s.expected_session_token.clone();
+        if let Err(response) = verify(r, &r.body, expected_token.as_deref()) {
             s.bad_signatures += 1;
             return response;
         }
@@ -194,6 +203,7 @@ fn s3_input(base: &str, device: &str) -> SetupInput {
     SetupInput {
         target: s3_target(base, "team/termlet"),
         credential: SecretString::new(SECRET_KEY),
+        session_token: SecretString::default(),
         password: SecretString::new(PASSWORD),
         device_name: device.into(),
     }
@@ -201,7 +211,7 @@ fn s3_input(base: &str, device: &str) -> SetupInput {
 
 fn backend(base: &str, secret: &str) -> S3 {
     let l = normalize(base, "", BUCKET, "p", ACCESS_KEY, true, true).unwrap();
-    S3::new(&l, SecretString::new(secret)).unwrap()
+    S3::new(&l, SecretString::new(secret), SecretString::default()).unwrap()
 }
 
 const OBJECT: &str = "/termlet/p/termlet-sync.tlsync";
@@ -253,7 +263,7 @@ fn s3_backend() {
     assert_eq!(block_on(wrong.get()).unwrap_err(), SyncError::AuthFailed);
     assert_eq!(block_on(wrong.check()).unwrap_err(), SyncError::AuthFailed);
     let l = normalize(&server.base, "", "nope", "", ACCESS_KEY, true, true).unwrap();
-    let missing = S3::new(&l, SecretString::new(SECRET_KEY)).unwrap();
+    let missing = S3::new(&l, SecretString::new(SECRET_KEY), SecretString::default()).unwrap();
     assert_eq!(
         block_on(missing.check()).unwrap_err(),
         SyncError::invalid("bucket", "not_found")
@@ -362,6 +372,59 @@ fn sync_over_s3() {
     assert_eq!(s3.lock().unwrap().bad_signatures, 0);
 }
 
+#[test]
+fn sync_over_s3_with_session_token() {
+    const TOKEN: &str = "IQoJb3JpZ2luX2VjECQ/termlet-temp-session==";
+    let (s3, server) = s3_server();
+    s3.lock().unwrap().expected_session_token = Some(TOKEN.into());
+
+    let (a, b) = (Dev::new(), Dev::new());
+    let h = a.add_host("sts-web", "10.0.0.9", "pw");
+
+    // 没填或填错会话令牌：认证失败
+    assert_eq!(
+        block_on(a.sync.setup(s3_input(&server.base, "a"))).unwrap_err(),
+        SyncError::AuthFailed
+    );
+    let mut wrong_tok = s3_input(&server.base, "a");
+    wrong_tok.session_token = SecretString::new("wrong-token");
+    assert_eq!(
+        block_on(a.sync.setup(wrong_tok)).unwrap_err(),
+        SyncError::AuthFailed
+    );
+
+    // 带正确会话令牌（允许首尾空白）：通过检查、保存并同步；不出现在明文 sync.config 中
+    s3.lock().unwrap().bad_signatures = 0;
+    let mut with_tok = s3_input(&server.base, "a");
+    with_tok.session_token = SecretString::new(format!("  {TOKEN}  "));
+    block_on(a.sync.setup(with_tok)).unwrap();
+    let raw_config = a
+        .store()
+        .database()
+        .meta("sync.config")
+        .unwrap()
+        .expect("sync.config");
+    assert!(
+        !String::from_utf8_lossy(&raw_config).contains(TOKEN),
+        "会话令牌不应明文存于 sync.config"
+    );
+    a.sync();
+
+    // 模拟重启（新建 CloudSync 读库中的加密 secrets）：照常同步
+    let restarted = CloudSync::new(a.store().clone(), None);
+    a.add_host("sts-db", "10.0.0.10", "pw2");
+    block_on(restarted.sync_now()).unwrap();
+
+    let mut b_in = s3_input(&server.base, "b");
+    b_in.session_token = SecretString::new(TOKEN);
+    let info = block_on(b.sync.setup(b_in)).unwrap();
+    assert!(info.exists && info.counts.hosts == 2, "{info:?}");
+    b.sync();
+    assert_eq!(b.names(), ["sts-db", "sts-web"]);
+    assert_eq!(b.password(&h).as_deref(), Some("pw"));
+    assert_eq!(s3.lock().unwrap().bad_signatures, 0);
+}
+
 // 真实的 S3 兼容服务（可选）：设置 TERMLET_TEST_S3（终端节点）、TERMLET_TEST_S3_BUCKET（已建好的桶）、
 // TERMLET_TEST_S3_KEY、TERMLET_TEST_S3_SECRET 时运行，否则跳过。例如用 Docker 起 MinIO：
 // `docker run -d --name termlet-sync-minio -p 127.0.0.1:19000:9000 -e MINIO_ROOT_USER=termlet
@@ -389,9 +452,11 @@ fn real_s3_server() {
         path_style: true,
         allow_http: true,
     };
+    let session_token = std::env::var("TERMLET_TEST_S3_SESSION_TOKEN").unwrap_or_default();
     let input = |device: &str| SetupInput {
         target: target.clone(),
         credential: SecretString::new(secret.as_str()),
+        session_token: SecretString::new(session_token.as_str()),
         password: SecretString::new(PASSWORD),
         device_name: device.into(),
     };
@@ -424,7 +489,12 @@ fn real_s3_server() {
     assert_eq!(b.names(), ["a2", "b2", "web-b"]);
     // 条件写入：旧的 ETag、新建时已存在
     let l = normalize(&endpoint, &region, &bucket, &prefix, &key, true, true).unwrap();
-    let s3 = S3::new(&l, SecretString::new(secret.as_str())).unwrap();
+    let s3 = S3::new(
+        &l,
+        SecretString::new(secret.as_str()),
+        SecretString::new(session_token.as_str()),
+    )
+    .unwrap();
     let Fetch::Found { etag, .. } = block_on(s3.get()).unwrap() else {
         panic!("应有同步文件")
     };
