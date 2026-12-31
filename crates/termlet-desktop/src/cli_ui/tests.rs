@@ -957,6 +957,117 @@ fn mcp_http_lan_without_an_address(cx: &mut TestAppContext) {
     .unwrap();
 }
 
+// 设置页开着时解锁或重置保险库：HTTP 面板自动重读本机与局域网令牌，状态从锁定切到可用（重置后切到丢失并收起明文）
+#[gpui_kit::test]
+fn mcp_http_reloads_tokens_when_vault_changes(cx: &mut TestAppContext) {
+    use termlet_core::cli::http::token;
+    use termlet_core::db::Database;
+    use termlet_core::secret::SecretString;
+    use termlet_core::store::Store;
+    use termlet_core::vault::{MemoryKeyStore, Vault};
+
+    let tmp = TempDir::new("mcp-vault-reload");
+    let db_path = tmp.0.join("termlet.db");
+    // 先用临时数据库设置主密码并生成两把加密令牌，再重新以锁定态打开同一份数据库
+    let (local_tok, lan_tok) = {
+        let db = Database::open(&db_path, &tmp.0).unwrap();
+        let vault = Vault::open(&db, Box::new(MemoryKeyStore::unavailable())).unwrap();
+        vault
+            .set_new_password(&db, &SecretString::new("master pw 1"))
+            .unwrap();
+        let temp = Store::open(db, vault).unwrap();
+        let local = token::regenerate(&temp, TokenKind::Local)
+            .unwrap()
+            .expose()
+            .to_string();
+        let lan = token::regenerate(&temp, TokenKind::Lan)
+            .unwrap()
+            .expose()
+            .to_string();
+        (local, lan)
+    };
+    let db = Database::open(&db_path, &tmp.0).unwrap();
+    let locked = Vault::open(&db, Box::new(MemoryKeyStore::default())).unwrap();
+
+    let env = CliEnv::at(Some(tmp.0.join("Termlet.exe")), Some(tmp.0.join("home")));
+    cx.executor().allow_parking();
+    cx.update(gpui_kit::init);
+    cx.update(crate::init);
+    cx.update(move |cx| AppState::install_in_memory_store(db, locked, false, cx));
+    cx.update(|cx| cx.set_reduce_motion(true));
+
+    let mut local_settings = http_local(true, true);
+    local_settings.cli.http.scope = HttpScope::Lan;
+    let settings = Settings::default();
+    let (handle, harness) = crate::testkit::open_window(
+        cx,
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1024.), px(3200.)),
+            ))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| Harness {
+                page: Some(cx.new(|cx| {
+                    let mut page = CliPage::with_env(&settings, &local_settings, env, window, cx);
+                    page.access_open = true;
+                    page
+                })),
+            })
+        },
+    )
+    .expect("打开测试窗口");
+    cx.run_until_parked();
+    let page = cx.read(|cx| harness.read(cx).page.clone()).unwrap();
+    let http = cx.read(|cx| page.read(cx).mcp.read(cx).http.clone());
+
+    // 保险库未解锁时：两个令牌均显示为 Locked，不能复制
+    poll_until(cx, "初始读出锁定态", |cx| {
+        cx.read(|cx| {
+            matches!(http.read(cx).token, TokenState::View(TokenView::Locked))
+                && matches!(http.read(cx).lan_token, TokenState::View(TokenView::Locked))
+        })
+    });
+    assert!(
+        cx.read(|cx| http.read(cx).token_for_copy(TokenKind::Local))
+            .is_none()
+    );
+
+    // 设置页保持打开，此时解锁保险库：收到 VaultChanged 后自动重读出两把令牌
+    cx.update(|cx| {
+        AppState::store(cx)
+            .unlock_vault(&SecretString::new("master pw 1"))
+            .unwrap();
+    });
+    poll_until(cx, "解锁后自动重读令牌", |cx| {
+        cx.read(|cx| {
+            http.read(cx).token_for_copy(TokenKind::Local).as_deref() == Some(local_tok.as_str())
+                && http.read(cx).token_for_copy(TokenKind::Lan).as_deref() == Some(lan_tok.as_str())
+        })
+    });
+
+    // 露出明文后重置保险库：自动收起明文并切到 Lost
+    cx.update(|cx| {
+        http.update(cx, |h, cx| {
+            h.revealed = true;
+            h.lan_revealed = true;
+            cx.notify();
+        });
+        AppState::store(cx).reset_vault(None).unwrap();
+    });
+    poll_until(cx, "重置后切为 Lost", |cx| {
+        cx.read(|cx| {
+            !http.read(cx).revealed
+                && !http.read(cx).lan_revealed
+                && matches!(http.read(cx).token, TokenState::View(TokenView::Lost))
+                && matches!(http.read(cx).lan_token, TokenState::View(TokenView::Lost))
+        })
+    });
+    let _ = handle;
+}
+
 #[gpui_kit::test]
 fn page_drafts_rules_and_validates(cx: &mut TestAppContext) {
     let tmp = TempDir::new("page");

@@ -236,7 +236,12 @@ impl AppState {
         Self::install_in_memory_store(db, vault, portable, cx);
     }
 
-    fn install_in_memory_store(db: Database, vault: Vault, portable: bool, cx: &mut App) {
+    pub(crate) fn install_in_memory_store(
+        db: Database,
+        vault: Vault,
+        portable: bool,
+        cx: &mut App,
+    ) {
         let store = Store::open(db, vault).expect("存储");
         // 界面语言由测试自己设定：保存设置时不切换（语言是进程全局的，会影响并行的其他测试）
         crate::appearance::assume_language(store.settings().appearance.language, cx);

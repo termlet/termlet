@@ -28,6 +28,7 @@ use termlet_core::cli::http::token;
 use termlet_core::cli::{HttpError, HttpStatus, TokenKind, TokenView};
 use termlet_core::model::{CliHttpSettings, HttpScope};
 use termlet_core::proto::mcp::{http_url, http_url_at};
+use termlet_core::store::StoreEvent;
 
 use crate::app_state::AppState;
 use crate::choice::{Choice, ChoiceState, choice_state, chosen};
@@ -138,6 +139,20 @@ impl HttpPanel {
                 cx.notify();
             }
         });
+        // 设置页开着时解锁或重置保险库：自动重读本机与局域网令牌
+        let vault_subscription = cx.subscribe(
+            &AppState::global(cx).store.clone(),
+            |this, _, event: &StoreEvent, cx| {
+                if matches!(event, StoreEvent::VaultChanged) {
+                    this.revealed = false;
+                    this.lan_revealed = false;
+                    if !this.busy {
+                        this.load_tokens(cx);
+                    }
+                    cx.notify();
+                }
+            },
+        );
         let mut status = HttpStatus::Off;
         let watch = crate::cli_bridge::subscribe_http(cx).map(|mut rx| {
             status = rx.borrow_and_update().clone();
@@ -171,7 +186,7 @@ impl HttpPanel {
             _watch: watch,
             _token: None,
             _lan: None,
-            _subscriptions: vec![subscription],
+            _subscriptions: vec![subscription, vault_subscription],
         };
         this.load_tokens(cx);
         match lan_addresses {
