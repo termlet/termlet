@@ -787,9 +787,25 @@ impl UsageReporter {
         self.finish_disable(generation);
     }
 
+    /// 当前的停用代次（每次 [`Self::disable_now`] 递增）：调度异步检查前捕获它并传给 [`Self::check_at`]，
+    /// 可拦截停用前已排队但尚未执行的旧任务。
+    pub fn generation(&self) -> u64 {
+        self.inner.generation.load(Ordering::SeqCst)
+    }
+
     /// 检查一次，满足条件时发送（见模块说明）。要在核心的运行时上执行（[`crate::runtime::spawn`]）。
-    pub async fn check(&self, input: CheckInput) -> Outcome {
-        if !input.enabled {
+    /// 调用当下立即捕获代次：若在真正轮询或发送前调用了 [`Self::disable_now`]，此次检查直接返回 [`Outcome::Disabled`]。
+    pub fn check(
+        &self,
+        input: CheckInput,
+    ) -> impl std::future::Future<Output = Outcome> + Send + '_ {
+        let expected = self.generation();
+        async move { self.check_at(input, expected).await }
+    }
+
+    /// 检查一次，仅当当前停用代次仍等于入队前捕获的 `expected` 时才发送。
+    pub async fn check_at(&self, input: CheckInput, expected: u64) -> Outcome {
+        if !input.enabled || self.generation() != expected {
             return Outcome::Disabled;
         }
         let route = match &self.inner.options.route {
@@ -819,7 +835,10 @@ impl UsageReporter {
         let _release = Release(&self.inner.busy);
 
         self.flush_pending_disable();
-        let generation = self.inner.generation.load(Ordering::SeqCst);
+        let generation = self.generation();
+        if generation != expected {
+            return Outcome::Disabled;
+        }
         let state = self.state();
         // 上次发送比今天晚（时钟往回调过）时按今天还没发处理
         if state.is_some_and(|s| s.last_sent == today) {
@@ -832,6 +851,9 @@ impl UsageReporter {
                 None => return Outcome::Paused,
             },
         };
+        if self.generation() != expected {
+            return Outcome::Disabled;
+        }
         let (features, recorded) = self.features_to_send();
         let crashes = self.crashes_to_send();
         let extras = self.extras(crashes.as_ref());

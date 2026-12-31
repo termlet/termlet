@@ -1726,3 +1726,45 @@ fn turning_it_off_clears_the_crash_marks() {
     }
     usage.set_collecting(false);
 }
+
+// R4：关闭使用统计前已排队（尚未执行）的旧检查任务，在停用与清理之后执行不得发送请求也不得重建 usage.json；
+// 之后重新打开的新检查任务照常发送。
+#[test]
+fn queued_check_before_disable_stays_off_and_fresh_check_after_reenable_sends() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, requests) = receiver(vec![204]);
+    let usage = reporter(&dir, url);
+    usage.set_collecting(true);
+
+    // 模拟桌面端在关开关前已构造并排队的检查（包括 check 未来体与显式 check_at 代次两种路径）
+    let stale_generation = usage.generation();
+    let queued = usage.check(input(noon(date(2026, 12, 30))));
+
+    let generation = usage.disable_now();
+    usage.finish_disable(generation);
+
+    assert_eq!(rt().block_on(queued), Outcome::Disabled);
+    assert_eq!(
+        rt().block_on(usage.check_at(input(noon(date(2026, 12, 30))), stale_generation)),
+        Outcome::Disabled
+    );
+    assert!(
+        requests.try_recv().is_err(),
+        "停用前排队的旧任务不得发出请求"
+    );
+    assert!(
+        state_file(&dir).is_none(),
+        "停用前排队的旧任务不得重建 usage.json"
+    );
+
+    // 重新开启后的新任务捕获新代次，正常发送
+    usage.set_collecting(true);
+    let fresh_generation = usage.generation();
+    assert!(matches!(
+        rt().block_on(usage.check_at(input(noon(date(2026, 12, 30))), fresh_generation)),
+        Outcome::Sent(_)
+    ));
+    assert!(requests.try_recv().is_ok());
+    assert!(state_file(&dir).is_some());
+    usage.set_collecting(false);
+}

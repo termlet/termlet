@@ -168,8 +168,10 @@ pub(crate) fn check(cx: &mut App) {
         now_ms,
     };
     let reporter = ui.reporter.clone();
+    // 入队前捕获代次：若真正执行前用户关闭了使用统计，旧任务直接放弃而不发送也不重建 usage.json
+    let generation = reporter.generation();
     drop(termlet_core::runtime::spawn(async move {
-        let outcome = reporter.check(input).await;
+        let outcome = reporter.check_at(input, generation).await;
         tracing::debug!(?outcome, "检查使用统计");
     }));
 }
