@@ -445,12 +445,14 @@ struct Cipher(Zeroizing<[u8; 48]>);
 impl Cipher {
     fn new(password: &str, fingerprint: &str) -> Self {
         let mut material = Zeroizing::new([0u8; 48]);
-        pbkdf2::pbkdf2_hmac::<Sha3_512>(
+        // sha3 0.12 改用 sponge-cursor、不再实现 CoreProxy/EagerHash，PBKDF2 改用 hmac::SimpleHmac
+        pbkdf2::pbkdf2::<hmac::SimpleHmac<Sha3_512>>(
             password.as_bytes(),
             fingerprint.as_bytes(),
             ROUNDS,
             &mut material[..],
-        );
+        )
+        .expect("HMAC accepts keys of any length");
         Self(material)
     }
 

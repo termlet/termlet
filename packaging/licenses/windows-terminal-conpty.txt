@@ -2,19 +2,19 @@
 Source and license of the ConPTY files shipped with Termlet for Windows (conpty.dll, OpenConsole.exe)
 
 Termlet 的 Windows 安装包与便携版在 Termlet.exe 旁边附带微软的 conpty.dll 与 OpenConsole.exe，原样取自 NuGet 包
-Microsoft.Windows.Console.ConPTY 1.25.261109001（对应 Windows Terminal v1.25.3131.0），没有改动。本地终端经它们
+Microsoft.Windows.Console.ConPTY 1.25.261218001（对应 Windows Terminal v1.25.3521.0），没有改动。本地终端经它们
 运行，比 Windows 自带的 ConPTY 新；删掉这两个文件则改用 Windows 自带的。它们以 MIT 许可发布，源码在
-https://github.com/microsoft/terminal 。下面是该项目在 v1.25.3131.0 标签的 LICENSE 与 NOTICE.md 全文。
+https://github.com/microsoft/terminal 。下面是该项目在 v1.25.3521.0 标签的 LICENSE 与 NOTICE.md 全文。
 
 The Windows installer and portable package of Termlet ship Microsoft's conpty.dll and OpenConsole.exe next to
-Termlet.exe, taken unmodified from the NuGet package Microsoft.Windows.Console.ConPTY 1.25.261109001 (Windows
-Terminal v1.25.3131.0). Local terminals run through them instead of the older ConPTY built into Windows; delete
+Termlet.exe, taken unmodified from the NuGet package Microsoft.Windows.Console.ConPTY 1.25.261218001 (Windows
+Terminal v1.25.3521.0). Local terminals run through them instead of the older ConPTY built into Windows; delete
 the two files to use the built-in one. They are released under the MIT License; the source code is at
 https://github.com/microsoft/terminal. Below are the full LICENSE and NOTICE.md of that project at tag
-v1.25.3131.0.
+v1.25.3521.0.
 
-https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261109001
-https://github.com/microsoft/terminal/tree/v1.25.3131.0
+https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261218001
+https://github.com/microsoft/terminal/tree/v1.25.3521.0
 
 ==============================================================================
 LICENSE

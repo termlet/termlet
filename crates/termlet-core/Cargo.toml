@@ -45,7 +45,7 @@ cbc.workspace = true
 pbkdf2.workspace = true
 # WindTerm 导入：解开保存的密码（PBKDF2-HMAC-SHA3-512、AES-256-CBC）；与 cbc、pbkdf2 用同一套接口，都已在依赖树中
 aes = "0.9"
-sha3 = "0.11"
+sha3 = "0.12"
 regex.workspace = true
 chrono.workspace = true
 encoding_rs.workspace = true

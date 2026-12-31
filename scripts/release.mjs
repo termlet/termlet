@@ -271,32 +271,32 @@ const LICENSE_FILES = [
  * files：各架构要取的文件，[包中的位置, 文件名, SHA-256]
  */
 const CONPTY = {
-  version: '1.25.261109001',
-  // nupkg 的 SHA-256（nuget.org 记录的 SHA-512 是 wA6Fbai2mUlsF2J+pmtWEoRTHiAisIGobFxJ9u4r9XFEug9JnOn0zucPLIb/ez93Jm4JUXr8pj+XAswWZpzLXg==）
-  sha256: '3d77f535df848e44225c2a8912ac844fecb23f3057732b639f3034b587496f09',
+  version: '1.25.261218001',
+  // nupkg 的 SHA-256（nuget.org 记录的 SHA-512 是 1qE3NT/DoiVqTCjLiorAA96ZzGf1q5mHV1epbpf3TvqTiMwi5Vm2UlDg/SJJT43NWSQdmJIrLg2Ra+B9A/T1aQ==）
+  sha256: '86e2d70f26646b6d717471d31d3c66651de9c2d96fd3e893a798e1682c9054ed',
   files: {
     x64: [
       [
         'runtimes/win-x64/native/conpty.dll',
         'conpty.dll',
-        'e971856f89748dc3b458125e9afdd79b5e9574a7c937676116d3cbbd3b71f492',
+        '0942fb3251d93a0da10fdb14a67addd841ed884fa2e3198edebcf11a226d6a12',
       ],
       [
         'build/native/runtimes/x64/OpenConsole.exe',
         'OpenConsole.exe',
-        'b17e48b07ef153b420f0a6e178bacd31fb4c3390e21ae746586213fc0719a775',
+        'df8593637a0609b291633c5652bdf887b3d7375c2e68194f56a6593525744980',
       ],
     ],
     arm64: [
       [
         'runtimes/win-arm64/native/conpty.dll',
         'conpty.dll',
-        '3608cef830a1c4fbbf3981594ad3f64ebe2df6db98fe43a48a4ca7d2875d8959',
+        'd062c80c15ac6ddf588e87ea0a1c7932b2105d59645c3b7459a24ea8d7236eba',
       ],
       [
         'build/native/runtimes/arm64/OpenConsole.exe',
         'OpenConsole.exe',
-        'c04334f450b5731930b63a28ac4da8a058367242dbcf2fb9b323ea25e5a23252',
+        '21188193fb0927959b3d52dcb0cf9d45a2ed02a86dab88c8bd807dd9a3f39cad',
       ],
     ],
   },
