@@ -147,9 +147,9 @@ impl TerminalPanel {
         cx.notify();
     }
 
-    /// 录制中且窗口可见时每秒刷新一次 Tab 上的时长，窗口不可见或录制结束时停掉计时任务。
+    /// 录制中且窗口在前台可见时每秒刷新一次 Tab 上的时长，窗口不可见、进入后台或录制结束时停掉计时任务。
     pub(super) fn sync_record_clock(&mut self, cx: &mut Context<Self>) {
-        if !(self.window_visible && self.tap.recording().is_some()) {
+        if !(self.window_foreground() && self.tap.recording().is_some()) {
             self._record_clock = None;
             return;
         }
@@ -160,7 +160,7 @@ impl TerminalPanel {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let keep = this.update(cx, |this, cx| {
-                    let keep = this.window_visible && this.tap.recording().is_some();
+                    let keep = this.window_foreground() && this.tap.recording().is_some();
                     if keep {
                         cx.notify();
                     } else {

@@ -54,7 +54,7 @@ use crate::prose::prose;
 use crate::scrolling::TrackedScroll as _;
 use crate::sftp::list_model::visible_name;
 use crate::t;
-use crate::terminal_panel::TerminalPanel;
+use crate::terminal_panel::{SampleWatch, TerminalPanel};
 
 /// 这一页显示时另读补充信息与进程列表的间隔（上一次的进程读数比它的两倍还早时不拿来算 CPU）。
 pub(super) const INTERVAL: Duration = Duration::from_secs(10);
@@ -126,6 +126,8 @@ pub(super) struct OverviewPage {
     cursor: Option<u32>,
     /// 鼠标停在哪条曲线上（曲线的 ID）与指针下的时刻
     chart_hover: Option<(&'static str, i64)>,
+    /// 面板概览页显示中时让终端在每次新样本到来时都通知以推进历史曲线
+    _sample_watch: Option<SampleWatch>,
     _cpu_retry: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -184,6 +186,7 @@ impl OverviewPage {
             scroll: ScrollHandle::new(),
             cursor: None,
             chart_hover: None,
+            _sample_watch: None,
             _cpu_retry: None,
             _subscriptions: subscriptions,
         }
@@ -255,6 +258,15 @@ impl OverviewPage {
     pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if shared::activate(self, active, cx) && active {
             self.cpu_retried = false;
+        }
+        if self.layout == Layout::Panel {
+            if active && self._sample_watch.is_none() {
+                if let Some(terminal) = self.context.terminal.upgrade() {
+                    self._sample_watch = Some(terminal.update(cx, |t, _| t.watch_samples()));
+                }
+            } else if !active {
+                self._sample_watch = None;
+            }
         }
         if !active {
             self._cpu_retry = None;

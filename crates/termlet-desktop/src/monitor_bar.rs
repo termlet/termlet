@@ -507,3 +507,228 @@ impl BarFit {
         .size_full()
     }
 }
+
+/// 状态条上资源部分的可见内容快照：相邻两次资源采样算出的快照相同时，状态条像素不变，可跳过重绘。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BarSnapshot {
+    kind: BarSnapshotKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum BarSnapshotKind {
+    Off,
+    Loading,
+    Unsupported,
+    SingleChannel,
+    Items(Vec<ShownResource>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ShownResource {
+    Usage {
+        item: BarItem,
+        level: Level,
+        alert: bool,
+        mount: Option<SharedString>,
+        text: String,
+        meter: Option<u8>,
+    },
+    Net {
+        rx: String,
+        tx: String,
+        spark: Option<Vec<Option<u8>>>,
+    },
+    Load {
+        level: Level,
+        alert: bool,
+        text: String,
+    },
+}
+
+/// 网速小柱每格的像素高度级别（`h_3` 为 0.75rem ≈ 12px，`min_h_0p5` 为 1/6 高度 ≈ 2px）。
+/// 空闲时极低流量都被压在底线（2），不会因几字节的抖动反复触发重绘。
+fn quantize_spark(bars: &[Option<f32>]) -> Vec<Option<u8>> {
+    bars.iter()
+        .map(|bar| bar.map(|v| (v * 12.).round().clamp(2., 12.) as u8))
+        .collect()
+}
+
+/// 算出状态条上资源部分当前的可见快照（按当前样式与 [`Fit`] 只计实际画出来的项与进度条/小柱）。
+pub fn resource_snapshot(
+    show_latency: bool,
+    resources: &Resources,
+    levels: Levels,
+    history: &History,
+    style: MonitorBar,
+    fit: Fit,
+) -> BarSnapshot {
+    let kind = match resources {
+        Resources::Off => BarSnapshotKind::Off,
+        Resources::Sampling(None) => BarSnapshotKind::Loading,
+        Resources::Unsupported => BarSnapshotKind::Unsupported,
+        Resources::SingleChannel => BarSnapshotKind::SingleChannel,
+        Resources::Sampling(Some(_)) => {
+            let max_items = fit.count.saturating_sub(usize::from(show_latency));
+            let meters = fit.meters && style == MonitorBar::Full;
+            let shown = items(None, resources, levels, history, style)
+                .into_iter()
+                .take(max_items)
+                .filter_map(|view| match view.content {
+                    Content::Latency(_) => None,
+                    Content::Usage { mount, value, .. } => Some(ShownResource::Usage {
+                        item: view.item,
+                        level: view.level,
+                        alert: view.alert,
+                        mount,
+                        text: whole_percent(value),
+                        meter: meters.then(|| value.unwrap_or(0.).clamp(0., 100.).round() as u8),
+                    }),
+                    Content::Net { rx, tx, spark } => Some(ShownResource::Net {
+                        rx: short_rate(rx),
+                        tx: short_rate(tx),
+                        spark: meters.then(|| quantize_spark(&spark)),
+                    }),
+                    Content::Load { load, cores } => Some(ShownResource::Load {
+                        level: view.level,
+                        alert: view.alert,
+                        text: load_text(load, cores),
+                    }),
+                })
+                .collect();
+            BarSnapshotKind::Items(shown)
+        }
+    };
+    BarSnapshot { kind }
+}
+
+#[cfg(test)]
+mod tests {
+    use termlet_core::monitor::{Disk, Sample};
+
+    use super::*;
+
+    fn sample(at: i64, cpu: f64, mem_pct: u64, disk_pct: u64, rate: f64, load: f64) -> Sample {
+        Sample {
+            at,
+            cpu: Some(cpu),
+            iowait: None,
+            steal: None,
+            cores: 4,
+            mem_used: mem_pct * 1024,
+            mem_total: 100 * 1024,
+            swap_used: 0,
+            swap_total: 0,
+            load: [load, load, load],
+            disks: vec![Disk {
+                filesystem: "/dev/vda1".into(),
+                mount: "/".into(),
+                used: disk_pct * 1024,
+                total: 100 * 1024,
+            }],
+            rx_rate: Some(rate),
+            tx_rate: Some(rate),
+            per_core: Vec::new(),
+            uptime: 3600.,
+            net: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn snapshot_matches_when_visible_bar_is_unchanged_and_differs_on_visible_change() {
+        let full_fit = Fit {
+            count: usize::MAX,
+            meters: true,
+        };
+        let mut history = History::default();
+        let mut levels = Levels::default();
+        // 先填满 10 格网速小柱（均为低流量空闲平线）
+        for i in 0..SPARK_SLOTS {
+            let s = sample((i as i64 + 1) * 3000, 1.1, 20, 30, 120., 0.05);
+            levels.update(&s);
+            history.push(&s);
+        }
+        let s1 = sample(33_000, 1.1, 20, 30, 120., 0.05);
+        levels.update(&s1);
+        history.push(&s1);
+        let snap1 = resource_snapshot(
+            true,
+            &Resources::Sampling(Some(Box::new(s1))),
+            levels,
+            &history,
+            MonitorBar::Full,
+            full_fit,
+        );
+
+        // 微小抖动（CPU 1.1 -> 1.4 仍显示 1%，网速 120 -> 140 仍显示 0.1K 且小柱仍在底线）
+        let s2 = sample(36_000, 1.4, 20, 30, 140., 0.05);
+        levels.update(&s2);
+        history.push(&s2);
+        let snap2 = resource_snapshot(
+            true,
+            &Resources::Sampling(Some(Box::new(s2))),
+            levels,
+            &history,
+            MonitorBar::Full,
+            full_fit,
+        );
+        assert_eq!(snap1, snap2, "可见读数与小柱都未变时快照相同");
+
+        // CPU 跨过整数位（1% -> 2%）：快照变化
+        let s3 = sample(39_000, 2.0, 20, 30, 140., 0.05);
+        levels.update(&s3);
+        history.push(&s3);
+        let snap3 = resource_snapshot(
+            true,
+            &Resources::Sampling(Some(Box::new(s3.clone()))),
+            levels,
+            &history,
+            MonitorBar::Full,
+            full_fit,
+        );
+        assert_ne!(snap2, snap3, "显示的整数百分比变化时快照不同");
+
+        // 精简样式不显示网速与正常负载：只改网速和正常负载时快照不变
+        let s4 = sample(42_000, 2.0, 20, 30, 50_000., 0.25);
+        let compact_a = resource_snapshot(
+            true,
+            &Resources::Sampling(Some(Box::new(s3.clone()))),
+            levels,
+            &history,
+            MonitorBar::Compact,
+            full_fit,
+        );
+        let compact_b = resource_snapshot(
+            true,
+            &Resources::Sampling(Some(Box::new(s4))),
+            levels,
+            &history,
+            MonitorBar::Compact,
+            full_fit,
+        );
+        assert_eq!(compact_a, compact_b, "精简样式下未显示的项变化不触发重绘");
+
+        // 窄窗口只显示延迟 + CPU + 内存（count = 3）：后面被收起的负载变化时快照不变
+        let narrow = Fit {
+            count: 3,
+            meters: false,
+        };
+        let s5 = sample(45_000, 2.0, 20, 30, 140., 0.99);
+        let narrow_a = resource_snapshot(
+            true,
+            &Resources::Sampling(Some(Box::new(s3))),
+            levels,
+            &history,
+            MonitorBar::Full,
+            narrow,
+        );
+        let narrow_b = resource_snapshot(
+            true,
+            &Resources::Sampling(Some(Box::new(s5))),
+            levels,
+            &history,
+            MonitorBar::Full,
+            narrow,
+        );
+        assert_eq!(narrow_a, narrow_b, "因宽度收起的项变化不触发重绘");
+    }
+}

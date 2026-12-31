@@ -88,6 +88,9 @@ fn pop_out_samples_a_real_host_while_the_terminal_is_hidden(cx: &mut TestAppCont
         return;
     };
     let (handle, workspace) = open(cx, "overview");
+    cx.update_window(handle, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
     // 断开后停在“已断开”，由测试重连
     cx.update(|cx| {
         AppState::store(cx)

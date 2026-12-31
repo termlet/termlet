@@ -36,7 +36,9 @@ impl TerminalPanel {
         self.prompter = ssh::remembering(prompter);
         self._focus_subscription = Some(Self::forward_focus(&self.focus, window, cx));
         self.window_visible = window.is_visible();
+        self.window_active = window.is_window_active();
         self._visibility_subscription = Some(Self::observe_visibility(window, cx));
+        self._activation_subscription = Some(Self::observe_activation(window, cx));
         self.sync_poll_tasks(cx);
         if let Some(view) = self.view.clone() {
             view.update(cx, |view, cx| view.rebind_window(window, cx));
@@ -69,8 +71,38 @@ impl TerminalPanel {
                 return;
             }
             this.window_visible = visible;
+            tracing::debug!(
+                window_visible = this.window_visible,
+                window_active = this.window_active,
+                pings_now = this.pings_now(),
+                samples_now = this.samples_now(),
+                "终端所在窗口可见性变化"
+            );
             this.sync_poll_tasks(cx);
-            if visible && (this.is_shown() || this.is_recording()) {
+            if this.window_foreground() && (this.is_shown() || this.is_recording()) {
+                cx.notify();
+            }
+        })
+    }
+
+    /// 观察所在窗口的前台激活状态（切到其他应用或窗口进入后台时暂停延迟、资源轮询与录制计时刷新，
+    /// 避免 macOS 前置圆角/半透明窗口未触发系统遮挡通知时仍在后台反复采样和提交 Metal 帧；回到前台立即按间隔恢复）。
+    pub(super) fn observe_activation(window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+        cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            let active = window.is_window_active();
+            if this.window_active == active {
+                return;
+            }
+            this.window_active = active;
+            tracing::debug!(
+                window_visible = this.window_visible,
+                window_active = this.window_active,
+                pings_now = this.pings_now(),
+                samples_now = this.samples_now(),
+                "终端所在窗口激活状态变化"
+            );
+            this.sync_poll_tasks(cx);
+            if this.window_foreground() && (this.is_shown() || this.is_recording()) {
                 cx.notify();
             }
         })

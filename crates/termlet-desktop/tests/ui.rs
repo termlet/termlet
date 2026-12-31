@@ -2159,6 +2159,9 @@ fn status_bar_opens_the_overview_on_a_real_host(cx: &mut TestAppContext) {
         return;
     };
     let (handle, workspace) = open_workspace_sized(cx, size(px(1400.), px(1000.)));
+    cx.update_window(handle, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
     i18n::set_language(Language::ZhCn);
     let host = cx.update(|cx| {
         let store = AppState::store(cx);

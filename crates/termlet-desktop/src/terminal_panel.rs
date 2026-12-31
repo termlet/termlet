@@ -312,6 +312,8 @@ pub struct TerminalPanel {
     in_grid: bool,
     /// 所在的窗口可见（没最小化、没被完全遮住；Tab 移到别的窗口时重新登记，见 `rebind`）
     window_visible: bool,
+    /// 所在的窗口处于前台激活状态（切去其他应用或窗口时为 false；Tab 移到别的窗口时重新登记，见 `rebind`）
+    window_active: bool,
     /// 上一帧在窗口中的位置（Alt+方向键在分屏的窗格之间切换时按位置找）
     bounds: std::rc::Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
     search: Option<Entity<SearchBar>>,
@@ -319,6 +321,7 @@ pub struct TerminalPanel {
     _view_subscription: Option<Subscription>,
     _focus_subscription: Option<Subscription>,
     _visibility_subscription: Option<Subscription>,
+    _activation_subscription: Option<Subscription>,
     /// 连接任务或等待重连的计时
     _connect: Option<Task<()>>,
     /// 连接任务的序号：停止重连、发起新的连接时加一，之前发出的连接任务的结果不再采用
@@ -385,6 +388,8 @@ pub struct TerminalPanel {
     _monitor: Option<Task<()>>,
     /// 开着的主机概览小窗数（[`Self::keep_sampling`]）：不为 0 时终端不在前台也照常采样
     sampling_holds: Rc<Cell<usize>>,
+    /// 正在显示中的面板概览页数（[`Self::watch_samples`]）：不为 0 时每次新样本都通知以推进历史曲线
+    sample_watchers: Rc<Cell<usize>>,
     /// 连接后识别出的系统（见 [`Self::detect_os`]）：快速连接只记在这里，保存的主机另写进主机
     detected_os: Option<RemoteOs>,
     _os_probe: Option<Task<()>>,
@@ -406,6 +411,15 @@ pub struct TerminalPanel {
 pub struct SamplingHold(Rc<Cell<usize>>);
 
 impl Drop for SamplingHold {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
+
+/// 面板中的主机概览页正在查看这台终端的历史曲线（[`TerminalPanel::watch_samples`]）；丢弃时撤销。
+pub struct SampleWatch(Rc<Cell<usize>>);
+
+impl Drop for SampleWatch {
     fn drop(&mut self) {
         self.0.set(self.0.get().saturating_sub(1));
     }
@@ -577,7 +591,9 @@ impl TerminalPanel {
             // 面板自己拿到焦点就转交给终端（Tab 移到别的窗口时重新登记，见 `rebind`）
             let focus_subscription = Self::forward_focus(&focus, window, cx);
             let visibility_subscription = Self::observe_visibility(window, cx);
+            let activation_subscription = Self::observe_activation(window, cx);
             let window_visible = window.is_visible();
+            let window_active = window.is_window_active();
             let transfer_bar = cx.new(TransferBar::new);
             let host_tools = HostTools::new(&identity.key);
             // 提示栏关闭后焦点回到终端
@@ -625,11 +641,13 @@ impl TerminalPanel {
                 active: false,
                 in_grid: false,
                 window_visible,
+                window_active,
                 search: None,
                 _search_subscription: None,
                 _view_subscription: None,
                 _focus_subscription: Some(focus_subscription),
                 _visibility_subscription: Some(visibility_subscription),
+                _activation_subscription: Some(activation_subscription),
                 _connect: None,
                 connect_epoch: 0,
                 reconnect_deadline: None,
@@ -670,6 +688,7 @@ impl TerminalPanel {
                 last_monitor: None,
                 _monitor: None,
                 sampling_holds: Rc::default(),
+                sample_watchers: Rc::default(),
                 proxy: None,
                 detected_os: None,
                 _os_probe: None,
@@ -2179,14 +2198,19 @@ impl TerminalPanel {
         self.active || self.in_grid
     }
 
-    /// 现在是否测量网络延迟：终端显示着且所在窗口可见。
-    pub(crate) fn pings_now(&self) -> bool {
-        self.is_shown() && self.window_visible
+    /// 所在窗口可见且处于前台激活状态（最小化、隐藏、被完全遮挡或切去其他窗口/应用时为 false）。
+    pub(super) fn window_foreground(&self) -> bool {
+        self.window_visible && self.window_active
     }
 
-    /// 现在是否采样资源：终端显示着且所在窗口可见，或者这台主机的概览小窗开着。
+    /// 现在是否测量网络延迟：终端显示着且所在窗口可见并处于前台。
+    pub(crate) fn pings_now(&self) -> bool {
+        self.is_shown() && self.window_foreground()
+    }
+
+    /// 现在是否采样资源：终端显示着且所在窗口可见并处于前台，或者这台主机的概览小窗开着。
     pub(crate) fn samples_now(&self) -> bool {
-        (self.is_shown() && self.window_visible) || self.sampling_holds.get() > 0
+        (self.is_shown() && self.window_foreground()) || self.sampling_holds.get() > 0
     }
 
     /// 主机概览的小窗开着：终端不在前台或主窗口不可见时也照常采样（间隔与状态条相同；断开时照常停止、重连后继续）。
@@ -2196,6 +2220,12 @@ impl TerminalPanel {
         let hold = SamplingHold(self.sampling_holds.clone());
         self.sync_poll_tasks(cx);
         hold
+    }
+
+    /// 面板中的主机概览页正在查看历史曲线：采样结果即使未改变底部状态条文字也要通知以推进曲线。
+    pub fn watch_samples(&mut self) -> SampleWatch {
+        self.sample_watchers.set(self.sample_watchers.get() + 1);
+        SampleWatch(self.sample_watchers.clone())
     }
 
     /// 在同步输入的网格中。
@@ -2671,14 +2701,29 @@ impl TerminalPanel {
         }));
     }
 
-    /// 写入一次资源采样结果，返回是否应停止后续采样。临时错误不改变显示内容，不触发重绘；窗口与小窗都不可见时也不重绘。
+    fn resource_bar_snapshot(&self) -> monitor_bar::BarSnapshot {
+        let terminal = self.store.settings().terminal;
+        let show_latency = self.is_ssh() && terminal.latency;
+        monitor_bar::resource_snapshot(
+            show_latency,
+            &self.resources,
+            self.levels,
+            &self.history,
+            terminal.monitor_bar,
+            self.bar_fit.current(),
+        )
+    }
+
+    /// 写入一次资源采样结果，返回是否应停止后续采样。
+    /// 临时错误、窗口不可见/在后台且无概览小窗，或底部状态条可见读数未变化（且无概览页查看历史曲线）时跳过重绘。
     pub(crate) fn apply_monitor_result(
         &mut self,
         result: Result<termlet_core::monitor::Sample, MonitorError>,
         cx: &mut Context<Self>,
     ) -> bool {
         self.last_monitor = Some(Instant::now());
-        let (changed, stop) = match result {
+        let before = self.resource_bar_snapshot();
+        let (updated, stop) = match result {
             Ok(sample) => {
                 self.levels.update(&sample);
                 self.history.push(&sample);
@@ -2701,8 +2746,15 @@ impl TerminalPanel {
         if stop {
             self._monitor = None;
         }
-        if changed && self.samples_now() {
-            cx.notify();
+        if updated {
+            let popout = self.sampling_holds.get() > 0;
+            let panel_overview = self.window_foreground() && self.sample_watchers.get() > 0;
+            let bar_changed = self.is_shown()
+                && self.window_foreground()
+                && before != self.resource_bar_snapshot();
+            if popout || panel_overview || bar_changed {
+                cx.notify();
+            }
         }
         stop
     }
@@ -5310,8 +5362,8 @@ mod tests {
         cx.update(|cx| panel.read(cx).end_session(cx));
     }
 
-    // 窗口不可见（最小化、隐藏、被遮住）时暂停延迟与资源采样以及录制时长刷新；
-    // 延迟毫秒数未变、资源采样偶发失败或窗口不可见时跳过重绘；弹出主机概览小窗仍可见时照常采样并通知。
+    // 窗口不可见（最小化、隐藏、被遮住）或切到后台失焦时暂停延迟与资源采样以及录制时长刷新；
+    // 延迟毫秒数未变、状态条资源可见读数未变、偶发失败或窗口不在前台时跳过重绘；弹出主机概览小窗仍可见时照常采样并通知。
     #[gpui_kit::test]
     fn window_visibility_pauses_polling_and_skips_redundant_redraws(
         cx: &mut gpui_kit::TestAppContext,
@@ -5319,9 +5371,12 @@ mod tests {
         use std::cell::Cell;
         use std::rc::Rc;
 
-        use gpui_kit::WindowVisibility;
+        use gpui_kit::{VisualTestContext, WindowVisibility};
 
         let handle = crate::testkit::open_workspace(cx);
+        cx.update_window(handle, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
         let panel = cx
             .update_window(handle, |_, window, cx| {
                 let workspace = Workspace::in_window(window, cx).expect("主窗口");
@@ -5365,7 +5420,7 @@ mod tests {
         }));
         assert_eq!(take_notifications(cx), 1);
 
-        // 资源采样：偶发错误不触发重绘，正常样本触发重绘
+        // 资源采样：偶发错误不触发重绘，首次样本触发重绘
         assert!(!cx.update(|cx| {
             panel.update(cx, |p, cx| {
                 p.apply_monitor_result(Err(MonitorError::Exec(ExecError::Timeout)), cx)
@@ -5378,6 +5433,71 @@ mod tests {
             })
         }));
         assert_eq!(take_notifications(cx), 1);
+
+        // 填满网速小柱的 10 格后，后续读数在状态条上的显示完全不变时跳过重绘
+        for i in 2..=11 {
+            cx.update(|cx| {
+                panel.update(cx, |p, cx| {
+                    p.apply_monitor_result(Ok(bar_sample(i * 3000, 10.1, 20, 30, 100., 0.1)), cx)
+                })
+            });
+        }
+        let _ = take_notifications(cx);
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_monitor_result(Ok(bar_sample(36_000, 10.4, 20, 30, 120., 0.1)), cx)
+            })
+        }));
+        assert_eq!(
+            take_notifications(cx),
+            0,
+            "状态条可见读数与小柱都未变时不触发重绘"
+        );
+
+        // 面板概览页打开（watch_samples）：即使状态条读数未变，也要通知以推进历史曲线
+        let watch = cx.update(|cx| panel.update(cx, |p, _| p.watch_samples()));
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_monitor_result(Ok(bar_sample(39_000, 10.4, 20, 30, 120., 0.1)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 1, "面板概览页打开时新样本触发通知");
+        drop(watch);
+
+        // 状态条显示值真正变化（CPU 10% -> 11%）：触发重绘
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_monitor_result(Ok(bar_sample(42_000, 11.0, 20, 30, 120., 0.1)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 1, "状态条可见读数变化时触发重绘");
+
+        // 窗口切到后台失焦（未最小化/未收到系统遮挡，如 macOS 前置圆角窗口覆盖）：立即暂停轮询并跳过重绘
+        VisualTestContext::from_window(handle, cx).deactivate_window();
+        cx.run_until_parked();
+        assert!(cx.update(|cx| panel.read(cx).is_shown()));
+        assert!(!cx.update(|cx| panel.read(cx).pings_now()));
+        assert!(!cx.update(|cx| panel.read(cx).samples_now()));
+        let _ = take_notifications(cx);
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_latency(Some(Duration::from_millis(33)), cx)
+            })
+        }));
+        assert!(!cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.apply_monitor_result(Ok(bar_sample(45_000, 40., 35, 30, 500., 0.5)), cx)
+            })
+        }));
+        assert_eq!(take_notifications(cx), 0, "窗口失焦在后台时跳过重绘");
+
+        // 窗口重新激活：恢复轮询并补一次重绘
+        cx.update_window(handle, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        assert!(take_notifications(cx) >= 1, "窗口回到前台时补一次重绘");
+        assert!(cx.update(|cx| panel.read(cx).pings_now()));
+        assert!(cx.update(|cx| panel.read(cx).samples_now()));
 
         // 窗口隐藏：停止轮询，在途的延迟与资源结果写入但不重绘
         cx.simulate_window_visibility_change(handle, WindowVisibility::Hidden);
@@ -5403,7 +5523,7 @@ mod tests {
 
         assert!(!cx.update(|cx| {
             panel.update(cx, |p, cx| {
-                p.apply_monitor_result(Ok(bar_sample(4000, 20., 25, 30, 200., 0.2)), cx)
+                p.apply_monitor_result(Ok(bar_sample(48_000, 20., 25, 30, 200., 0.2)), cx)
             })
         }));
         assert_eq!(
@@ -5418,7 +5538,7 @@ mod tests {
         assert!(cx.update(|cx| panel.read(cx).samples_now()));
         assert!(!cx.update(|cx| {
             panel.update(cx, |p, cx| {
-                p.apply_monitor_result(Ok(bar_sample(7000, 30., 30, 30, 300., 0.3)), cx)
+                p.apply_monitor_result(Ok(bar_sample(51_000, 30., 30, 30, 300., 0.3)), cx)
             })
         }));
         assert_eq!(take_notifications(cx), 1, "小窗可见时样本通知给小窗");
@@ -5431,7 +5551,7 @@ mod tests {
         assert!(cx.update(|cx| panel.read(cx).pings_now()));
         assert!(cx.update(|cx| panel.read(cx).samples_now()));
 
-        // 录制计时刷新随窗口可见性暂停与恢复（录制本身不中断）
+        // 录制计时刷新随窗口可见性与激活状态暂停与恢复（录制本身不中断）
         cx.update_window(handle, |_, window, cx| {
             panel.update(cx, |p, cx| p.start_recording(window, cx));
         })
@@ -5439,6 +5559,23 @@ mod tests {
         poll_until(cx, "开始录制", |cx| {
             cx.update(|cx| panel.read(cx).record_clock_running())
         });
+        VisualTestContext::from_window(handle, cx).deactivate_window();
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| panel.read(cx).is_recording()),
+            "窗口在后台时录制本身继续"
+        );
+        assert!(
+            !cx.update(|cx| panel.read(cx).record_clock_running()),
+            "窗口失焦在后台时停掉录制时长刷新"
+        );
+        cx.update_window(handle, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| panel.read(cx).record_clock_running()),
+            "回到前台时重启录制时长刷新"
+        );
         cx.simulate_window_visibility_change(handle, WindowVisibility::Hidden);
         cx.run_until_parked();
         assert!(
@@ -5463,16 +5600,19 @@ mod tests {
         cx.update(|cx| panel.read(cx).end_session(cx));
     }
 
-    // 终端 Tab 移到别的窗口（rebind_window）：可见性改跟新窗口，隐藏旧窗口不影响它，隐藏新窗口会暂停轮询。
+    // 终端 Tab 移到别的窗口（rebind_window）：可见性与激活状态改跟新窗口，隐藏/失焦旧窗口不影响它，隐藏/失焦新窗口会暂停轮询。
     #[gpui_kit::test]
     fn rebind_window_tracks_new_window_visibility(cx: &mut gpui_kit::TestAppContext) {
-        use gpui_kit::WindowVisibility;
+        use gpui_kit::{VisualTestContext, WindowVisibility};
 
         let w1 = crate::testkit::open_workspace(cx);
         let (w2, _) = crate::testkit::open_window(cx, Default::default(), |window, cx| {
             cx.new(|cx| Workspace::new(window, cx))
         })
         .unwrap();
+        cx.update_window(w1, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
         let panel = cx
             .update_window(w1, |_, window, cx| {
                 let workspace = Workspace::in_window(window, cx).expect("主窗口");
@@ -5484,13 +5624,15 @@ mod tests {
             cx.update(|cx| panel.read(cx).view.is_some())
         });
 
-        // 模拟把 Tab 重新绑定到第二个窗口
+        // 模拟把 Tab 重新绑定到第二个窗口并激活第二个窗口
         cx.update_window(w2, |_, window, cx| {
+            window.activate_window();
             let prompter: termlet_core::ssh::Prompter =
                 Arc::new(|_| Box::pin(async { termlet_core::ssh::Answer::Cancel }));
             panel.update(cx, |p, cx| p.rebind_window(prompter, window, cx));
         })
         .unwrap();
+        cx.run_until_parked();
 
         cx.simulate_window_visibility_change(w1, WindowVisibility::Hidden);
         cx.run_until_parked();
@@ -5498,6 +5640,18 @@ mod tests {
             cx.update(|cx| panel.read(cx).pings_now() && panel.read(cx).samples_now()),
             "隐藏旧窗口不影响已移出的终端"
         );
+
+        VisualTestContext::from_window(w2, cx).deactivate_window();
+        cx.run_until_parked();
+        assert!(
+            cx.update(|cx| !panel.read(cx).pings_now() && !panel.read(cx).samples_now()),
+            "新窗口切到后台会暂停轮询"
+        );
+
+        cx.update_window(w2, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        assert!(cx.update(|cx| panel.read(cx).pings_now() && panel.read(cx).samples_now()));
 
         cx.simulate_window_visibility_change(w2, WindowVisibility::Hidden);
         cx.run_until_parked();
