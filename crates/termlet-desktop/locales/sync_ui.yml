@@ -186,9 +186,9 @@ sync_ui.form.session_token:
   ja: セッショントークン（省略可）
   ko: 세션 토큰(선택 사항)
 sync_ui.form.session_token_hint:
-  zh-CN: "仅在使用临时凭据（如 AWS STS、R2 临时密钥）时填写，留空即可。"
+  zh-CN: "仅在使用临时凭据（如 AWS STS、R2 临时密钥）时填写，长期密钥留空。"
   en: "Only needed for temporary credentials (such as AWS STS or temporary R2 keys)."
-  zh-TW: "僅在使用臨時認證資訊（如 AWS STS、R2 臨時金鑰）時填寫，留空即可。"
+  zh-TW: "僅在使用臨時認證資訊（如 AWS STS、R2 臨時金鑰）時填寫，長期金鑰留空。"
   ja: 一時的な認証情報（AWS STS や R2 の一時キーなど）を使う場合のみ入力します。
   ko: 임시 자격 증명(AWS STS, R2 임시 키 등)을 사용할 때만 입력하세요.
 sync_ui.form.session_token_placeholder:

@@ -520,7 +520,11 @@ enum BarSnapshotKind {
     Loading,
     Unsupported,
     SingleChannel,
-    Items(Vec<ShownResource>),
+    Items {
+        /// 截断前的候选项标识序列：精简模式新增或移除磁盘/负载告警时，即使旧 `Fit` 截断数量不变也能立刻触发一次重测
+        candidates: Vec<BarItem>,
+        shown: Vec<ShownResource>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -570,7 +574,9 @@ pub fn resource_snapshot(
         Resources::Sampling(Some(_)) => {
             let max_items = fit.count.saturating_sub(usize::from(show_latency));
             let meters = fit.meters && style == MonitorBar::Full;
-            let shown = items(None, resources, levels, history, style)
+            let all = items(None, resources, levels, history, style);
+            let candidates = all.iter().map(|view| view.item).collect();
+            let shown = all
                 .into_iter()
                 .take(max_items)
                 .filter_map(|view| match view.content {
@@ -595,7 +601,7 @@ pub fn resource_snapshot(
                     }),
                 })
                 .collect();
-            BarSnapshotKind::Items(shown)
+            BarSnapshotKind::Items { candidates, shown }
         }
     };
     BarSnapshot { kind }
@@ -730,5 +736,81 @@ mod tests {
             narrow,
         );
         assert_eq!(narrow_a, narrow_b, "因宽度收起的项变化不触发重绘");
+    }
+
+    // P2-1：精简模式常态下 Fit 只有 2 项（CPU、内存）；当磁盘或负载首次越线告警时，即使仍用旧的 Fit(2) 计算快照，
+    // 候选项序列变化也要触发重绘以重测布局；窄窗口下连续相同告警不再重复触发，解除告警时再触发一次移除。
+    #[test]
+    fn compact_bar_refreshes_when_disk_or_load_alert_appears_and_clears() {
+        let two_items = Fit {
+            count: 2,
+            meters: false,
+        };
+        let history = History::default();
+        let mut levels = Levels::default();
+
+        let calm = sample(3_000, 1.0, 20, 30, 100., 0.05);
+        levels.update(&calm);
+        let snap_calm = resource_snapshot(
+            false,
+            &Resources::Sampling(Some(Box::new(calm))),
+            levels,
+            &history,
+            MonitorBar::Compact,
+            two_items,
+        );
+
+        // 仅磁盘越线（30% -> 95%），CPU 与内存不变：旧 Fit(2) 下仍能检测到候选项新增磁盘
+        let disk_alert = sample(6_000, 1.0, 20, 95, 100., 0.05);
+        levels.update(&disk_alert);
+        let snap_disk = resource_snapshot(
+            false,
+            &Resources::Sampling(Some(Box::new(disk_alert))),
+            levels,
+            &history,
+            MonitorBar::Compact,
+            two_items,
+        );
+        assert_ne!(snap_calm, snap_disk, "磁盘首次告警必须触发重测与重绘");
+
+        // 窄窗口仍容纳不下第 3 项（Fit 仍是 2），下一轮样本读数不变时不重复触发
+        let disk_same = sample(9_000, 1.0, 20, 95, 100., 0.05);
+        levels.update(&disk_same);
+        let snap_disk_again = resource_snapshot(
+            false,
+            &Resources::Sampling(Some(Box::new(disk_same))),
+            levels,
+            &history,
+            MonitorBar::Compact,
+            two_items,
+        );
+        assert_eq!(snap_disk, snap_disk_again, "窄窗口连续相同告警不应反复重测");
+
+        // 磁盘告警解除（95% -> 30%）：候选项回到 2 项，触发移除
+        let disk_cleared = sample(12_000, 1.0, 20, 30, 100., 0.05);
+        levels.update(&disk_cleared);
+        let snap_cleared = resource_snapshot(
+            false,
+            &Resources::Sampling(Some(Box::new(disk_cleared))),
+            levels,
+            &history,
+            MonitorBar::Compact,
+            two_items,
+        );
+        assert_ne!(snap_disk_again, snap_cleared, "告警解除后必须触发刷新移除");
+        assert_eq!(snap_calm, snap_cleared);
+
+        // 仅负载越线（4 核负载 0.05 -> 9.0），CPU 与内存不变：旧 Fit(2) 下立即触发刷新
+        let load_alert = sample(15_000, 1.0, 20, 30, 100., 9.0);
+        levels.update(&load_alert);
+        let snap_load = resource_snapshot(
+            false,
+            &Resources::Sampling(Some(Box::new(load_alert))),
+            levels,
+            &history,
+            MonitorBar::Compact,
+            two_items,
+        );
+        assert_ne!(snap_cleared, snap_load, "负载首次告警必须触发重测与重绘");
     }
 }

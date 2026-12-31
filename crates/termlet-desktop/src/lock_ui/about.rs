@@ -287,10 +287,12 @@ impl AboutExtras {
         }
     }
 
-    /// 把“隐私与诊断”一页的草稿恢复为默认值（保存后生效）。
+    /// 把“隐私与诊断”一页的草稿恢复为默认值（保存后生效）。被环境变量禁用统计时不动已保存的统计偏好。
     pub(crate) fn reset_privacy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let def = LocalSettings::default();
-        self.usage = def.usage.enabled;
+        if crate::usage_ui::env_off(cx).is_none() {
+            self.usage = def.usage.enabled;
+        }
         self.crash_report = def.logs.crash_report;
         self.log_level.update(cx, |state, cx| {
             state.set_selected_value(&def.logs.level, window, cx)

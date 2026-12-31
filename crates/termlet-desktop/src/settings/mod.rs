@@ -978,8 +978,10 @@ impl SettingsForm {
             }
             Page::Shortcuts => self.shortcuts.read(cx).is_customized(cx),
             Page::Privacy => {
+                let usage_differs =
+                    crate::usage_ui::env_off(cx).is_none() && cur_local.usage != def_local.usage;
                 !self.about_extras.read(cx).is_busy()
-                    && (cur_local.usage != def_local.usage
+                    && (usage_differs
                         || cur_local.logs.level != def_local.logs.level
                         || cur_local.logs.crash_report != def_local.logs.crash_report)
             }
@@ -4445,5 +4447,108 @@ mod tests {
             assert!(window.try_find("settings-guide").is_some());
         })
         .unwrap();
+    }
+
+    // P2-2：环境变量禁用使用统计时，“恢复本页默认”不把被锁定的统计偏好计入差异，也不得改写已保存的偏好
+    #[gpui_kit::test]
+    fn privacy_reset_preserves_env_locked_usage_preference(cx: &mut TestAppContext) {
+        use std::sync::Arc;
+        use termlet_core::model::LogLevel;
+        use termlet_core::usage::{
+            DO_NOT_TRACK_ENV, FeatureLog, ReporterOptions, Route, UsageReporter,
+        };
+
+        use crate::app_state::AppState;
+
+        for initial_enabled in [false, true] {
+            let handle = open_workspace(cx);
+            set_language(Language::ZhCn);
+            cx.update(|cx| {
+                AppState::store(cx)
+                    .update_local_settings(|s| {
+                        s.usage.enabled = initial_enabled;
+                        s.logs.level = LogLevel::Normal;
+                    })
+                    .unwrap();
+                let reporter = UsageReporter::with(ReporterOptions {
+                    state_file: AppState::global(cx).data_dir.usage_state(),
+                    route: Route::EnvOff(DO_NOT_TRACK_ENV),
+                    remote: None,
+                    builtin: termlet_core::usage::USAGE_URL.parse().unwrap(),
+                    features: Arc::new(FeatureLog::default()),
+                    skill_installed: || false,
+                    crashes: None,
+                    install: None,
+                });
+                crate::usage_ui::install_with(
+                    crate::usage_ui::Setup {
+                        reporter,
+                        follow_activity: false,
+                    },
+                    cx,
+                );
+            });
+
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.click("open-settings", cx);
+                window.render_frame(cx);
+                window.click(Page::Privacy.nav_id(), cx);
+                window.render_frame(cx);
+                // 仅有受环境变量锁定的 usage 与默认不同时，不提示“恢复本页默认”
+                assert!(
+                    window.try_find("settings-reset-page").is_none(),
+                    "initial={initial_enabled}: 受控字段不应触发恢复本页默认"
+                );
+            })
+            .unwrap();
+
+            // 修改同页另一个不受控选项（日志级别）→ 出现“恢复本页默认”→ 点击恢复并保存 → 原统计偏好保持不变
+            cx.update(|cx| {
+                AppState::store(cx)
+                    .update_local_settings(|s| s.logs.level = LogLevel::Detailed)
+                    .unwrap();
+            });
+            cx.run_until_parked();
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                assert!(window.try_find("settings-reset-page").is_some());
+                window.click("settings-reset-page", cx);
+                window.render_frame(cx);
+                assert!(window.try_find("settings-reset-page").is_none());
+                window.click("settings-save", cx);
+                window.render_frame(cx);
+            })
+            .unwrap();
+            let saved = cx.update(|cx| AppState::store(cx).local_settings());
+            assert_eq!(saved.logs.level, LogLevel::Normal, "日志级别已恢复默认");
+            assert_eq!(
+                saved.usage.enabled, initial_enabled,
+                "环境变量锁定时恢复默认不得改写原统计偏好"
+            );
+        }
+
+        // 无环境变量锁定时，原偏好为关应正常显示“恢复本页默认”并恢复为默认开启
+        let handle = open_workspace(cx);
+        set_language(Language::ZhCn);
+        cx.update(|cx| {
+            AppState::store(cx)
+                .update_local_settings(|s| s.usage.enabled = false)
+                .unwrap();
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("open-settings", cx);
+            window.render_frame(cx);
+            window.click(Page::Privacy.nav_id(), cx);
+            window.render_frame(cx);
+            assert!(window.try_find("settings-reset-page").is_some());
+            window.click("settings-reset-page", cx);
+            window.render_frame(cx);
+            window.click("settings-save", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        assert!(cx.update(|cx| AppState::store(cx).local_settings().usage.enabled));
     }
 }

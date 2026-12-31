@@ -5387,6 +5387,10 @@ mod tests {
         poll_until(cx, "本地终端启动", |cx| {
             cx.update(|cx| panel.read(cx).view.is_some())
         });
+        // 解除真实本地 shell 的异步输出/标题订阅并排空启动通知，避免 ConPTY 异步发出的
+        // TitleChanged / WorkingDirectory 干扰下方精确重绘计数断言
+        cx.update(|cx| panel.update(cx, |p, _| p._view_subscription = None));
+        cx.run_until_parked();
         assert!(cx.update(|cx| panel.read(cx).pings_now()));
         assert!(cx.update(|cx| panel.read(cx).samples_now()));
 
