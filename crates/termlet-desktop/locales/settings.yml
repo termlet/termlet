@@ -2495,3 +2495,81 @@ settings.record_dir_default:
   zh-TW: "資料目錄下的 recordings"
   ja: "データフォルダー内の recordings"
   ko: "데이터 폴더의 recordings"
+settings.local_only:
+  zh-CN: 仅本机
+  en: This device
+  zh-TW: 僅本機
+  ja: このPCのみ
+  ko: 이 기기만
+settings.local_only_tip:
+  zh-CN: 只在这台电脑生效，不会随云同步上传。
+  en: Applies to this computer only; not synced.
+  zh-TW: 只在這台電腦生效，不會隨雲端同步上傳。
+  ja: このコンピューターにのみ適用され、クラウド同期には含まれません。
+  ko: 이 컴퓨터에만 적용되며 클라우드 동기화에 포함되지 않습니다.
+settings.all_saved:
+  zh-CN: 所有更改已保存
+  en: All changes saved
+  zh-TW: 所有變更已儲存
+  ja: すべての変更を保存済み
+  ko: 모든 변경 사항이 저장되었습니다
+settings.unsaved_pages:
+  zh-CN: "已修改：%{pages}"
+  en: "Modified: %{pages}"
+  zh-TW: "已變更：%{pages}"
+  ja: "変更済み：%{pages}"
+  ko: "수정됨: %{pages}"
+settings.list_separator:
+  zh-CN: "、"
+  en: ", "
+  zh-TW: "、"
+  ja: "、"
+  ko: ", "
+settings.reset_page:
+  zh-CN: 恢复本页默认
+  en: Reset page
+  zh-TW: 重設本頁預設
+  ja: このページを既定に戻す
+  ko: 이 페이지 기본값 복원
+settings.reset_page_tip:
+  zh-CN: 只把本页改回默认值，点保存后生效。
+  en: Restores defaults on this page only; click Save to apply.
+  zh-TW: 只把本頁改回預設值，按儲存後生效。
+  ja: このページの設定だけをデフォルトに戻します。保存すると反映されます。
+  ko: 이 페이지의 설정만 기본값으로 되돌립니다. 저장하면 적용됩니다.
+settings.group_tabs_needs_left_hint:
+  zh-CN: 将 Tab 位置设为“左侧”后可用。
+  en: Available when tabs are placed on the left.
+  zh-TW: 將分頁位置設為「左側」後可用。
+  ja: タブの位置を「左」にすると利用できます。
+  ko: 탭 위치를 '왼쪽'으로 설정하면 사용할 수 있습니다.
+settings.px_unit:
+  zh-CN: px
+  en: px
+  zh-TW: px
+  ja: px
+  ko: px
+settings.lines_unit:
+  zh-CN: 行
+  en: lines
+  zh-TW: 行
+  ja: 行
+  ko: 줄
+settings.copies_unit:
+  zh-CN: 份
+  en: copies
+  zh-TW: 份
+  ja: 個
+  ko: 개
+settings.nav.dirty_tip:
+  zh-CN: 此分类有未保存的修改
+  en: Unsaved changes in this section
+  zh-TW: 此分類有未儲存的變更
+  ja: このカテゴリに未保存の変更があります
+  ko: 이 항목에 저장하지 않은 변경 사항이 있습니다
+settings.keys.filter_placeholder:
+  zh-CN: 筛选本页动作或按键
+  en: Filter actions or keys
+  zh-TW: 篩選本頁動作或按鍵
+  ja: このページの操作やキーを絞り込む
+  ko: 이 페이지의 동작 또는 키 필터링

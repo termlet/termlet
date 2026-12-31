@@ -13,9 +13,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::form::{Field, field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
@@ -37,7 +35,6 @@ use super::rules::{
 use super::skill::SkillSection;
 use super::tool::ToolSection;
 use crate::app_state::AppState;
-use crate::prose::prose;
 use crate::settings::search::Hits;
 use crate::settings::section::{self, Tone};
 use crate::t;
@@ -348,7 +345,7 @@ impl CliPage {
     // ------------------------------------------------------------ 渲染
 
     /// 访问：开关（开着时写明允许了几台主机）与它的子项“Termlet 没有打开时也能使用”（开关关着时不能改）。
-    fn render_enabled(&self, hits: &Hits, cx: &mut Context<Self>) -> Field {
+    fn render_access_card(&self, hits: &Hits, cx: &mut Context<Self>) -> Div {
         let hosts = self.enabled.then(|| {
             let status = if self.allowed_hosts == 0 {
                 section::status(Tone::Attention, t!("cli_ui.allowed_hosts_none_note"), cx)
@@ -359,53 +356,74 @@ impl CliPage {
                     cx,
                 )
             };
-            div()
-                .id("cli-allowed-hosts")
-                .test_support()
-                .pl_6()
-                .child(status)
+            div().id("cli-allowed-hosts").test_support().child(status)
         });
-        let enabled = v_flex()
-            .gap_1()
-            .child(
-                Checkbox::new("cli-enabled")
-                    .label(t!("cli_ui.enabled"))
-                    .checked(self.enabled)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        this.enabled = *checked;
-                        // HTTP 的状态行据此说明要先打开这一项
-                        let http = this.mcp.read(cx).http.clone();
-                        http.update(cx, |http, cx| http.set_cli_enabled(*checked, cx));
-                        // 接下来要接上 AI 工具：第一次勾选时展开那一节
-                        if *checked && !this.access_auto_opened {
-                            this.access_open = true;
-                            this.access_auto_opened = true;
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(section::hint(t!("cli_ui.enabled_hint"), cx).pl_6())
-            .children(hosts);
-        let auto_start = v_flex()
-            .pl_6()
-            .gap_1()
-            .child(
-                Checkbox::new("cli-auto-start")
-                    .label(t!("cli_ui.auto_start"))
-                    .checked(self.auto_start)
-                    .disabled(!self.enabled)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        this.auto_start = *checked;
-                        cx.notify();
-                    })),
-            )
-            .child(section::hint(t!("cli_ui.auto_start_hint"), cx).pl_6());
-        field().child(
-            v_flex()
-                .gap_2()
-                .child(hits.mark(enabled, "cli-enabled", cx))
-                .child(hits.mark(auto_start, "cli-auto-start", cx)),
-        )
+        let enabled_row = v_flex()
+            .child(section::switch_row(
+                "cli-enabled",
+                t!("cli_ui.enabled"),
+                Some(t!("cli_ui.enabled_hint")),
+                self.enabled,
+                true,
+                true,
+                false,
+                false,
+                cx.listener(|this, checked: &bool, _, cx| {
+                    this.enabled = *checked;
+                    // HTTP 的状态行据此说明要先打开这一项
+                    let http = this.mcp.read(cx).http.clone();
+                    http.update(cx, |http, cx| http.set_cli_enabled(*checked, cx));
+                    // 接下来要接上 AI 工具：第一次勾选时展开那一节
+                    if *checked && !this.access_auto_opened {
+                        this.access_open = true;
+                        this.access_auto_opened = true;
+                    }
+                    cx.notify();
+                }),
+                cx,
+            ))
+            .when_some(hosts, |this, hosts| {
+                this.child(section::stack_row(true, true, cx).py_1p5().child(hosts))
+            });
+        let auto_start_row = section::switch_row(
+            "cli-auto-start",
+            t!("cli_ui.auto_start"),
+            Some(t!("cli_ui.auto_start_hint")),
+            self.auto_start,
+            true,
+            false,
+            true,
+            !self.enabled,
+            cx.listener(|this, checked: &bool, _, cx| {
+                this.auto_start = *checked;
+                cx.notify();
+            }),
+            cx,
+        );
+        let audit = Button::new("cli-open-audit")
+            .outline()
+            .small()
+            .icon(IconName::FileText)
+            .label(t!("cli_ui.audit.open"))
+            .on_click(|_, window, cx| super::open_audit(window, cx))
+            .into_any_element();
+        section::card(cx)
+            .child(hits.mark_row(enabled_row, "cli-enabled", cx))
+            .child(hits.mark_row(auto_start_row, "cli-auto-start", cx))
+            .child(hits.mark_row(
+                section::row_item(
+                    t!("cli_ui.audit.label"),
+                    Some(t!("cli_ui.audit.hint")),
+                    true,
+                    false,
+                    false,
+                    false,
+                    audit,
+                    cx,
+                ),
+                "cli-audit",
+                cx,
+            ))
     }
 
     /// “接入 AI 工具”收起时行尾的摘要：没有允许访问、Skill 装了几处、HTTP 在监听或没能监听。
@@ -473,14 +491,11 @@ impl CliPage {
                 self.tool.clone().into_any_element(),
             ),
         };
-        v_flex()
-            .gap_2()
+        section::stack_row(true, false, cx)
             .child(section::hint(t!("cli_ui.access_hint"), cx))
             .child(
                 h_flex().child(
-                    TabBar::new("cli-access-tabs")
-                        .segmented()
-                        .small()
+                    section::segmented(TabBar::new("cli-access-tabs"), cx)
                         .selected_index(
                             AccessTab::ALL
                                 .iter()
@@ -510,30 +525,38 @@ impl CliPage {
             )
     }
 
-    fn render_approval(&self, cx: &mut Context<Self>) -> Field {
-        field()
-            .label(t!("cli_ui.rules.approval"))
-            .description(prose(t!(
+    fn render_approval(&self, cx: &mut Context<Self>) -> Div {
+        section::row_item(
+            t!("cli_ui.rules.approval"),
+            Some(t!(
                 "cli_ui.rules.approval_hint",
                 seconds = APPROVAL_TIMEOUT.as_secs()
-            )))
-            .child(
-                RadioGroup::horizontal("cli-approval")
-                    .children(crate::radio::indexed([
-                        t!("cli_ui.rules.approval_ask"),
-                        t!("cli_ui.rules.approval_block"),
-                    ]))
-                    .selected_index(APPROVALS.iter().position(|a| *a == self.approval))
-                    .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                        if let Some(approval) = APPROVALS.get(*ix) {
-                            this.approval = *approval;
-                            cx.notify();
-                        }
-                    })),
-            )
+            )),
+            false,
+            true,
+            false,
+            false,
+            section::segmented(TabBar::new("cli-approval"), cx)
+                .selected_index(
+                    APPROVALS
+                        .iter()
+                        .position(|a| *a == self.approval)
+                        .unwrap_or(0),
+                )
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if let Some(approval) = APPROVALS.get(*ix) {
+                        this.approval = *approval;
+                        cx.notify();
+                    }
+                }))
+                .child(Tab::new().label(t!("cli_ui.rules.approval_ask")))
+                .child(Tab::new().label(t!("cli_ui.rules.approval_block")))
+                .into_any_element(),
+            cx,
+        )
     }
 
-    fn render_builtin(&self, cx: &mut Context<Self>) -> Field {
+    fn render_builtin(&self, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
         let (muted, border, radius) = (theme.muted_foreground, theme.border, theme.radius);
         let mono = theme.mono_font_family.clone();
@@ -564,18 +587,17 @@ impl CliPage {
                         .child(id),
                 )
         });
-        field().child(
-            v_flex()
-                .border_1()
-                .border_color(border)
-                .rounded(radius)
-                .overflow_hidden()
-                .children(rows),
-        )
+        v_flex()
+            .border_1()
+            .border_color(border)
+            .rounded(radius)
+            .bg(section::sub_row_bg(cx))
+            .overflow_hidden()
+            .children(rows)
     }
 
     /// 自定义规则：标题行的行尾是“添加规则”，说明紧跟各行。
-    fn render_custom(&self, cx: &mut Context<Self>) -> Field {
+    fn render_custom(&self, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
@@ -632,28 +654,26 @@ impl CliPage {
                 }
                 cx.notify();
             }));
-        field().child(
-            v_flex()
-                .gap_1p5()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(section::subheading(t!("cli_ui.rules.custom")).flex_1())
-                        .child(add),
-                )
-                .children(rows)
-                .when(full, |this| {
-                    this.child(section::hint(
-                        t!("cli_ui.rules.too_many", max = MAX_CUSTOM_RULES),
-                        cx,
-                    ))
-                })
-                .child(section::hint(t!("cli_ui.rules.custom_hint"), cx)),
-        )
+        section::stack_row(false, false, cx)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(section::subheading(t!("cli_ui.rules.custom")).flex_1())
+                    .child(add),
+            )
+            .children(rows)
+            .when(full, |this| {
+                this.child(section::hint(
+                    t!("cli_ui.rules.too_many", max = MAX_CUSTOM_RULES),
+                    cx,
+                ))
+            })
+            .child(section::hint(t!("cli_ui.rules.custom_hint"), cx))
     }
 
     /// 测试命令：说明紧跟输入框，结果出现在说明下面，不把说明挤开。
-    fn render_test(&self, cx: &mut Context<Self>) -> Field {
+    fn render_test(&self, cx: &mut Context<Self>) -> Div {
         let mono = cx.theme().mono_font_family.clone();
         let result = self.test_result.as_ref().map(|hit| {
             let tone = match (hit, self.approval) {
@@ -670,108 +690,98 @@ impl CliPage {
                     cx,
                 ))
         });
-        field().label(t!("cli_ui.rules.test")).child(
-            v_flex()
-                .gap_1()
-                // 试一试的命令按 Enter（设置把它转成 Confirm）什么也不做
-                .on_action(|_: &gpui_kit::base::actions::Confirm, _, _| {})
-                .child(
-                    Input::new(&self.test)
-                        .small()
-                        .font_family(mono)
-                        .id("cli-rule-test"),
-                )
-                .child(section::hint(t!("cli_ui.rules.test_hint"), cx))
-                .children(result),
-        )
+        section::stack_row(false, false, cx)
+            .on_action(|_: &gpui_kit::base::actions::Confirm, _, _| {})
+            .child(section::subheading(t!("cli_ui.rules.test")))
+            .child(
+                Input::new(&self.test)
+                    .small()
+                    .font_family(mono)
+                    .id("cli-rule-test"),
+            )
+            .child(section::hint(t!("cli_ui.rules.test_hint"), cx))
+            .children(result)
     }
 }
 
 impl Render for CliPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hits = crate::settings::search::hits(window, cx);
-        let audit = Button::new("cli-open-audit")
-            .outline()
-            .small()
-            .icon(IconName::FileText)
-            .label(t!("cli_ui.audit.open"))
-            .on_click(|_, window, cx| super::open_audit(window, cx))
-            .into_any_element();
-        v_form()
-            // 访问
-            .child(self.render_enabled(&hits, cx))
-            .child(hits.mark(
-                field().child(section::action_row(
-                    Some(t!("cli_ui.audit.label")),
-                    Some(t!("cli_ui.audit.hint")),
-                    Some(audit),
-                    cx,
-                )),
-                "cli-audit",
+        let access_body = self
+            .access_open
+            .then(|| self.render_access(&hits, cx).into_any_element());
+        let access_fold = hits.mark_row(
+            section::fold_card(
+                "cli-access",
+                t!("cli_ui.section.tool"),
+                self.access_open,
+                false,
+                Some(self.access_summary(cx).into_any_element()),
+                access_body,
+                cx.listener(|this, _, _, cx| {
+                    this.access_open = !this.access_open;
+                    cx.notify();
+                }),
                 cx,
-            ))
-            // 接入 AI 工具：设好以后很少再看，默认收起，行尾写明状态
-            .child(
-                hits.mark(
-                    field().child(
-                        section::fold(
-                            "cli-access",
-                            t!("cli_ui.section.tool"),
-                            self.access_open,
-                            cx.listener(|this, _, _, cx| {
-                                this.access_open = !this.access_open;
-                                cx.notify();
-                            }),
-                        )
-                        .summary(self.access_summary(cx)),
-                    ),
-                    "cli-access",
-                    cx,
-                ),
-            )
-            .when(self.access_open, |this| {
-                this.child(field().child(self.render_access(&hits, cx)))
-            })
-            // 危险命令规则
-            .child(hits.mark(
-                field().child(section::heading(t!("cli_ui.section.rules"), false, cx)),
-                "cli-rules",
-                cx,
-            ))
-            .child(field().child(section::hint(t!("cli_ui.rules.hint"), cx)))
-            .child(hits.mark(self.render_approval(cx), "cli-approval", cx))
+            ),
+            "cli-access",
+            cx,
+        );
+        let rules_card = section::card(cx)
+            .child(hits.mark_row(self.render_approval(cx), "cli-approval", cx))
             // 15 条内置规则逐条列出时太长，默认收成一行（写明启用了几条）
             .child(
-                hits.mark(
-                    field().child(
-                        section::fold(
-                            "cli-builtin-rules",
-                            t!("cli_ui.rules.builtin"),
-                            self.builtin_open,
-                            cx.listener(|this, _, _, cx| {
-                                this.builtin_open = !this.builtin_open;
-                                cx.notify();
-                            }),
+                hits.mark_row(
+                    section::stack_row(false, false, cx)
+                        .child(
+                            section::fold(
+                                "cli-builtin-rules",
+                                t!("cli_ui.rules.builtin"),
+                                self.builtin_open,
+                                cx.listener(|this, _, _, cx| {
+                                    this.builtin_open = !this.builtin_open;
+                                    cx.notify();
+                                }),
+                            )
+                            .part()
+                            .summary(section::status(
+                                Tone::Neutral,
+                                t!(
+                                    "cli_ui.rules.builtin_enabled",
+                                    enabled = builtin_rules().count() - self.disabled_builtin(),
+                                    total = builtin_rules().count()
+                                ),
+                                cx,
+                            )),
                         )
-                        .part()
-                        .summary(section::status(
-                            Tone::Neutral,
-                            t!(
-                                "cli_ui.rules.builtin_enabled",
-                                enabled = builtin_rules().count() - self.disabled_builtin(),
-                                total = builtin_rules().count()
-                            ),
-                            cx,
-                        )),
-                    ),
+                        .when(self.builtin_open, |this| {
+                            this.child(self.render_builtin(cx))
+                        }),
                     "cli-builtin-rules",
                     cx,
                 ),
             )
-            .when(self.builtin_open, |this| {
-                this.child(self.render_builtin(cx))
-            })
-            .child(hits.mark(self.render_custom(cx), "cli-custom-rules", cx))
-            .child(hits.mark(self.render_test(cx), "cli-rule-test", cx))
+            .child(hits.mark_row(self.render_custom(cx), "cli-custom-rules", cx))
+            .child(hits.mark_row(self.render_test(cx), "cli-rule-test", cx));
+
+        v_flex()
+            .gap_4()
+            .child(self.render_access_card(&hits, cx))
+            .child(access_fold)
+            .child(
+                hits.mark(
+                    v_flex()
+                        .gap_1p5()
+                        .child(section::group(
+                            Some(t!("cli_ui.section.rules")),
+                            None,
+                            rules_card,
+                            cx,
+                        ))
+                        .child(section::hint(t!("cli_ui.rules.hint"), cx)),
+                    "cli-rules",
+                    cx,
+                ),
+            )
     }
 }

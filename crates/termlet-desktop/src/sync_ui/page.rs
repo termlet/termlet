@@ -18,11 +18,11 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::form::{Field, Form, field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::SelectEvent;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
@@ -1027,19 +1027,30 @@ impl SyncPage {
         let first_device = self.first_device();
         let testing = self.busy == Some(Op::Test);
         let starting = self.busy == Some(Op::Start);
-        let target = RadioGroup::horizontal("sync-target")
-            .children(crate::radio::indexed(TARGET_KINDS.map(TargetKind::label)))
-            .selected_index(TARGET_KINDS.iter().position(|k| *k == self.kind))
-            .disabled(busy)
-            .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                if let Some(kind) = TARGET_KINDS.get(*ix)
-                    && this.kind != *kind
-                {
-                    this.kind = *kind;
-                    this.invalidate_probe();
-                    cx.notify();
-                }
-            }));
+        let target = h_flex().child(
+            section::segmented(TabBar::new("sync-target"), cx)
+                .selected_index(
+                    TARGET_KINDS
+                        .iter()
+                        .position(|k| *k == self.kind)
+                        .unwrap_or_default(),
+                )
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if this.busy.is_none()
+                        && let Some(kind) = TARGET_KINDS.get(*ix)
+                        && this.kind != *kind
+                    {
+                        this.kind = *kind;
+                        this.invalidate_probe();
+                        cx.notify();
+                    }
+                }))
+                .children(
+                    TARGET_KINDS
+                        .iter()
+                        .map(|k| Tab::new().label(k.label()).disabled(busy)),
+                ),
+        );
         let form = v_form().child(field().label(t!("sync_ui.form.target")).child(target));
         let form = match self.kind {
             TargetKind::Folder => form.child(
@@ -1125,99 +1136,103 @@ impl SyncPage {
                     )))),
                 ),
         };
-        form.child(
-            field()
-                .label(t!("sync_ui.form.password"))
-                .description(prose(t!("sync_ui.form.password_hint")))
-                .child(
-                    Input::new(&self.password)
-                        .id("sync-password")
-                        .mask_toggle()
-                        .disabled(busy),
-                ),
-        )
-        .when(first_device, |form| {
-            form.child(
-                field().label(t!("sync_ui.form.confirm")).child(
-                    Input::new(&self.confirm)
-                        .id("sync-password-confirm")
-                        .mask_toggle()
-                        .disabled(busy),
-                ),
-            )
-        })
-        .child(
-            field()
-                .label(t!("sync_ui.form.device_name"))
-                .description(prose(t!("sync_ui.form.device_name_hint")))
-                .child(
-                    div().w(rems(16.)).child(
-                        Input::new(&self.device_name)
-                            .id("sync-device-name")
+        let form = form
+            .child(
+                field()
+                    .label(t!("sync_ui.form.password"))
+                    .description(prose(t!("sync_ui.form.password_hint")))
+                    .child(
+                        Input::new(&self.password)
+                            .id("sync-password")
+                            .mask_toggle()
                             .disabled(busy),
                     ),
-                ),
-        )
-        .when_some(self.probe.as_ref(), |form, info| {
-            form.child(field().child(render_probe(info, self.kind, cx)))
-        })
-        .when(configured, |form| {
-            form.child(
-                field().child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(prose(t!("sync_ui.form.edit_hint"))),
-                ),
             )
-        })
-        .child(
-            field().child(
-                h_flex()
-                    .gap_2()
-                    .when(configured, |row| {
-                        row.child(
-                            Button::new("sync-edit-cancel")
-                                .ghost()
-                                .label(t!("common.cancel"))
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)),
-                                ),
-                        )
-                    })
-                    .child(
-                        Button::new("sync-test")
-                            .outline()
-                            .label(t!("sync_ui.form.test"))
-                            .loading(testing)
-                            .disabled(!filled || (busy && !testing))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.test_connection(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("sync-start")
-                            .primary()
-                            .label(t!("sync_ui.form.start"))
-                            .loading(starting)
-                            .disabled(!filled || (busy && !starting))
-                            .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
+            .when(first_device, |form| {
+                form.child(
+                    field().label(t!("sync_ui.form.confirm")).child(
+                        Input::new(&self.confirm)
+                            .id("sync-password-confirm")
+                            .mask_toggle()
+                            .disabled(busy),
                     ),
-            ),
-        )
-        .when_some(self.form_error.clone(), |form, error| {
-            form.child(
+                )
+            })
+            .child(
+                field()
+                    .label(t!("sync_ui.form.device_name"))
+                    .description(prose(t!("sync_ui.form.device_name_hint")))
+                    .child(
+                        div().w(rems(16.)).child(
+                            Input::new(&self.device_name)
+                                .id("sync-device-name")
+                                .disabled(busy),
+                        ),
+                    ),
+            )
+            .when_some(self.probe.as_ref(), |form, info| {
+                form.child(field().child(render_probe(info, self.kind, cx)))
+            })
+            .when(configured, |form| {
+                form.child(
+                    field().child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(prose(t!("sync_ui.form.edit_hint"))),
+                    ),
+                )
+            })
+            .child(
                 field().child(
-                    div()
-                        .id("sync-form-error")
-                        .text_sm()
-                        .text_color(danger)
-                        .child(prose(error)),
+                    h_flex()
+                        .gap_2()
+                        .justify_end()
+                        .when(configured, |row| {
+                            row.child(
+                                Button::new("sync-edit-cancel")
+                                    .ghost()
+                                    .label(t!("common.cancel"))
+                                    .disabled(busy)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.cancel_edit(window, cx)
+                                    })),
+                            )
+                        })
+                        .child(
+                            Button::new("sync-test")
+                                .outline()
+                                .label(t!("sync_ui.form.test"))
+                                .loading(testing)
+                                .disabled(!filled || (busy && !testing))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.test_connection(window, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("sync-start")
+                                .primary()
+                                .label(t!("sync_ui.form.start"))
+                                .loading(starting)
+                                .disabled(!filled || (busy && !starting))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.start(window, cx)),
+                                ),
+                        ),
                 ),
             )
-        })
-        .into_any_element()
+            .when_some(self.form_error.clone(), |form, error| {
+                form.child(
+                    field().child(
+                        div()
+                            .id("sync-form-error")
+                            .text_sm()
+                            .text_color(danger)
+                            .child(prose(error)),
+                    ),
+                )
+            });
+        section::card(cx).p_4().child(form).into_any_element()
     }
 
     /// 地址是 `http://` 时：“允许不安全的 HTTP”与它的风险（按种类说明）。
@@ -1353,12 +1368,11 @@ impl SyncPage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (muted, danger, warning, border, radius) = (
+        let (muted, danger, warning, radius_lg) = (
             theme.muted_foreground,
             theme.danger,
             theme.warning,
-            theme.border,
-            theme.radius,
+            theme.radius_lg,
         );
         let busy = self.busy.is_some();
         let syncing = status.syncing || self.busy == Some(Op::SyncNow);
@@ -1406,13 +1420,11 @@ impl SyncPage {
                 )
             }
         });
-        let card = v_flex()
+        let summary = v_flex()
             .id("sync-status")
             .gap_1p5()
-            .p_3()
-            .rounded(radius)
-            .border_1()
-            .border_color(border)
+            .px_3p5()
+            .py_3()
             .text_sm()
             .child(
                 h_flex()
@@ -1493,7 +1505,7 @@ impl SyncPage {
                 .id("sync-pending-note")
                 .gap_3()
                 .p_3()
-                .rounded(radius)
+                .rounded(radius_lg)
                 .bg(warning.opacity(0.12))
                 .text_sm()
                 .child(
@@ -1516,139 +1528,134 @@ impl SyncPage {
         });
 
         let disabling = self.busy == Some(Op::Disable);
-        let actions = h_flex()
-            .gap_2()
-            .child(
-                Button::new("sync-now")
-                    .icon(IconName::RefreshCw)
-                    .label(t!("sync_ui.status.sync_now"))
-                    .loading(syncing)
-                    .disabled(busy && !syncing)
-                    .on_click(cx.listener(|this, _, window, cx| this.sync_now(window, cx))),
-            )
-            .child(
-                Button::new("sync-edit")
-                    .outline()
-                    .label(t!("sync_ui.status.edit"))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.edit(window, cx))),
-            )
-            .child(div().flex_1())
-            .child(
-                Button::new("sync-disable")
-                    .ghost()
-                    .label(t!("sync_ui.status.disable"))
-                    .loading(disabling)
-                    .disabled(busy && !disabling)
-                    .on_click(cx.listener(|this, _, window, cx| this.confirm_disable(window, cx))),
-            );
-
-        let options = v_flex()
-            .gap_1()
+        let actions = section::stack_row(false, false, cx)
             .child(
                 h_flex()
-                    .gap_3()
+                    .gap_2()
                     .child(
-                        Switch::new("sync-auto")
-                            .label(t!("sync_ui.status.auto"))
-                            .checked(auto)
-                            .disabled(busy)
-                            .on_change(cx.listener(|this, on: &bool, window, cx| {
-                                this.set_auto(*on, window, cx)
-                            })),
+                        Button::new("sync-now")
+                            .primary()
+                            .small()
+                            .icon(IconName::RefreshCw)
+                            .label(t!("sync_ui.status.sync_now"))
+                            .loading(syncing)
+                            .disabled(busy && !syncing)
+                            .on_click(cx.listener(|this, _, window, cx| this.sync_now(window, cx))),
                     )
                     .child(
-                        div().w(rems(10.)).child(
-                            crate::choice::select(&self.interval)
-                                .id("sync-interval")
-                                .small()
-                                .disabled(!auto || busy),
-                        ),
+                        Button::new("sync-edit")
+                            .outline()
+                            .small()
+                            .label(t!("sync_ui.status.edit"))
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.edit(window, cx))),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("sync-disable")
+                            .ghost()
+                            .small()
+                            .label(t!("sync_ui.status.disable"))
+                            .loading(disabling)
+                            .disabled(busy && !disabling)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.confirm_disable(window, cx)),
+                            ),
                     ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("sync_ui.status.auto_hint"))),
-            );
+            .when_some(self.error.clone(), |this, error| {
+                this.child(
+                    div()
+                        .id("sync-error")
+                        .text_xs()
+                        .text_color(danger)
+                        .child(prose(error)),
+                )
+            });
 
-        let this_device = status.device_id.as_deref();
-        let devices = (!status.devices.is_empty()).then(|| {
-            let last = status.devices.len() - 1;
-            v_flex()
-                .gap_2()
-                .child(section::subheading(t!("sync_ui.devices.title")))
+        let status_card = section::card(cx).child(summary).child(actions);
+
+        let options = section::card(cx).child(section::row_item(
+            t!("sync_ui.status.auto"),
+            Some(t!("sync_ui.status.auto_hint")),
+            false,
+            true,
+            false,
+            busy,
+            h_flex()
+                .gap_2p5()
+                .items_center()
                 .child(
-                    v_flex()
-                        .id("sync-devices")
-                        .rounded(radius)
-                        .border_1()
-                        .border_color(border)
-                        .children(status.devices.iter().enumerate().map(|(i, device)| {
-                            div()
-                                .px_3()
-                                .py_1p5()
-                                .when(i < last, |row| row.border_b_1().border_color(border))
-                                .child(device_row(device, this_device, cx))
+                    div().w(rems(9.)).child(
+                        crate::choice::select(&self.interval)
+                            .id("sync-interval")
+                            .small()
+                            .disabled(!auto || busy),
+                    ),
+                )
+                .child(
+                    Switch::new("sync-auto")
+                        .small()
+                        .checked(auto)
+                        .disabled(busy)
+                        .accessibility_label(t!("sync_ui.status.auto"))
+                        .on_change(cx.listener(|this, on: &bool, window, cx| {
+                            this.set_auto(*on, window, cx)
                         })),
                 )
+                .into_any_element(),
+            cx,
+        ));
+
+        let this_device = status.device_id.as_deref();
+        let divider = section::row_divider(cx);
+        let devices = (!status.devices.is_empty()).then(|| {
+            let last = status.devices.len() - 1;
+            section::group(
+                Some(t!("sync_ui.devices.title")),
+                None,
+                section::card(cx).id("sync-devices").children(
+                    status.devices.iter().enumerate().map(|(i, device)| {
+                        div()
+                            .px_3p5()
+                            .py_2()
+                            .when(i < last, |row| row.border_b_1().border_color(divider))
+                            .child(device_row(device, this_device, cx))
+                    }),
+                ),
+                cx,
+            )
         });
 
         let conflicts = (!status.conflicts.is_empty()).then(|| {
             let last = status.conflicts.len() - 1;
-            v_flex()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .child(section::subheading(t!("sync_ui.conflict.title")))
-                        .child(
-                            Button::new("sync-conflicts-dismiss")
-                                .ghost()
-                                .xsmall()
-                                .label(t!("sync_ui.conflict.dismiss"))
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, _, cx| this.dismiss_conflicts(cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(prose(t!("sync_ui.conflict.hint"))),
-                )
-                .child(
-                    v_flex()
-                        .id("sync-conflicts")
-                        .rounded(radius)
-                        .border_1()
-                        .border_color(border)
-                        .children(status.conflicts.iter().enumerate().map(|(i, conflict)| {
+            let dismiss = Button::new("sync-conflicts-dismiss")
+                .ghost()
+                .xsmall()
+                .label(t!("sync_ui.conflict.dismiss"))
+                .disabled(busy)
+                .on_click(cx.listener(|this, _, _, cx| this.dismiss_conflicts(cx)))
+                .into_any_element();
+            section::group(
+                Some(t!("sync_ui.conflict.title")),
+                Some(dismiss),
+                v_flex()
+                    .gap_1p5()
+                    .child(section::hint(t!("sync_ui.conflict.hint"), cx))
+                    .child(section::card(cx).id("sync-conflicts").children(
+                        status.conflicts.iter().enumerate().map(|(i, conflict)| {
                             self.render_conflict(conflict, cx)
-                                .when(i < last, |row| row.border_b_1().border_color(border))
-                        })),
-                )
+                                .when(i < last, |row| row.border_b_1().border_color(divider))
+                        }),
+                    )),
+                cx,
+            )
         });
 
         v_flex()
             .gap_4()
-            .child(card)
+            .child(status_card)
             .children(pending_note)
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(actions)
-                    .when_some(self.error.clone(), |this, error| {
-                        this.child(
-                            div()
-                                .id("sync-error")
-                                .text_sm()
-                                .text_color(danger)
-                                .child(prose(error)),
-                        )
-                    }),
-            )
             .child(options)
             .children(devices)
             .children(conflicts)
@@ -1722,6 +1729,7 @@ fn render_probe(info: &RemoteInfo, kind: TargetKind, cx: &App) -> impl IntoEleme
         .rounded(theme.radius)
         .border_1()
         .border_color(theme.border)
+        .bg(section::sub_row_bg(cx))
         .text_sm();
     if !info.exists {
         return frame.child(

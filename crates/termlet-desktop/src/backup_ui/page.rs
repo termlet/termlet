@@ -742,6 +742,7 @@ impl BackupPage {
                                 .border_1()
                                 .border_color(border)
                                 .rounded(radius)
+                                .bg(section::sub_row_bg(cx))
                                 .text_xs()
                                 .child(div().text_sm().child(prose(t!(
                                     "backup_ui.page.summary_time",
@@ -821,33 +822,39 @@ impl BackupPage {
             .as_ref()
             .map(|m| self.render_message(m, "backup-message", cx));
         // 平时“创建备份…”“从备份恢复…”在说明的行尾；创建、恢复的步骤在说明下面展开
-        let (trailing, body) = if matches!(self.mode, Mode::Idle) {
-            (Some(body), None)
+        let first_row = if matches!(self.mode, Mode::Idle) {
+            section::row(true, cx)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(section::hint(t!("backup_ui.page.full_description"), cx)),
+                )
+                .child(h_flex().flex_none().gap_2().items_center().child(body))
         } else {
-            (None, Some(body))
+            section::stack_row(true, false, cx)
+                .child(section::hint(t!("backup_ui.page.full_description"), cx))
+                .child(body)
         };
+        let card = section::card(cx)
+            .child(hits.mark_row(first_row, "backup-full", cx))
+            .when_some(message, |card, m| {
+                card.child(section::stack_row(false, false, cx).child(m))
+            });
         v_flex()
             .id("backup-full")
-            .gap_3()
             // 输入框中的 Enter（设置把它转成 Confirm）执行这里的一步，到这里为止
             .on_action(
                 cx.listener(|this, _: &gpui_kit::base::actions::Confirm, window, cx| {
                     this.on_confirm(window, cx)
                 }),
             )
-            .child(hits.mark(
-                div().child(section::heading(t!("backup_ui.page.full_title"), true, cx)),
-                "backup-full",
-                cx,
-            ))
-            .child(section::action_row(
+            .child(section::group(
+                Some(t!("backup_ui.page.full_title")),
                 None,
-                Some(t!("backup_ui.page.full_description")),
-                trailing,
+                card,
                 cx,
             ))
-            .children(body)
-            .children(message)
     }
 
     fn render_snapshot_row(&self, info: &SnapshotInfo, cx: &mut Context<Self>) -> AnyElement {
@@ -867,7 +874,7 @@ impl BackupPage {
             .px_2()
             .py_1()
             .border_t_1()
-            .border_color(theme.border)
+            .border_color(section::row_divider(cx))
             .text_xs()
             .child(
                 div()
@@ -981,39 +988,31 @@ impl BackupPage {
             .snapshot_message
             .as_ref()
             .map(|m| self.render_message(m, "snapshot-message", cx));
-        v_flex()
-            .gap_3()
-            .child(hits.mark(
-                div().child(section::heading(
-                    t!("backup_ui.page.snapshots_title"),
-                    false,
-                    cx,
-                )),
-                "backup-snapshots",
-                cx,
-            ))
-            .child(
-                Checkbox::new("backup-auto")
-                    .label(t!("backup_ui.page.auto"))
-                    .checked(self.auto)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        this.auto = *checked;
-                        cx.notify();
-                    })),
-            )
+        let auto_row = section::switch_row(
+            "backup-auto",
+            t!("backup_ui.page.auto"),
+            None,
+            self.auto,
+            true,
+            true,
+            false,
+            false,
+            cx.listener(|this, checked: &bool, _, cx| {
+                this.auto = *checked;
+                cx.notify();
+            }),
+            cx,
+        );
+        let keep_row = section::row(false, cx)
+            .pl_7()
+            .bg(section::sub_row_bg(cx))
             .child(
                 v_flex()
-                    .gap_1()
-                    .pl_6()
-                    .child(div().text_sm().child(t!("backup_ui.page.keep")))
-                    .child(
-                        div().w(rems(5.)).child(
-                            Input::new(&self.keep)
-                                .small()
-                                .id("backup-keep")
-                                .disabled(!self.auto),
-                        ),
-                    )
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .when(!self.auto, |this| this.opacity(0.55))
+                    .child(section::row_title(t!("backup_ui.page.keep"), false, cx))
                     .child(
                         div()
                             .text_xs()
@@ -1029,38 +1028,55 @@ impl BackupPage {
                             ))),
                     ),
             )
-            .child(section::action_row(
-                None,
-                Some(t!("backup_ui.page.snapshot_hint")),
-                Some(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("snapshot-create")
-                                .outline()
-                                .small()
-                                .label(t!("backup_ui.page.snapshot_now"))
-                                .loading(self.busy == Some(Op::Snapshot))
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.snapshot_now(window, cx)
-                                    }),
-                                ),
-                        )
-                        .child(
-                            Button::new("snapshot-open-folder")
-                                .ghost()
-                                .small()
-                                .label(t!("backup_ui.page.open_folder"))
-                                .on_click(cx.listener(|this, _, _, cx| this.open_folder(cx))),
-                        )
-                        .into_any_element(),
+            .child(
+                div().flex_none().w(rems(6.5)).child(
+                    Input::new(&self.keep)
+                        .small()
+                        .id("backup-keep")
+                        .disabled(!self.auto)
+                        .suffix(section::unit_suffix(t!("settings.copies_unit"), cx)),
                 ),
-                cx,
-            ))
-            .children(message)
-            .child(list)
+            );
+        let actions_row = section::row(false, cx)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(section::hint(t!("backup_ui.page.snapshot_hint"), cx)),
+            )
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        Button::new("snapshot-create")
+                            .outline()
+                            .small()
+                            .label(t!("backup_ui.page.snapshot_now"))
+                            .loading(self.busy == Some(Op::Snapshot))
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.snapshot_now(window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("snapshot-open-folder")
+                            .ghost()
+                            .small()
+                            .label(t!("backup_ui.page.open_folder"))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_folder(cx))),
+                    ),
+            );
+        let card = section::card(cx)
+            .child(hits.mark_row(auto_row, "backup-snapshots", cx))
+            .child(keep_row)
+            .child(actions_row)
+            .when_some(message, |card, m| {
+                card.child(section::stack_row(false, false, cx).child(m))
+            })
+            .child(section::stack_row(false, false, cx).child(list));
+        section::group(Some(t!("backup_ui.page.snapshots_title")), None, card, cx)
     }
 }
 

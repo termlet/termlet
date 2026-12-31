@@ -607,12 +607,12 @@ mod tests {
 
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            // 设置还开着，工具栏那一节照旧展开着
+            // 设置还开着，工具栏那一节照旧展开着；前面往下滚到了列表后半，滚回工具栏顶部点“恢复默认”
             window.click("open-settings", cx);
             window.render_frame(cx);
             window.scroll(
                 "settings-page",
-                ScrollDelta::Pixels(point(px(0.), px(-600.))),
+                ScrollDelta::Pixels(point(px(0.), px(400.))),
                 cx,
             );
             window.render_frame(cx);

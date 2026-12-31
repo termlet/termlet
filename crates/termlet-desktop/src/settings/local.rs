@@ -296,8 +296,6 @@ impl Render for LocalPage {
         let hits = super::search::hits(window, cx);
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let border = theme.border;
-        let radius = theme.radius;
         let targets = self.targets();
         let default_key = self.default_key(&targets);
         let add = Button::new("settings-shell-new")
@@ -306,42 +304,83 @@ impl Render for LocalPage {
             .icon(IconName::Plus)
             .label(t!("local_shell.new"))
             .on_click(cx.listener(|this, _, window, cx| this.edit_custom(None, window, cx)));
-        // 列表在时“添加”在列表标题行的行尾（与主机 CA 一致），没有列表时单独一行
         let mut add = Some(add);
-        let mut form = v_form();
+        let mut out = v_flex().gap_4();
+
         if self.detected.is_none() {
-            form = form.child(
-                field().child(
+            let mut top = super::section::card(cx).child(
+                super::section::stack_row(true, false, cx).child(
                     div()
                         .text_sm()
                         .text_color(muted)
                         .child(prose(t!("local_shell.detecting"))),
                 ),
             );
+            if let Some(section) = self.folder_menu.clone() {
+                top = top.child(hits.mark_row(
+                    super::section::stack_row(false, false, cx).child(section),
+                    "settings-folder-menu",
+                    cx,
+                ));
+            }
+            out = out.child(top);
         } else if targets.is_empty() {
-            form = form.child(
-                field().child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(prose(t!("local_shell.none_detected"))),
-                ),
+            let mut top = super::section::card(cx).child(
+                super::section::stack_row(true, false, cx)
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(prose(t!("local_shell.none_detected"))),
+                    )
+                    .children(
+                        add.take()
+                            .map(|add| hits.mark(h_flex().child(add), "settings-shell-new", cx)),
+                    ),
             );
+            if let Some(section) = self.folder_menu.clone() {
+                top = top.child(hits.mark_row(
+                    super::section::stack_row(false, false, cx).child(section),
+                    "settings-folder-menu",
+                    cx,
+                ));
+            }
+            out = out.child(top);
         } else {
-            form = form.child(
-                hits.mark(
-                    field()
-                        .label(t!("local_shell.default_label"))
-                        .description(default_hint(cx))
+            let mut top = super::section::card(cx).child(
+                hits.mark_row(
+                    super::section::row(true, cx)
                         .child(
-                            crate::choice::select(&self.default_select)
-                                .id("settings-default-shell"),
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(super::section::row_title(
+                                    t!("local_shell.default_label"),
+                                    true,
+                                    cx,
+                                ))
+                                .child(div().text_xs().text_color(muted).child(default_hint(cx))),
+                        )
+                        .child(
+                            div().flex_none().w(rems(13.)).child(
+                                crate::choice::select(&self.default_select)
+                                    .id("settings-default-shell"),
+                            ),
                         ),
                     "settings-default-shell",
                     cx,
                 ),
             );
-            let last = targets.len().saturating_sub(1);
+            if let Some(section) = self.folder_menu.clone() {
+                top = top.child(hits.mark_row(
+                    super::section::stack_row(false, false, cx).child(section),
+                    "settings-folder-menu",
+                    cx,
+                ));
+            }
+            out = out.child(top);
+
             let rows = targets.iter().enumerate().map(|(i, target)| {
                 let key = target.key();
                 let is_default = default_key.as_deref() == Some(key.as_str());
@@ -376,10 +415,14 @@ impl Render for LocalPage {
                 h_flex()
                     .id(id("settings-shell"))
                     .gap_2()
-                    .px_3()
-                    .py_1p5()
+                    .px_3p5()
+                    .py_2()
                     .text_sm()
-                    .when(i < last, |this| this.border_b_1().border_color(border))
+                    .items_center()
+                    .when(i > 0, |this| {
+                        this.border_t_1()
+                            .border_color(super::section::row_divider(cx))
+                    })
                     .child(
                         Checkbox::new(id("settings-shell-show"))
                             .checked(shown)
@@ -483,43 +526,28 @@ impl Render for LocalPage {
                         )
                     })
             });
-            let header = h_flex()
-                .gap_2()
-                .child(super::section::subheading(t!("local_shell.shown_label")).flex_1())
-                .children(
-                    add.take()
-                        .map(|add| hits.mark(div().child(add), "settings-shell-new", cx)),
-                );
-            form = form.child(
+            let trailing = add.take().map(|add| {
+                hits.mark(div().child(add), "settings-shell-new", cx)
+                    .into_any_element()
+            });
+            let list_card = super::section::card(cx).children(rows);
+            out = out.child(
                 hits.mark(
-                    field().child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(header)
-                            .child(
-                                v_flex()
-                                    .border_1()
-                                    .border_color(border)
-                                    .rounded(radius)
-                                    .overflow_hidden()
-                                    .children(rows),
-                            )
-                            .child(super::section::hint(t!("local_shell.shown_hint"), cx)),
-                    ),
+                    v_flex()
+                        .gap_1p5()
+                        .child(super::section::group(
+                            Some(t!("local_shell.shown_label")),
+                            trailing,
+                            list_card,
+                            cx,
+                        ))
+                        .child(super::section::hint(t!("local_shell.shown_hint"), cx)),
                     "settings-shells-shown",
                     cx,
                 ),
             );
         }
-        form.children(
-            add.map(|add| hits.mark(field().child(h_flex().child(add)), "settings-shell-new", cx)),
-        )
-        .map(|form| match self.folder_menu.clone() {
-            Some(section) => {
-                form.child(hits.mark(field().child(section), "settings-folder-menu", cx))
-            }
-            None => form,
-        })
+        out.children(add.map(|add| hits.mark(h_flex().child(add), "settings-shell-new", cx)))
     }
 }
 

@@ -632,7 +632,8 @@ impl Render for HighlightPage {
             .collect::<Vec<_>>();
         let list = if rows.is_empty() {
             div()
-                .py_2()
+                .px_3p5()
+                .py_3()
                 .text_xs()
                 .text_color(muted)
                 .child(prose(t!("settings.highlight.empty")))
@@ -640,36 +641,36 @@ impl Render for HighlightPage {
         } else {
             v_flex()
                 .id("highlight-list")
+                .p_1p5()
                 .gap_0p5()
                 .children(rows)
                 .into_any_element()
         };
+        let enable_card = section::card(cx).child(hits.mark_row(
+            section::switch_row(
+                "settings-highlight",
+                t!("settings.highlight.enable"),
+                Some(t!("settings.highlight.hint")),
+                self.enabled,
+                false,
+                true,
+                false,
+                false,
+                cx.listener(|this, checked: &bool, _, cx| {
+                    this.enabled = *checked;
+                    cx.notify();
+                }),
+                cx,
+            ),
+            "settings-highlight",
+            cx,
+        ));
+        let preview_card = section::card(cx).child(
+            section::stack_row(true, false, cx).child(self.render_preview(&scheme, &colors, cx)),
+        );
         v_flex()
-            .gap_3()
-            .child(
-                hits.mark(
-                    v_flex()
-                        .gap_1()
-                        .child(
-                            Checkbox::new("settings-highlight")
-                                .label(t!("settings.highlight.enable"))
-                                .checked(self.enabled)
-                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.enabled = *checked;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .pl_6()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(prose(t!("settings.highlight.hint"))),
-                        ),
-                    "settings-highlight",
-                    cx,
-                ),
-            )
+            .gap_4()
+            .child(enable_card)
             .child(
                 hits.mark(
                     v_flex()
@@ -677,16 +678,12 @@ impl Render for HighlightPage {
                         .gap_1p5()
                         .when(!self.enabled, |this| this.opacity(0.5))
                         .child(self.render_list_header(presets, cx))
-                        .child(list),
+                        .child(section::card(cx).child(list)),
                     "highlight-rules",
                     cx,
                 ),
             )
-            .child(hits.mark(
-                div().child(self.render_preview(&scheme, &colors, cx)),
-                "settings-highlight-preview",
-                cx,
-            ))
+            .child(hits.mark(div().child(preview_card), "settings-highlight-preview", cx))
     }
 }
 

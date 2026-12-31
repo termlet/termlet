@@ -1019,6 +1019,28 @@ impl Hits {
             )
     }
 
+    /// 卡片内的一行命中了 `anchor` 时整行加底色（不改内边距、不挪位置），并记下画在哪里。
+    pub(crate) fn mark_row<E: Styled + ParentElement>(
+        &self,
+        element: E,
+        anchor: &'static str,
+        cx: &App,
+    ) -> E {
+        if !self.anchors.contains(anchor) {
+            return element;
+        }
+        let theme = cx.theme();
+        let drawn = self.drawn.clone();
+        element.bg(theme.warning.opacity(0.15)).child(
+            canvas(
+                move |bounds, _, _| drawn.borrow_mut().push((anchor, bounds)),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+    }
+
     /// 新的一帧开始画：忘掉上一帧画出的位置。
     pub(super) fn begin_frame(&self) {
         self.drawn.borrow_mut().clear();

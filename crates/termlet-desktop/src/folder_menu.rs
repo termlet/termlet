@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Global, IntoElement, ParentElement as _, Render, Styled as _,
     Task, Window, div, prelude::FluentBuilder as _,
@@ -16,6 +16,7 @@ use gpui_kit::{
 use termlet_core::folder_menu::{self, MenuState};
 
 use crate::prose::prose;
+use crate::settings::section;
 use crate::t;
 
 /// 放菜单键的位置（`HKCU` 下）：平时是 [`folder_menu::CLASSES`]，测试中换成临时的键。
@@ -164,23 +165,33 @@ impl Render for FolderMenuSection {
             )),
             _ => None,
         };
-        v_flex()
-            .gap_1()
+        h_flex()
+            .w_full()
+            .gap_4()
+            .items_center()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(section::row_title(t!("local_shell.folder_menu"), true, cx))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(prose(t!("local_shell.folder_menu_hint"))),
+                    )
+                    .when_some(note, |this, (note, color)| {
+                        this.child(div().text_xs().text_color(color).child(prose(note)))
+                    }),
+            )
             .child(
                 Switch::new("settings-folder-menu")
-                    .label(t!("local_shell.folder_menu"))
+                    .small()
                     .checked(checked)
                     .disabled(self.busy || matches!(self.status, Status::Checking))
+                    .accessibility_label(t!("local_shell.folder_menu"))
                     .on_change(cx.listener(|this, on: &bool, _, cx| this.set(*on, cx))),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("local_shell.folder_menu_hint"))),
-            )
-            .when_some(note, |this, (note, color)| {
-                this.child(div().text_xs().text_color(color).child(prose(note)))
-            })
     }
 }

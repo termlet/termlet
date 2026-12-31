@@ -3,14 +3,12 @@
 //! 主密码模式下另有修改主密码的一节（[`MasterPassword`]）。
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, TestSupportExt as _,
-    Window, div, prelude::FluentBuilder as _, rems,
+    Window, div, rems,
 };
 use termlet_core::applock::{IDLE_CHOICES, LockError, MAX_IDLE_MINUTES, MIN_PASSWORD_LEN};
 use termlet_core::keymap::KeyAction;
@@ -340,7 +338,7 @@ impl SecurityPage {
         } else if available && self.form.is_none() {
             Some(
                 Button::new("security-enable")
-                    .outline()
+                    .primary()
                     .small()
                     .label(t!("lock_ui.security.enable"))
                     .on_click(
@@ -351,47 +349,67 @@ impl SecurityPage {
         } else {
             None
         };
-        section::action_row(None, Some(description), trailing, cx)
+        section::row(true, cx)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(section::row_title(
+                        t!("settings.section.app_lock"),
+                        true,
+                        cx,
+                    ))
+                    .child(section::hint(description, cx)),
+            )
+            .children(trailing.map(|t| h_flex().flex_none().gap_2().items_center().child(t)))
     }
 
     fn render_options(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         v_flex()
-            .gap_3()
-            .child(
-                field()
-                    .label(t!("lock_ui.security.idle"))
-                    .description(prose(t!("lock_ui.security.idle_hint")))
-                    .child(
-                        div()
-                            .w(rems(12.))
-                            .child(crate::choice::select(&self.idle).id("security-idle")),
-                    ),
-            )
-            .child(
-                Checkbox::new("security-on-startup")
-                    .label(t!("lock_ui.security.on_startup"))
-                    .checked(self.on_startup)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        this.on_startup = *checked;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Checkbox::new("security-on-system-lock")
-                    .label(t!("lock_ui.security.on_system_lock"))
-                    .checked(self.on_system_lock)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        this.on_system_lock = *checked;
-                        cx.notify();
-                    })),
-            )
-            .child(
+            .child(section::row_item(
+                t!("lock_ui.security.idle"),
+                Some(t!("lock_ui.security.idle_hint")),
+                true,
+                false,
+                true,
+                false,
                 div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("lock_ui.security.settings_hint"))),
-            )
+                    .w(rems(10.))
+                    .child(crate::choice::select(&self.idle).id("security-idle"))
+                    .into_any_element(),
+                cx,
+            ))
+            .child(section::switch_row(
+                "security-on-startup",
+                t!("lock_ui.security.on_startup"),
+                None,
+                self.on_startup,
+                true,
+                false,
+                true,
+                false,
+                cx.listener(|this, checked: &bool, _, cx| {
+                    this.on_startup = *checked;
+                    cx.notify();
+                }),
+                cx,
+            ))
+            .child(section::switch_row(
+                "security-on-system-lock",
+                t!("lock_ui.security.on_system_lock"),
+                Some(t!("lock_ui.security.settings_hint")),
+                self.on_system_lock,
+                true,
+                false,
+                true,
+                false,
+                cx.listener(|this, checked: &bool, _, cx| {
+                    this.on_system_lock = *checked;
+                    cx.notify();
+                }),
+                cx,
+            ))
     }
 
     /// 锁定密码：启用后是“修改锁定密码…”“关闭应用锁…”，正在启用、修改、关闭时是输入框；没有启用、也没有在输入时
@@ -471,31 +489,29 @@ impl SecurityPage {
 impl Render for SecurityPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (danger, success, border) = (theme.danger, theme.success, theme.border);
+        let (danger, success) = (theme.danger, theme.success);
         let available = super::app_lock(cx).is_some();
         let enabled = super::is_enabled(cx);
         // 主密码模式下才有主密码可改（主密钥在系统钥匙串中时没有）
-        let master = AppState::store(cx)
-            .vault_uses_password()
-            .then(|| field().child(self.master.clone()));
-        let mut form =
-            v_form().child(field().child(self.render_description(enabled, available, cx)));
+        let master = AppState::store(cx).vault_uses_password().then(|| {
+            section::card(cx).child(section::stack_row(true, false, cx).child(self.master.clone()))
+        });
+        let mut card = section::card(cx).child(self.render_description(enabled, available, cx));
         if !available {
-            return form
-                .child(
-                    field().child(
-                        div()
-                            .id("security-unavailable")
-                            .test_support()
-                            .text_sm()
-                            .text_color(danger)
-                            .child(prose(t!("lock_ui.security.unavailable"))),
-                    ),
-                )
-                .children(master);
+            card = card.child(
+                section::stack_row(false, false, cx).child(
+                    div()
+                        .id("security-unavailable")
+                        .test_support()
+                        .text_sm()
+                        .text_color(danger)
+                        .child(prose(t!("lock_ui.security.unavailable"))),
+                ),
+            );
+            return v_flex().gap_3().child(card).children(master);
         }
         if enabled {
-            form = form.child(field().child(self.render_options(cx)));
+            card = card.child(self.render_options(cx));
         }
         let password = self.render_password(enabled, cx);
         let message = self.message.clone().map(|message| {
@@ -506,21 +522,14 @@ impl Render for SecurityPage {
                 .text_color(if message.is_error() { danger } else { success })
                 .child(message.text())
         });
-        // 启用后与上面的选项之间画一条线；还没有启用时输入框紧跟说明
-        form.when(password.is_some() || message.is_some(), |form| {
-            form.child(
-                field().child(
-                    v_flex()
-                        .gap_2()
-                        .when(enabled, |this| {
-                            this.pt_3().border_t_1().border_color(border)
-                        })
-                        .children(password)
-                        .children(message),
-                ),
-            )
-        })
-        .children(master)
+        if password.is_some() || message.is_some() {
+            card = card.child(
+                section::stack_row(false, false, cx)
+                    .children(password)
+                    .children(message),
+            );
+        }
+        v_flex().gap_3().child(card).children(master)
     }
 }
 

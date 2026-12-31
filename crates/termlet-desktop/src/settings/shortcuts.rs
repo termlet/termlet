@@ -137,7 +137,7 @@ impl ShortcutsPage {
     ) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(t!("settings.keys.search"))
+                .placeholder(t!("settings.keys.filter_placeholder"))
                 .clean_on_escape()
         });
         let subscription = cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
@@ -227,6 +227,20 @@ impl ShortcutsPage {
 
     pub(super) fn apply(&self, settings: &mut KeybindingSettings) {
         *settings = self.settings.clone();
+    }
+
+    /// 当前系统的快捷键是否改过（用于页头按需显示「恢复本页默认」）。
+    pub(super) fn is_customized(&self, cx: &App) -> bool {
+        let os = app_keymap::current_os(cx);
+        !keymap::bindings_of(&self.settings, os).is_empty()
+    }
+
+    /// 恢复当前系统的全部快捷键为默认值（保存后生效）。
+    pub(super) fn reset_to_defaults(&mut self, cx: &mut Context<Self>) {
+        let os = app_keymap::current_os(cx);
+        self.settings = keymap::reset_all(&self.settings, os);
+        self.error = None;
+        cx.notify();
     }
 
     fn start_recording(&mut self, action: KeyAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -786,14 +800,21 @@ impl Render for ShortcutsPage {
                     .filter(|a| action_matches(group, *a, &keymap, os, terms))
                     .collect();
                 (!actions.is_empty()).then(|| {
-                    v_flex()
-                        .gap_1p5()
-                        .child(section::subheading(group_name(group)))
-                        .children(
-                            actions
-                                .into_iter()
-                                .map(|a| self.render_action(a, &keymap, os, cx)),
-                        )
+                    let rows = actions.into_iter().enumerate().map(|(i, a)| {
+                        div()
+                            .px_3p5()
+                            .py_2()
+                            .when(i > 0, |this| {
+                                this.border_t_1().border_color(section::row_divider(cx))
+                            })
+                            .child(self.render_action(a, &keymap, os, cx))
+                    });
+                    section::group(
+                        Some(group_name(group)),
+                        None,
+                        section::card(cx).children(rows),
+                        cx,
+                    )
                 })
             })
             .collect::<Vec<_>>();
@@ -817,7 +838,12 @@ impl Render for ShortcutsPage {
             .gap_2()
             .items_center()
             .flex_wrap()
-            .child(div().text_sm().child(prose(t!("settings.keys.preset"))))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(prose(t!("settings.keys.preset"))),
+            )
             .children(KeyPreset::ALL.into_iter().map(|preset| {
                 Button::new(SharedString::from(format!("key-preset-{}", preset.id())))
                     .outline()
@@ -836,18 +862,49 @@ impl Render for ShortcutsPage {
         } else {
             t!("settings.keys.hint")
         };
+        let search_input = div().w(rems(13.)).flex_none().child(
+            Input::new(&self.search)
+                .id("key-search")
+                .small()
+                .cleanable(true)
+                .prefix(Icon::new(IconName::Search).xsmall().text_color(muted)),
+        );
+        let fixed_body = (self.fixed_open && !fixed.is_empty()).then(|| {
+            div()
+                .px_3p5()
+                .py_3()
+                .child(self.render_fixed(fixed.clone(), cx))
+                .into_any_element()
+        });
         v_flex()
             .gap_4()
             .child(
-                div().w(rems(16.)).child(
-                    Input::new(&self.search)
-                        .id("key-search")
-                        .small()
-                        .cleanable(true)
-                        .prefix(Icon::new(IconName::Search).xsmall().text_color(muted)),
-                ),
+                v_flex()
+                    .gap_1p5()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_3()
+                            .items_center()
+                            .flex_wrap()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .when(presets_available, |this| this.child(presets)),
+                            )
+                            .child(search_input),
+                    )
+                    .when(presets_available, |this| {
+                        this.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(prose(t!("settings.keys.preset_hint"))),
+                        )
+                    })
+                    .child(div().text_xs().text_color(muted).child(prose(hint))),
             )
-            .child(div().text_xs().text_color(muted).child(prose(hint)))
             .when(none, |this| {
                 this.child(
                     div()
@@ -858,31 +915,22 @@ impl Render for ShortcutsPage {
                         .child(prose(t!("settings.keys.no_match"))),
                 )
             })
-            .when(presets_available, |this| {
-                this.child(
-                    v_flex().gap_1().child(presets).child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(prose(t!("settings.keys.preset_hint"))),
-                    ),
-                )
-            })
             .children(groups)
-            // 不能修改的（SFTP、编辑器、主机工具、竖排 Tab、鼠标）只是参考，默认收起
+            // 不能修改的（SFTP、编辑器、主机工具、竖排 Tab、鼠标）只是参考，默认收起为独立折叠卡片
             .when(!fixed.is_empty(), |this| {
-                this.child(section::fold(
+                this.child(section::fold_card(
                     "key-fixed",
                     t!("settings.keys.fixed"),
                     self.fixed_open,
+                    false,
+                    None,
+                    fixed_body,
                     cx.listener(|this, _, _, cx| {
                         this.fixed_open = !this.fixed_open;
                         cx.notify();
                     }),
+                    cx,
                 ))
-            })
-            .when(self.fixed_open && !fixed.is_empty(), |this| {
-                this.child(self.render_fixed(fixed, cx))
             })
             .when(customized, |this| {
                 this.child(

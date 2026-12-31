@@ -138,30 +138,39 @@ impl Render for ToolbarPage {
         v_flex()
             .id("settings-toolbar")
             .test_support()
-            .gap_3()
+            .w_full()
+            .px_3p5()
+            .py_2p5()
+            .gap_2p5()
             .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(prose(t!("toolbar.settings_hint"))),
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(prose(t!("toolbar.settings_hint"))),
+                    )
+                    .child(
+                        Button::new("toolbar-reset")
+                            .outline()
+                            .small()
+                            .icon(IconName::RotateCcw)
+                            .label(t!("toolbar.reset"))
+                            .disabled(is_default)
+                            .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+                    ),
             )
             .child(
                 v_flex()
                     .rounded(theme.radius)
                     .border_1()
                     .border_color(theme.border)
+                    .bg(theme.background)
                     .children(rows),
-            )
-            .child(
-                h_flex().child(
-                    Button::new("toolbar-reset")
-                        .outline()
-                        .small()
-                        .icon(IconName::RotateCcw)
-                        .label(t!("toolbar.reset"))
-                        .disabled(is_default)
-                        .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
-                ),
             )
     }
 }

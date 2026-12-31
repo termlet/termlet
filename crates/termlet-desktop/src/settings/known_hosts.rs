@@ -134,90 +134,88 @@ impl Render for KnownHostsPage {
             .cloned()
             .collect();
         let empty = self.entries.is_empty();
-        v_flex()
-            .gap_3()
+        super::section::card(cx)
             // 搜索框中的 Enter（设置把它转成 Confirm）什么也不做
             .on_action(|_: &gpui_kit::base::actions::Confirm, _, _| {})
+            .child(super::section::stack_row(true, false, cx).child(self.host_cas.clone()))
             .child(
-                div()
-                    .pb_3()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(self.host_cas.clone()),
-            )
-            // 已记录的指纹：与上面的“信任的主机 CA”同一级的小标题，说明紧跟着
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(super::section::subheading(t!("known_hosts.recorded_title")))
-                    .child(super::section::hint(t!("known_hosts.description"), cx)),
-            )
-            .child(Input::new(&self.search).id("known-hosts-search").small())
-            .children(empty.then(|| {
-                div()
-                    .py_4()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(prose(t!("known_hosts.empty")))
-            }))
-            .children(rows.into_iter().map(|(entry, names)| {
-                let key = format!("{}-{}-{}", entry.host, entry.port, entry.algorithm);
-                let id = ElementId::from(SharedString::from(format!("known-host-{key}")));
-                let delete = entry.clone();
-                let used_by = if names.is_empty() {
-                    t!("known_hosts.unused")
-                } else {
-                    t!("known_hosts.used_by", names = names.join("、"))
-                };
-                h_flex()
-                    .id(id)
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .border_color(theme.border)
+                super::section::stack_row(false, false, cx)
                     .child(
                         v_flex()
-                            .flex_1()
-                            .min_w_0()
                             .gap_0p5()
+                            .child(super::section::subheading(t!("known_hosts.recorded_title")))
+                            .child(super::section::hint(t!("known_hosts.description"), cx)),
+                    )
+                    .child(Input::new(&self.search).id("known-hosts-search").small())
+                    .children(empty.then(|| {
+                        div()
+                            .py_2()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(prose(t!("known_hosts.empty")))
+                    }))
+                    .children(rows.into_iter().map(|(entry, names)| {
+                        let key = format!("{}-{}-{}", entry.host, entry.port, entry.algorithm);
+                        let id = ElementId::from(SharedString::from(format!("known-host-{key}")));
+                        let delete = entry.clone();
+                        let used_by = if names.is_empty() {
+                            t!("known_hosts.unused")
+                        } else {
+                            t!("known_hosts.used_by", names = names.join("、"))
+                        };
+                        h_flex()
+                            .id(id)
+                            .gap_2()
+                            .px_3()
+                            .py_2()
+                            .rounded(theme.radius)
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(super::section::sub_row_bg(cx))
                             .child(
-                                h_flex()
-                                    .gap_2()
-                                    .text_sm()
-                                    .child(format!("{}:{}", entry.host, entry.port))
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        h_flex()
+                                            .gap_2()
+                                            .text_sm()
+                                            .child(format!("{}:{}", entry.host, entry.port))
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.muted_foreground)
+                                                    .child(entry.algorithm.clone()),
+                                            ),
+                                    )
                                     .child(
                                         div()
+                                            .truncate()
                                             .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(entry.algorithm.clone()),
+                                            .font_family(termlet_terminal::fonts::DEFAULT_FAMILY)
+                                            .child(entry.fingerprint.clone()),
+                                    )
+                                    .child(
+                                        div().text_xs().text_color(theme.muted_foreground).child(
+                                            format!(
+                                                "{} · {used_by}",
+                                                termlet_core::time::format_local(entry.added_at)
+                                            ),
+                                        ),
                                     ),
                             )
                             .child(
-                                div()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_family(termlet_terminal::fonts::DEFAULT_FAMILY)
-                                    .child(entry.fingerprint.clone()),
+                                Button::new(SharedString::from(format!("known-host-delete-{key}")))
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Trash)
+                                    .tooltip(t!("known_hosts.delete"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.confirm_delete(delete.clone(), window, cx)
+                                    })),
                             )
-                            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                                format!(
-                                    "{} · {used_by}",
-                                    termlet_core::time::format_local(entry.added_at)
-                                ),
-                            )),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("known-host-delete-{key}")))
-                            .ghost()
-                            .small()
-                            .icon(IconName::Trash)
-                            .tooltip(t!("known_hosts.delete"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.confirm_delete(delete.clone(), window, cx)
-                            })),
-                    )
-            }))
+                    })),
+            )
     }
 }

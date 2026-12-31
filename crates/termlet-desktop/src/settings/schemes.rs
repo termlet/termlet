@@ -9,9 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::AlertDialog;
-use gpui_kit::component::form::field;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::searchable_list::SearchableVec;
@@ -257,6 +255,16 @@ impl SchemesPage {
             self.refresh_selects(window, cx);
         }
         Ok(())
+    }
+
+    /// 恢复浅色/深色槽与“保证文字可读”为默认值（不删用户自定义配色）。
+    pub(super) fn reset_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let def = TerminalSettings::default();
+        self.light = def.scheme_light;
+        self.dark = def.scheme_dark;
+        self.min_contrast = def.min_contrast > 1.;
+        self.initial_min_contrast = def.min_contrast;
+        self.refresh_selects(window, cx);
     }
 
     /// 界面为浅色 / 深色时用的配色（“终端”分页显示当前的）；槽中的 ID 不认识时是默认配色。
@@ -704,68 +712,70 @@ impl Render for SchemesPage {
             .map(|entry| self.render_card(entry, dark_ui, cx))
             .collect::<Vec<_>>();
         let custom_ids: Vec<String> = self.custom.iter().map(|c| c.id.clone()).collect();
-        v_flex()
-            .id("settings-schemes")
-            .gap_4()
+        let slots_card = super::section::card(cx)
             .child(
-                hits.mark(
+                hits.mark_row(
                     v_flex()
-                        .gap_1()
-                        .child(
-                            h_flex()
-                                .gap_3()
-                                .items_start()
-                                .child(
-                                    div().flex_1().child(
-                                        field().label(t!("schemes.slot_light")).child(
-                                            crate::choice::select(&self.light_select)
-                                                .id("settings-scheme-light"),
-                                        ),
-                                    ),
-                                )
-                                .child(
-                                    div().flex_1().child(
-                                        field().label(t!("schemes.slot_dark")).child(
-                                            crate::choice::select(&self.dark_select)
-                                                .id("settings-scheme-dark"),
-                                        ),
-                                    ),
-                                ),
-                        )
-                        .child(
+                        .child(super::section::row_item(
+                            t!("schemes.slot_light"),
+                            None,
+                            false,
+                            true,
+                            false,
+                            false,
                             div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(prose(t!("schemes.slots_hint"))),
-                        ),
+                                .w(rems(13.))
+                                .child(
+                                    crate::choice::select(&self.light_select)
+                                        .id("settings-scheme-light"),
+                                )
+                                .into_any_element(),
+                            cx,
+                        ))
+                        .child(super::section::row_item(
+                            t!("schemes.slot_dark"),
+                            Some(t!("schemes.slots_hint")),
+                            false,
+                            false,
+                            false,
+                            false,
+                            div()
+                                .w(rems(13.))
+                                .child(
+                                    crate::choice::select(&self.dark_select)
+                                        .id("settings-scheme-dark"),
+                                )
+                                .into_any_element(),
+                            cx,
+                        )),
                     "settings-scheme-slots",
                     cx,
                 ),
             )
-            .child(
-                hits.mark(
-                    v_flex()
-                        .gap_1()
-                        .child(
-                            Checkbox::new("settings-min-contrast")
-                                .label(t!("schemes.min_contrast"))
-                                .checked(self.min_contrast)
-                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.min_contrast = *checked;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .pl_6()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(prose(t!("schemes.min_contrast_hint"))),
-                        ),
+            .child(hits.mark_row(
+                super::section::switch_row(
                     "settings-min-contrast",
+                    t!("schemes.min_contrast"),
+                    Some(t!("schemes.min_contrast_hint")),
+                    self.min_contrast,
+                    false,
+                    false,
+                    false,
+                    false,
+                    cx.listener(|this, checked: &bool, _, cx| {
+                        this.min_contrast = *checked;
+                        cx.notify();
+                    }),
                     cx,
                 ),
-            )
+                "settings-min-contrast",
+                cx,
+            ));
+
+        v_flex()
+            .id("settings-schemes")
+            .gap_4()
+            .child(slots_card)
             .child(
                 hits.mark(
                     h_flex()

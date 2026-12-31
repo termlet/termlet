@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -487,20 +487,26 @@ impl BackupPage {
                 h_flex()
                     .gap_2()
                     .child(label(t!("backup_ui.schedule.frequency")))
-                    // 单选组默认占满整行：收成内容的宽度，时间紧跟在后面
                     .child(
                         div().flex_none().child(
-                            RadioGroup::horizontal("schedule-frequency")
-                                .children(crate::radio::indexed([
-                                    t!("backup_ui.schedule.daily"),
-                                    t!("backup_ui.schedule.weekly"),
-                                ]))
-                                .selected_index(Some(usize::from(view.weekly)))
-                                .disabled(busy)
-                                .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                                    this.schedule.weekly = *ix == 1;
-                                    cx.notify();
-                                })),
+                            section::segmented(TabBar::new("schedule-frequency"), cx)
+                                .selected_index(usize::from(view.weekly))
+                                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                                    if this.busy.is_none() {
+                                        this.schedule.weekly = *ix == 1;
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(
+                                    Tab::new()
+                                        .label(t!("backup_ui.schedule.daily"))
+                                        .disabled(busy),
+                                )
+                                .child(
+                                    Tab::new()
+                                        .label(t!("backup_ui.schedule.weekly"))
+                                        .disabled(busy),
+                                ),
                         ),
                     )
                     .when(view.weekly, |row| {
@@ -525,9 +531,12 @@ impl BackupPage {
                     .gap_2()
                     .child(label(t!("backup_ui.schedule.keep")))
                     .child(
-                        div()
-                            .w(rems(5.))
-                            .child(Input::new(&view.keep).small().id("schedule-keep")),
+                        div().w(rems(6.5)).child(
+                            Input::new(&view.keep)
+                                .small()
+                                .id("schedule-keep")
+                                .suffix(section::unit_suffix(t!("settings.copies_unit"), cx)),
+                        ),
                     )
                     .child(
                         div()
@@ -641,6 +650,7 @@ impl BackupPage {
             .rounded(radius)
             .border_1()
             .border_color(border)
+            .bg(section::sub_row_bg(cx))
             .text_sm()
             .child(prose(t!(
                 "backup_ui.schedule.summary",
@@ -717,9 +727,19 @@ impl BackupPage {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let busy = self.busy.is_some();
+        let message = self
+            .schedule
+            .message
+            .as_ref()
+            .map(|m| self.render_message(m, "schedule-message", cx));
         // 说明的行尾写开没开：没有设置时是“设置定时备份…”，设置了是“已启用”（密码解不开时“已暂停”）
-        let (trailing, body) = match (&self.schedule.status.config, self.schedule.editing) {
-            (_, true) => (None, Some(self.render_schedule_form(cx))),
+        let (first_row, detail_row) = match (&self.schedule.status.config, self.schedule.editing) {
+            (_, true) => (
+                section::stack_row(true, false, cx)
+                    .child(section::hint(t!("backup_ui.schedule.description"), cx))
+                    .child(self.render_schedule_form(cx)),
+                None,
+            ),
             (Some(config), false) => {
                 let config = config.clone();
                 let status = if self.schedule.status.password_lost {
@@ -727,51 +747,59 @@ impl BackupPage {
                 } else {
                     section::status(Tone::Neutral, t!("backup_ui.schedule.enabled_status"), cx)
                 };
-                (
-                    Some(status.into_any_element()),
-                    Some(self.render_schedule_status(&config, cx)),
-                )
+                let head = section::row(true, cx)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(section::hint(t!("backup_ui.schedule.description"), cx)),
+                    )
+                    .child(h_flex().flex_none().items_center().child(status));
+                let detail = section::stack_row(false, false, cx)
+                    .child(self.render_schedule_status(&config, cx));
+                (head, Some(detail))
             }
             (None, false) => (
-                Some(
-                    Button::new("schedule-setup")
-                        .outline()
-                        .small()
-                        .label(t!("backup_ui.schedule.setup"))
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, window, cx| this.schedule_edit(window, cx)))
-                        .into_any_element(),
-                ),
+                section::row(true, cx)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(section::hint(t!("backup_ui.schedule.description"), cx)),
+                    )
+                    .child(
+                        Button::new("schedule-setup")
+                            .outline()
+                            .small()
+                            .label(t!("backup_ui.schedule.setup"))
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.schedule_edit(window, cx)),
+                            ),
+                    ),
                 None,
             ),
         };
-        let message = self
-            .schedule
-            .message
-            .as_ref()
-            .map(|m| self.render_message(m, "schedule-message", cx));
+        let card = section::card(cx)
+            .child(hits.mark_row(first_row, "backup-schedule", cx))
+            .children(detail_row)
+            .when_some(message, |card, m| {
+                card.child(section::stack_row(false, false, cx).child(m))
+            });
         v_flex()
             .id("backup-schedule")
-            .gap_3()
             // 输入框中的 Enter（设置把它转成 Confirm）保存定时备份的设置，到这里为止
             .on_action(
                 cx.listener(|this, _: &gpui_kit::base::actions::Confirm, window, cx| {
                     this.schedule_confirm(window, cx)
                 }),
             )
-            .child(hits.mark(
-                div().child(section::heading(t!("backup_ui.schedule.title"), false, cx)),
-                "backup-schedule",
-                cx,
-            ))
-            .child(section::action_row(
+            .child(section::group_local(
+                t!("backup_ui.schedule.title"),
                 None,
-                Some(t!("backup_ui.schedule.description")),
-                trailing,
+                card,
                 cx,
             ))
-            .children(body)
-            .children(message)
     }
 }
 

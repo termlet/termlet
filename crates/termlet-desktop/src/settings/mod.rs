@@ -28,11 +28,8 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::AlertDialog;
-use gpui_kit::component::form::{Field, field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::sidebar::{SidebarItem as _, SidebarMenuItem};
@@ -41,7 +38,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Div, Entity, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, PathPromptOptions, Render, ScrollHandle,
     SharedString, Styled as _, Subscription, Task, TestSupportExt as _, Window, canvas, div, point,
     prelude::FluentBuilder as _, px, rems,
@@ -73,7 +70,7 @@ use toolbar::ToolbarPage;
 
 /// 设置的分类（左侧导航的一项）。不超过 12 个（CLAUDE.md 的“防臃肿”）；原来单独成类、后来并进别的分类的几项，从别处
 /// 打开时用 [`Target`] 直接去那里。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     /// 含标题栏的工具栏（一节，默认收起）
     General,
@@ -143,10 +140,10 @@ impl Page {
             Page::Shortcuts => Some(crate::website::GuideChapter::Shortcuts),
             Page::About => Some(crate::website::GuideChapter::Diagnostics),
             Page::Terminal => Some(crate::website::GuideChapter::Terminal),
+            Page::Colors => Some(crate::website::GuideChapter::Terminal),
             Page::Sync => Some(crate::website::GuideChapter::Sync),
             Page::Privacy => Some(crate::website::GuideChapter::Diagnostics),
             Page::Cli => Some(crate::website::GuideChapter::CommandLine),
-            _ => None,
         }
     }
 
@@ -344,11 +341,11 @@ pub(crate) struct SettingsForm {
     baseline: Option<(Settings, LocalSettings)>,
     /// 有未保存的修改（界面上的值可能变了时由 [`Self::refresh_dirty`] 重新计算；Tab 名前的“●”、保存条据此显示）
     dirty: bool,
+    /// 各分类中有未保存修改的集合（用于左侧导航蓝点与底部保存条列出分类名）
+    dirty_pages: HashSet<Page>,
     /// 上一帧设置这一栏的位置与大小：窄时分类导航只显示图标
     bounds: Rc<Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
     language: Entity<ChoiceState<LanguageSetting>>,
-    theme: Entity<ChoiceState<ThemeSetting>>,
-    icons: Entity<ChoiceState<IconStyle>>,
     /// 界面大小（本机设置，见 [`crate::ui_scale::choices`]）
     ui_scale: Entity<ChoiceState<u16>>,
     /// 文件管理中“在编辑器中打开”显示哪些编辑器（本机设置）
@@ -427,27 +424,6 @@ impl SettingsForm {
                 Choice::new("한국어", LanguageSetting::Ko),
             ],
             &settings.appearance.language,
-            false,
-            window,
-            cx,
-        );
-        let theme = choice_state(
-            vec![
-                Choice::new(t!("settings.theme.light"), ThemeSetting::Light),
-                Choice::new(t!("settings.theme.dark"), ThemeSetting::Dark),
-                Choice::new(t!("settings.theme.system"), ThemeSetting::System),
-            ],
-            &settings.appearance.theme,
-            false,
-            window,
-            cx,
-        );
-        let icons = choice_state(
-            vec![
-                Choice::new(t!("settings.icons.color"), IconStyle::Color),
-                Choice::new(t!("settings.icons.mono"), IconStyle::Mono),
-            ],
-            &settings.appearance.icons,
             false,
             window,
             cx,
@@ -631,8 +607,6 @@ impl SettingsForm {
         }
         subscriptions.extend([
             cx.observe(&language, |this, _, cx| this.refresh_dirty(cx)),
-            cx.observe(&theme, |this, _, cx| this.refresh_dirty(cx)),
-            cx.observe(&icons, |this, _, cx| this.refresh_dirty(cx)),
             cx.observe(&ui_scale, |this, _, cx| this.refresh_dirty(cx)),
             cx.observe(&remote_editor, |this, _, cx| this.refresh_dirty(cx)),
             cx.observe(&font_family, |this, _, cx| this.refresh_dirty(cx)),
@@ -695,10 +669,9 @@ impl SettingsForm {
             local: local_settings,
             baseline: None,
             dirty: false,
+            dirty_pages: HashSet::new(),
             bounds: Rc::default(),
             language,
-            theme,
-            icons,
             ui_scale,
             remote_editor,
             startup,
@@ -762,15 +735,415 @@ impl SettingsForm {
 
     /// 现在算一次有没有未保存的修改（关闭、移到别的窗口之前：不用等界面上的值变了才算的那次）。
     pub(crate) fn has_changes(&self, cx: &App) -> bool {
-        let shown = self.collect(cx).ok();
-        shown.is_none() || shown != self.baseline || self.schemes.read(cx).has_changes()
+        !self.compute_dirty_pages(cx).is_empty()
     }
 
-    /// 界面上的值可能变了：重新算有没有未保存的修改，变了时重画（Tab 名前的“●”、保存条）。
+    /// 宽容收集界面上的值（不合法的字段记入对应分类并保留旧值，不阻断其他分类的脏状态判断）。
+    fn collect_tolerant(&self, cx: &App) -> ((Settings, LocalSettings), HashSet<Page>) {
+        let mut draft = self.draft.clone();
+        let mut local = self.local.clone();
+        let mut invalid = HashSet::new();
+        let number = |state: &Entity<InputState>| state.read(cx).value().trim().parse::<u32>().ok();
+
+        match number(&self.font_size)
+            .filter(|n| (FONT_SIZE.0 as u32..=FONT_SIZE.1 as u32).contains(n))
+        {
+            Some(v) => draft.terminal.font_size = v as u16,
+            None => {
+                invalid.insert(Page::Terminal);
+            }
+        }
+        match number(&self.scrollback).filter(|n| (SCROLLBACK.0..=SCROLLBACK.1).contains(n)) {
+            Some(v) => draft.terminal.scrollback = v,
+            None => {
+                invalid.insert(Page::Terminal);
+            }
+        }
+        match number(&self.keepalive).filter(|n| (KEEPALIVE.0..=KEEPALIVE.1).contains(n)) {
+            Some(v) => draft.connection.keepalive_seconds = v,
+            None => {
+                invalid.insert(Page::Connection);
+            }
+        }
+        if self
+            .highlight
+            .read(cx)
+            .apply(&mut draft.highlight, cx)
+            .is_err()
+        {
+            invalid.insert(Page::Colors);
+        }
+        self.local_page.read(cx).apply(&mut local.shells);
+        self.security_page.read(cx).apply(&mut local);
+        self.about_extras.read(cx).apply(&mut draft, &mut local, cx);
+        let cli_page = self.cli_page.read(cx);
+        if cli_page.validate(cx).is_err() {
+            invalid.insert(Page::Cli);
+        }
+        cli_page.apply(&mut draft, &mut local, cx);
+        let backup_page = self.backup_page.read(cx);
+        if backup_page.validate(cx).is_err() {
+            invalid.insert(Page::Backup);
+        }
+        backup_page.apply(&mut local, cx);
+        self.shortcuts.read(cx).apply(&mut draft.keybindings);
+        self.startup.read(cx).apply(&mut local);
+        self.toolbar.read(cx).apply(&mut local);
+        self.schemes.read(cx).apply(&mut draft.terminal);
+
+        if let Some(language) = chosen(&self.language, cx) {
+            draft.appearance.language = language;
+        }
+        if let Some(scale) = chosen(&self.ui_scale, cx) {
+            local.window.ui_scale = scale;
+        }
+        if let Some(editor) = chosen(&self.remote_editor, cx) {
+            local.window.remote_editor = editor;
+        }
+        draft.terminal.font_family = chosen(&self.font_family, cx).unwrap_or_default();
+        if let Some(right_click) = chosen(&self.right_click, cx) {
+            draft.terminal.right_click = right_click;
+        }
+        draft.connection.agent_path = self.agent_path.read(cx).value().trim().to_string();
+        let x11_display = self.x11_display.read(cx).value().trim().to_string();
+        if !x11_display.is_empty() && termlet_core::ssh::x11::Display::parse(&x11_display).is_none()
+        {
+            invalid.insert(Page::Connection);
+        }
+        local.connection.x11_display = x11_display;
+        let local_proxy = self.local_proxy.read(cx).value().trim().to_string();
+        if !local_proxy.is_empty()
+            && termlet_core::forward::ProxyAddress::parse(&local_proxy).is_none()
+        {
+            invalid.insert(Page::Connection);
+        }
+        local.connection.local_proxy = local_proxy;
+        let port = self.local_proxy_port.read(cx).value().trim().to_string();
+        if port.is_empty() {
+            local.connection.local_proxy_port = 0;
+        } else if let Ok(port) = port.parse::<u16>() {
+            local.connection.local_proxy_port = port;
+        } else {
+            invalid.insert(Page::Connection);
+        }
+        local.logs.session_log_dir = self.log_dir.read(cx).value().trim().to_string();
+        local.logs.recording_dir = self.record_dir.read(cx).value().trim().to_string();
+        ((draft, local), invalid)
+    }
+
+    /// 算出哪些分类有未保存的修改（用于导航蓝点、底部保存条与关闭前确认）。
+    fn compute_dirty_pages(&self, cx: &App) -> HashSet<Page> {
+        let collected = self.collect_tolerant(cx);
+        self.compute_dirty_pages_from(&collected, cx)
+    }
+
+    fn compute_dirty_pages_from(
+        &self,
+        collected: &((Settings, LocalSettings), HashSet<Page>),
+        cx: &App,
+    ) -> HashSet<Page> {
+        let ((cur, cur_local), invalid) = collected;
+        let mut pages = invalid.clone();
+        if self.schemes.read(cx).has_changes() {
+            pages.insert(Page::Colors);
+        }
+        let Some((base, base_local)) = &self.baseline else {
+            return pages;
+        };
+        if cur.appearance != base.appearance
+            || cur.general.confirm_close != base.general.confirm_close
+            || cur.general.show_host_address != base.general.show_host_address
+            || cur_local.window != base_local.window
+        {
+            pages.insert(Page::General);
+        }
+        let mut cur_term = cur.terminal.clone();
+        let mut base_term = base.terminal.clone();
+        cur_term.scheme_light = String::new();
+        cur_term.scheme_dark = String::new();
+        cur_term.min_contrast = 0.;
+        base_term.scheme_light = String::new();
+        base_term.scheme_dark = String::new();
+        base_term.min_contrast = 0.;
+        if cur_term != base_term
+            || cur_local.logs.session_log_dir != base_local.logs.session_log_dir
+            || cur_local.logs.recording_dir != base_local.logs.recording_dir
+        {
+            pages.insert(Page::Terminal);
+        }
+        if cur_local.shells != base_local.shells {
+            pages.insert(Page::Local);
+        }
+        if cur.terminal.scheme_light != base.terminal.scheme_light
+            || cur.terminal.scheme_dark != base.terminal.scheme_dark
+            || (cur.terminal.min_contrast > 1.) != (base.terminal.min_contrast > 1.)
+            || cur.highlight != base.highlight
+        {
+            pages.insert(Page::Colors);
+        }
+        if cur.connection != base.connection || cur_local.connection != base_local.connection {
+            pages.insert(Page::Connection);
+        }
+        if cur_local.app_lock != base_local.app_lock {
+            pages.insert(Page::Security);
+        }
+        if cur.guard != base.guard || cur_local.cli != base_local.cli {
+            pages.insert(Page::Cli);
+        }
+        if cur_local.backup != base_local.backup {
+            pages.insert(Page::Backup);
+        }
+        if cur.keybindings != base.keybindings {
+            pages.insert(Page::Shortcuts);
+        }
+        if cur_local.usage != base_local.usage
+            || cur_local.logs.level != base_local.logs.level
+            || cur_local.logs.crash_report != base_local.logs.crash_report
+        {
+            pages.insert(Page::Privacy);
+        }
+        if cur.general.auto_check_update != base.general.auto_check_update {
+            pages.insert(Page::About);
+        }
+        pages
+    }
+
+    /// 这一页是否支持“恢复本页默认”，且当前值与默认值不同（未改动且已是默认时不显示，零干扰）。
+    fn page_can_reset_from(
+        &self,
+        page: Page,
+        collected: &((Settings, LocalSettings), HashSet<Page>),
+        cx: &App,
+    ) -> bool {
+        let ((cur, cur_local), invalid) = collected;
+        let def = Settings::default();
+        let def_local = LocalSettings::default();
+        match page {
+            Page::General => {
+                invalid.contains(&Page::General)
+                    || cur.appearance != def.appearance
+                    || cur.general.confirm_close != def.general.confirm_close
+                    || cur.general.show_host_address != def.general.show_host_address
+                    || cur_local.window.ui_scale != def_local.window.ui_scale
+                    || cur_local.window.close_to_tray != def_local.window.close_to_tray
+                    || cur_local.window.taskbar_progress != def_local.window.taskbar_progress
+                    || cur_local.window.tab_position != def_local.window.tab_position
+                    || cur_local.window.group_tabs_by_host != def_local.window.group_tabs_by_host
+                    || cur_local.window.startup != def_local.window.startup
+                    || cur_local.window.remote_editor != def_local.window.remote_editor
+                    || crate::toolbar::resolve(&cur_local.window.toolbar)
+                        != crate::toolbar::defaults()
+            }
+            Page::Terminal => {
+                let mut ct = cur.terminal.clone();
+                let mut dt = def.terminal.clone();
+                ct.scheme_light = String::new();
+                ct.scheme_dark = String::new();
+                ct.min_contrast = 0.;
+                dt.scheme_light = String::new();
+                dt.scheme_dark = String::new();
+                dt.min_contrast = 0.;
+                invalid.contains(&Page::Terminal)
+                    || ct != dt
+                    || cur_local.logs.session_log_dir != def_local.logs.session_log_dir
+                    || cur_local.logs.recording_dir != def_local.logs.recording_dir
+            }
+            Page::Colors => {
+                invalid.contains(&Page::Colors)
+                    || cur.terminal.scheme_light != def.terminal.scheme_light
+                    || cur.terminal.scheme_dark != def.terminal.scheme_dark
+                    || (cur.terminal.min_contrast > 1.) != (def.terminal.min_contrast > 1.)
+                    || cur.highlight.enabled != def.highlight.enabled
+                    || cur.highlight.rules != def.highlight.rules
+            }
+            Page::Connection => {
+                invalid.contains(&Page::Connection)
+                    || cur.connection != def.connection
+                    || cur_local.connection != def_local.connection
+            }
+            Page::Security => {
+                crate::lock_ui::is_enabled(cx)
+                    && !self.security_page.read(cx).is_busy(cx)
+                    && cur_local.app_lock != def_local.app_lock
+            }
+            Page::Cli => {
+                !self.cli_page.read(cx).is_busy(cx)
+                    && (invalid.contains(&Page::Cli)
+                        || cur.guard != def.guard
+                        || cur_local.cli != def_local.cli)
+            }
+            Page::Backup => {
+                !self.closing_blocked(cx)
+                    && (invalid.contains(&Page::Backup) || cur_local.backup != def_local.backup)
+            }
+            Page::Shortcuts => self.shortcuts.read(cx).is_customized(cx),
+            Page::Privacy => {
+                !self.about_extras.read(cx).is_busy()
+                    && (cur_local.usage != def_local.usage
+                        || cur_local.logs.level != def_local.logs.level
+                        || cur_local.logs.crash_report != def_local.logs.crash_report)
+            }
+            Page::About => {
+                !self.about_extras.read(cx).is_busy()
+                    && cur.general.auto_check_update != def.general.auto_check_update
+            }
+            Page::Local | Page::Sync => false,
+        }
+    }
+
+    /// 仅恢复当前分类的草稿为默认值（仍需点“保存”写入；不满意可点“放弃修改”）。
+    fn reset_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let def = Settings::default();
+        let def_local = LocalSettings::default();
+        match page {
+            Page::General => {
+                self.draft.appearance = def.appearance.clone();
+                self.draft.general.confirm_close = def.general.confirm_close;
+                self.draft.general.show_host_address = def.general.show_host_address;
+                self.local.window = def_local.window.clone();
+                set_choice(&self.language, &def.appearance.language, window, cx);
+                set_choice(
+                    &self.remote_editor,
+                    &def_local.window.remote_editor,
+                    window,
+                    cx,
+                );
+                let (scale_choices, scale) = crate::ui_scale::choices(
+                    cx.platform_info().os,
+                    crate::ui_scale::system_percent(cx),
+                    def_local.window.ui_scale,
+                );
+                self.ui_scale.update(cx, |state, cx| {
+                    state.set_items(SearchableVec::new(scale_choices), window, cx);
+                    state.set_selected_value(&scale, window, cx);
+                });
+                self.startup
+                    .update(cx, |p, cx| *p = StartupSection::new(&def_local, window, cx));
+                self.toolbar
+                    .update(cx, |p, _| *p = ToolbarPage::new(&def_local.window.toolbar));
+            }
+            Page::Terminal => {
+                let mut t = def.terminal.clone();
+                t.scheme_light = self.draft.terminal.scheme_light.clone();
+                t.scheme_dark = self.draft.terminal.scheme_dark.clone();
+                t.min_contrast = self.draft.terminal.min_contrast;
+                self.draft.terminal = t;
+                self.local.logs.session_log_dir = def_local.logs.session_log_dir.clone();
+                self.local.logs.recording_dir = def_local.logs.recording_dir.clone();
+                set_input(
+                    &self.font_size,
+                    def.terminal.font_size.to_string(),
+                    window,
+                    cx,
+                );
+                set_input(
+                    &self.scrollback,
+                    def.terminal.scrollback.to_string(),
+                    window,
+                    cx,
+                );
+                set_choice(&self.right_click, &def.terminal.right_click, window, cx);
+                let fonts = self.installed_fonts.clone();
+                let family = def.terminal.font_family.clone();
+                self.font_family.update(cx, |state, cx| {
+                    state.set_items(
+                        SearchableVec::new(font_choices(
+                            fonts.as_deref().map(|f| f.as_slice()),
+                            &family,
+                        )),
+                        window,
+                        cx,
+                    );
+                    state.set_selected_value(&family, window, cx);
+                });
+                set_input(&self.log_dir, def_local.logs.session_log_dir, window, cx);
+                set_input(&self.record_dir, def_local.logs.recording_dir, window, cx);
+            }
+            Page::Colors => {
+                self.schemes
+                    .update(cx, |p, cx| p.reset_defaults(window, cx));
+                self.highlight.update(cx, |p, cx| {
+                    *p = HighlightPage::new(&def.highlight, window, cx)
+                });
+                self.preview_highlight(cx);
+            }
+            Page::Connection => {
+                self.draft.connection = def.connection.clone();
+                self.local.connection = def_local.connection.clone();
+                set_input(
+                    &self.keepalive,
+                    def.connection.keepalive_seconds.to_string(),
+                    window,
+                    cx,
+                );
+                set_input(&self.agent_path, def.connection.agent_path, window, cx);
+                set_input(
+                    &self.x11_display,
+                    def_local.connection.x11_display,
+                    window,
+                    cx,
+                );
+                set_input(
+                    &self.local_proxy,
+                    def_local.connection.local_proxy,
+                    window,
+                    cx,
+                );
+                set_input(&self.local_proxy_port, String::new(), window, cx);
+            }
+            Page::Security => {
+                if !self.security_page.read(cx).is_busy(cx) {
+                    self.local.app_lock = def_local.app_lock.clone();
+                    self.security_page.update(cx, |p, cx| {
+                        *p = crate::lock_ui::SecurityPage::new(&def_local, window, cx)
+                    });
+                }
+            }
+            Page::Cli => {
+                if !self.cli_page.read(cx).is_busy(cx) {
+                    self.draft.guard = def.guard.clone();
+                    self.local.cli = def_local.cli.clone();
+                    self.cli_page.update(cx, |p, cx| {
+                        *p = crate::cli_ui::CliPage::new(&def, &def_local, window, cx)
+                    });
+                }
+            }
+            Page::Backup => {
+                if !self.closing_blocked(cx) {
+                    self.local.backup = def_local.backup.clone();
+                    self.backup_page.update(cx, |p, cx| {
+                        *p = crate::backup_ui::BackupPage::new(&def_local, window, cx)
+                    });
+                }
+            }
+            Page::Shortcuts => {
+                self.shortcuts.update(cx, |p, cx| p.reset_to_defaults(cx));
+            }
+            Page::Privacy => {
+                if !self.about_extras.read(cx).is_busy() {
+                    self.about_extras
+                        .update(cx, |p, cx| p.reset_privacy(window, cx));
+                }
+            }
+            Page::About => {
+                if !self.about_extras.read(cx).is_busy() {
+                    self.about_extras.update(cx, |p, cx| p.reset_updates(cx));
+                }
+            }
+            Page::Local | Page::Sync => return,
+        }
+        self.error = None;
+        self.refresh_dirty(cx);
+        cx.notify();
+    }
+
+    /// 界面上的值可能变了：重新算有没有未保存的修改，变了时重画（Tab 名前的“●”、导航蓝点、保存条）。
     fn refresh_dirty(&mut self, cx: &mut Context<Self>) {
-        let dirty = self.has_changes(cx);
-        if dirty != self.dirty {
+        let pages = self.compute_dirty_pages(cx);
+        let dirty = !pages.is_empty();
+        if dirty != self.dirty || pages != self.dirty_pages {
             self.dirty = dirty;
+            self.dirty_pages = pages;
             cx.notify();
         }
     }
@@ -867,8 +1240,6 @@ impl SettingsForm {
             cx,
         );
         set_choice(&self.language, &settings.appearance.language, window, cx);
-        set_choice(&self.theme, &settings.appearance.theme, window, cx);
-        set_choice(&self.icons, &settings.appearance.icons, window, cx);
         set_choice(&self.remote_editor, &local.window.remote_editor, window, cx);
         set_choice(&self.right_click, &terminal.right_click, window, cx);
         let (scale_choices, scale) = crate::ui_scale::choices(
@@ -966,6 +1337,7 @@ impl SettingsForm {
         self.error = None;
         self.baseline = self.collect(cx).ok();
         self.dirty = false;
+        self.dirty_pages.clear();
         // 依赖别的分类的预览（高亮用的配色、快捷键页中右键的说明）按现在的值
         self.set_page(self.page, cx);
         cx.notify();
@@ -1084,19 +1456,27 @@ impl SettingsForm {
         cx.notify();
     }
 
-    /// 一节可以展开、收起的标题。
-    fn fold_header(&self, fold: Fold, cx: &mut Context<Self>) -> Field {
-        let summary = self.fold_summary(fold, cx);
-        let header = field().child(
-            section::fold(
-                fold.id(),
-                fold.title(),
-                self.folds.contains(&fold),
-                cx.listener(move |this, _, _, cx| this.toggle_fold(fold, cx)),
-            )
-            .summary(summary),
+    /// 独立的折叠卡片：收起时为一行圆角卡（标题 + 可选「仅本机」微标 + 行尾摘要），展开时在同一张卡片内渲染主体。
+    fn fold_card(
+        &self,
+        fold: Fold,
+        local: bool,
+        body: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = self.folds.contains(&fold);
+        let summary = self.fold_summary(fold, cx).into_any_element();
+        let card = section::fold_card(
+            fold.id(),
+            fold.title(),
+            open,
+            local,
+            Some(summary),
+            body,
+            cx.listener(move |this, _, _, cx| this.toggle_fold(fold, cx)),
+            cx,
         );
-        self.hits.mark(header, fold.id(), cx)
+        self.hits.mark_row(card, fold.id(), cx)
     }
 
     /// 收起的一节行尾的摘要：里面最重要的一两个状态（按草稿中的值），收起时也看得到。
@@ -1506,12 +1886,6 @@ impl SettingsForm {
         if let Some(language) = chosen(&self.language, cx) {
             draft.appearance.language = language;
         }
-        if let Some(theme) = chosen(&self.theme, cx) {
-            draft.appearance.theme = theme;
-        }
-        if let Some(icons) = chosen(&self.icons, cx) {
-            draft.appearance.icons = icons;
-        }
         if let Some(scale) = chosen(&self.ui_scale, cx) {
             local.window.ui_scale = scale;
         }
@@ -1646,8 +2020,8 @@ impl SettingsForm {
 
     // ------------------------------------------------------------ 渲染
 
-    /// 左侧的分类导航；`compact` 时只显示图标（悬停显示分类名），搜索框移到内容上方。搜索时只列出有命中的分类，
-    /// 分类名后写命中的项数。
+    /// 左侧的分类导航（保持原有 12 项扁平顺序，不分组）；`compact` 时只显示图标（悬停显示分类名），搜索框移到内容上方。
+    /// 搜索时只列出有命中的分类并在行尾写命中的项数；有未保存修改的分类行尾亮一个小蓝点。
     fn render_nav(
         &self,
         compact: bool,
@@ -1663,6 +2037,7 @@ impl SettingsForm {
             .iter()
             .map(|&(page, count)| {
                 let this = cx.entity().downgrade();
+                let dirty = self.dirty_pages.contains(&page);
                 let mut item = SidebarMenuItem::new(page.title())
                     .icon(page.icon())
                     .active(self.page == page)
@@ -1670,12 +2045,31 @@ impl SettingsForm {
                     .on_click(move |_, _, cx| {
                         let _ = this.update(cx, |this, cx| this.set_page(page, cx));
                     });
-                if count > 0 {
+                if count > 0 || dirty {
                     item = item.suffix(move |_, cx| {
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(count.to_string())
+                        let theme = cx.theme();
+                        h_flex()
+                            .flex_none()
+                            .gap_1p5()
+                            .items_center()
+                            .when(count > 0, |this| {
+                                this.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(count.to_string()),
+                                )
+                            })
+                            .when(dirty, |this| {
+                                this.child(
+                                    div()
+                                        .id(SharedString::from(format!("{}-dirty", page.nav_id())))
+                                        .test_support()
+                                        .size_1p5()
+                                        .rounded_full()
+                                        .bg(theme.list_highlight_foreground),
+                                )
+                            })
                     });
                 }
                 item.render(page.nav_id(), window, cx).into_any_element()
@@ -1683,14 +2077,21 @@ impl SettingsForm {
             .collect::<Vec<_>>();
         let visible: Vec<Page> = pages.iter().map(|(page, _)| *page).collect();
         let current = visible.iter().position(|p| *p == self.page).unwrap_or(0);
+        let nav_bg = if cx.theme().is_dark() {
+            cx.theme().sidebar
+        } else {
+            cx.theme().background
+        };
         let column = if compact {
             div()
                 .flex_none()
-                .pr_2()
+                .px_2()
+                .py_3()
+                .bg(nav_bg)
                 .border_r_1()
                 .border_color(cx.theme().border)
         } else {
-            crate::page_nav::column(cx)
+            crate::page_nav::column(cx).pl_3().py_3().bg(nav_bg)
         };
         let (nav, list) = crate::page_nav::frame("settings-nav", &self.nav_focus, window, cx);
         let nav = nav
@@ -1702,7 +2103,7 @@ impl SettingsForm {
                     }
                 }),
             )
-            .child(list.list(v_flex().gap_1().children(items)));
+            .child(list.list(v_flex().gap_0p5().children(items)));
         column.child(
             v_flex()
                 .h_full()
@@ -1712,34 +2113,38 @@ impl SettingsForm {
         )
     }
 
-    /// 带说明的复选框，勾选状态存在 `slot` 指向的设置项中。
-    fn checkbox(
+    /// 卡片内的开关行，状态存在 `slot` 指向的设置项中。
+    #[allow(clippy::too_many_arguments)]
+    fn switch_row(
         &mut self,
         id: &'static str,
         label: SharedString,
         hint: Option<SharedString>,
+        local: bool,
+        first: bool,
+        sub: bool,
+        disabled: bool,
         slot: fn(&mut Self) -> &mut bool,
         cx: &Context<Self>,
-    ) -> Field {
+    ) -> Div {
         let checked = *slot(self);
-        let field = field().child(
-            v_flex()
-                .gap_1()
-                .child(
-                    Checkbox::new(id)
-                        .label(label)
-                        .checked(checked)
-                        .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                            *slot(this) = *checked;
-                            cx.notify();
-                            this.refresh_dirty(cx);
-                        })),
-                )
-                .when_some(hint, |this, hint| {
-                    this.child(section::hint(hint, cx).pl_6())
-                }),
+        let row = section::switch_row(
+            id,
+            label,
+            hint,
+            checked,
+            local,
+            first,
+            sub,
+            disabled,
+            cx.listener(move |this, checked: &bool, _, cx| {
+                *slot(this) = *checked;
+                cx.notify();
+                this.refresh_dirty(cx);
+            }),
+            cx,
         );
-        self.hits.mark(field, id, cx)
+        self.hits.mark_row(row, id, cx)
     }
 
     fn render_general(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -1769,171 +2174,228 @@ impl SettingsForm {
                 editors = names.join(&t!("sftp.list_separator"))
             )
         };
-        v_form()
-            // 外观：语言、主题、图标与界面大小
-            .child(field().child(section::heading(
-                t!("settings.section.appearance"),
-                true,
-                cx,
-            )))
+        let editors_tone = if installed.is_empty() {
+            Tone::Neutral
+        } else {
+            Tone::Active
+        };
+        let is_top_tabs = self.local.window.tab_position == TabPosition::Top;
+        let group_tabs_hint = if is_top_tabs {
+            t!("settings.group_tabs_needs_left_hint")
+        } else {
+            t!("settings.group_tabs_by_host_hint")
+        };
+
+        let appearance_card = section::card(cx)
             .child(
-                // 语言、主题与图标一行
-                field().child(
-                    h_flex()
-                        .gap_3()
-                        .child(div().flex_1().child(self.hits.mark(
-                            field().label(t!("settings.language")).child(
-                                crate::choice::select(&self.language).id("settings-language"),
-                            ),
-                            "settings-language",
-                            cx,
-                        )))
-                        .child(
-                            div().flex_1().child(
-                                self.hits.mark(
-                                    field().label(t!("settings.app_theme")).child(
-                                        crate::choice::select(&self.theme).id("settings-theme"),
-                                    ),
-                                    "settings-theme",
-                                    cx,
-                                ),
-                            ),
-                        )
-                        .child(
-                            div().flex_1().child(
-                                self.hits.mark(
-                                    field().label(t!("settings.icons")).child(
-                                        crate::choice::select(&self.icons).id("settings-icons"),
-                                    ),
-                                    "settings-icons",
-                                    cx,
-                                ),
-                            ),
-                        ),
-                ),
-            )
-            .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.ui_scale"))
-                        .description(prose(scale_hint))
-                        .child(
-                            div().w(rems(16.)).child(
-                                crate::choice::select(&self.ui_scale).id("settings-ui-scale"),
-                            ),
-                        ),
-                    "settings-ui-scale",
+                self.hits.mark_row(
+                    section::row_item(
+                        t!("settings.language"),
+                        None,
+                        false,
+                        true,
+                        false,
+                        false,
+                        div()
+                            .w(rems(11.))
+                            .child(crate::choice::select(&self.language).id("settings-language"))
+                            .into_any_element(),
+                        cx,
+                    ),
+                    "settings-language",
                     cx,
                 ),
             )
-            // 窗口与 Tab
-            .child(field().child(section::heading(
-                t!("settings.section.window_tabs"),
-                false,
+            .child(self.hits.mark_row(
+                section::row_item(
+                    t!("settings.app_theme"),
+                    None,
+                    false,
+                    false,
+                    false,
+                    false,
+                    self.theme_segmented(cx).into_any_element(),
+                    cx,
+                ),
+                "settings-theme",
                 cx,
-            )))
-            .child(self.checkbox(
+            ))
+            .child(self.hits.mark_row(
+                section::row_item(
+                    t!("settings.icons"),
+                    None,
+                    false,
+                    false,
+                    false,
+                    false,
+                    self.icons_segmented(cx).into_any_element(),
+                    cx,
+                ),
+                "settings-icons",
+                cx,
+            ))
+            .child(
+                self.hits.mark_row(
+                    section::row_item(
+                        t!("settings.ui_scale"),
+                        Some(scale_hint),
+                        true,
+                        false,
+                        false,
+                        false,
+                        div()
+                            .w(rems(11.))
+                            .child(crate::choice::select(&self.ui_scale).id("settings-ui-scale"))
+                            .into_any_element(),
+                        cx,
+                    ),
+                    "settings-ui-scale",
+                    cx,
+                ),
+            );
+
+        let window_card = section::card(cx)
+            .child(self.switch_row(
                 "settings-confirm-close",
                 t!("settings.confirm_close"),
                 Some(t!("settings.confirm_close_hint")),
+                false,
+                true,
+                false,
+                false,
                 |this| &mut this.draft.general.confirm_close,
                 cx,
             ))
-            .child(self.checkbox(
+            .child(self.switch_row(
                 "settings-show-host-address",
                 t!("settings.show_host_address"),
                 Some(t!("settings.show_host_address_hint")),
+                false,
+                false,
+                false,
+                false,
                 |this| &mut this.draft.general.show_host_address,
                 cx,
             ))
             // 只在 Windows 上有（本机设置）：macOS 关闭最后一个窗口后本来就留在程序坞
-            .when(crate::tray::supported(cx.platform_info().os), |el| {
-                el.child(self.checkbox(
+            .when(crate::tray::supported(os), |el| {
+                el.child(self.switch_row(
                     "settings-close-to-tray",
                     t!("settings.close_to_tray"),
                     Some(t!("settings.close_to_tray_hint")),
+                    true,
+                    false,
+                    false,
+                    false,
                     |this| &mut this.local.window.close_to_tray,
                     cx,
                 ))
             })
-            // 任务栏按钮（Windows）、程序坞图标（macOS）上的传输进度（本机设置）；Linux 没有
+            // 任务栏按钮（Windows）、程序坞图标（macOS）上的传输进度（本机设置）
             .when_some(taskbar_texts, |el, (label, hint)| {
-                el.child(self.checkbox(
+                el.child(self.switch_row(
                     "settings-taskbar-progress",
                     label,
                     hint,
+                    true,
+                    false,
+                    false,
+                    false,
                     |this| &mut this.local.window.taskbar_progress,
                     cx,
                 ))
             })
-            // Tab 的位置与竖排时按主机分组（本机设置）
-            .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.tab_position"))
-                        .description(prose(t!("settings.tab_position_hint")))
-                        .child(self.tab_position_radio(cx)),
-                    "settings-tab-position",
+            .child(self.hits.mark_row(
+                section::row_item(
+                    t!("settings.tab_position"),
+                    None,
+                    true,
+                    false,
+                    false,
+                    false,
+                    self.tab_position_segmented(cx).into_any_element(),
                     cx,
                 ),
-            )
-            .child(self.checkbox(
-                "settings-group-tabs-by-host",
-                t!("settings.group_tabs_by_host"),
-                Some(t!("settings.group_tabs_by_host_hint")),
-                |this| &mut this.local.window.group_tabs_by_host,
+                "settings-tab-position",
                 cx,
             ))
-            // 启动与外部程序
-            .child(field().child(section::heading(t!("settings.section.startup"), false, cx)))
+            .child(self.switch_row(
+                "settings-group-tabs-by-host",
+                t!("settings.group_tabs_by_host"),
+                Some(group_tabs_hint),
+                true,
+                false,
+                true,
+                is_top_tabs,
+                |this| &mut this.local.window.group_tabs_by_host,
+                cx,
+            ));
+
+        let startup_card = section::card(cx)
             .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("startup_open.label"))
-                        .description(prose(t!("startup_open.hint")))
+                self.hits.mark_row(
+                    section::stack_row(true, false, cx)
+                        .child(
+                            v_flex()
+                                .gap_0p5()
+                                .child(section::row_title(t!("startup_open.label"), true, cx))
+                                .child(section::hint(t!("startup_open.hint"), cx)),
+                        )
                         .child(self.startup.clone()),
                     "settings-startup",
                     cx,
                 ),
             )
             .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.remote_editor"))
-                        .description(prose(t!("settings.remote_editor_hint")))
+                self.hits.mark_row(
+                    section::row(false, cx)
                         .child(
-                            // 装了哪些编辑器是状态，放在下拉框右边
-                            h_flex()
-                                .gap_3()
-                                .child(
-                                    div().w(rems(20.)).child(
-                                        crate::choice::select(&self.remote_editor)
-                                            .id("settings-remote-editor"),
-                                    ),
-                                )
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(section::row_title(t!("settings.remote_editor"), true, cx))
+                                .child(section::hint(t!("settings.remote_editor_hint"), cx))
                                 .child(
                                     div()
                                         .id("settings-remote-editor-found")
                                         .test_support()
-                                        .min_w_0()
-                                        .child(section::status(Tone::Neutral, editors_found, cx)),
+                                        .pt_0p5()
+                                        .child(section::status(editors_tone, editors_found, cx)),
                                 ),
-                        ),
+                        )
+                        .child(div().flex_none().w(rems(13.)).child(
+                            crate::choice::select(&self.remote_editor).id("settings-remote-editor"),
+                        )),
                     "settings-remote-editor",
                     cx,
                 ),
-            )
+            );
+
+        v_flex()
+            .gap_4()
+            .child(section::group(
+                Some(t!("settings.section.appearance")),
+                None,
+                appearance_card,
+                cx,
+            ))
+            .child(section::group(
+                Some(t!("settings.section.window_tabs")),
+                None,
+                window_card,
+                cx,
+            ))
+            .child(section::group(
+                Some(t!("settings.section.startup")),
+                None,
+                startup_card,
+                cx,
+            ))
             .into_any_element()
     }
 
     fn render_terminal(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let headers = [
-            self.fold_header(Fold::StatusBar, cx),
-            self.fold_header(Fold::FileTransfer, cx),
-            self.fold_header(Fold::Logs, cx),
-            self.fold_header(Fold::History, cx),
-        ];
-        let [status_header, transfer_header, logs_header, history_header] = headers;
         let open = |fold| self.folds.contains(&fold);
         let (status_open, transfer_open, logs_open, history_open) = (
             open(Fold::StatusBar),
@@ -1973,145 +2435,215 @@ impl SettingsForm {
         };
         // 配色在“终端配色”中设置，这里显示界面当前深浅所用的（草稿中的），单击跳过去
         let scheme = self.schemes.read(cx).slot_entry(theme.is_dark());
-        v_form()
-            // 外观：配色、字号、字体与光标
-            .child(field().child(section::heading(
-                t!("settings.section.appearance"),
-                true,
-                cx,
-            )))
+        let border = theme.border;
+        let radius = theme.radius;
+        let preview_bg = section::sub_row_bg(cx);
+
+        let appearance_card = section::card(cx)
             .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("schemes.terminal_field"))
-                        .description(prose(t!("schemes.terminal_field_hint")))
-                        .child(schemes::slot_button(&scheme).on_click(
-                            cx.listener(|this, _, _, cx| this.set_page(Target::Schemes, cx)),
-                        )),
+                self.hits.mark_row(
+                    section::row_item(
+                        t!("schemes.terminal_field"),
+                        Some(t!("schemes.terminal_field_hint")),
+                        false,
+                        true,
+                        false,
+                        false,
+                        div()
+                            .w(rems(13.))
+                            .child(schemes::slot_button(&scheme).on_click(
+                                cx.listener(|this, _, _, cx| this.set_page(Target::Schemes, cx)),
+                            ))
+                            .into_any_element(),
+                        cx,
+                    ),
                     "settings-scheme-slot",
                     cx,
                 ),
             )
             .child(
-                field().child(
-                    h_flex()
-                        .gap_3()
-                        .child(
-                            div().w(rems(8.)).child(
-                                self.hits.mark(
-                                    field().label(t!("settings.font_size")).child(
-                                        Input::new(&self.font_size).id("settings-font-size"),
-                                    ),
-                                    "settings-font-size",
-                                    cx,
-                                ),
-                            ),
-                        )
-                        .child(
-                            div().w(rems(8.)).child(
-                                self.hits.mark(
-                                    field().label(t!("settings.scrollback")).child(
-                                        Input::new(&self.scrollback).id("settings-scrollback"),
-                                    ),
-                                    "settings-scrollback",
-                                    cx,
-                                ),
-                            ),
-                        ),
-                ),
-            )
-            .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.font.label"))
-                        .description(prose(font_hint))
-                        .child(crate::choice::select(&self.font_family).id("settings-font-family")),
-                    "settings-font-family",
-                    cx,
-                ),
-            )
-            .when(!missing.is_empty(), |this| {
-                this.child(
-                    field().child(
+                section::stack_row(false, false, cx)
+                    .child(
                         h_flex()
-                            .flex_wrap()
-                            .gap_x_2()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(prose(t!("settings.font.more")))
-                            .children(missing.into_iter().map(|r| {
-                                let url = r.url;
-                                Button::new(SharedString::from(format!("font-link-{}", r.family)))
-                                    .link()
-                                    .xsmall()
-                                    .label(t!(
-                                        "choice.name_with_detail",
-                                        name = r.family,
-                                        detail = r.note()
-                                    ))
-                                    .on_click(move |_, _, cx| cx.open_url(url))
-                            })),
+                            .w_full()
+                            .gap_3()
+                            .items_start()
+                            .child(
+                                self.hits.mark(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_0p5()
+                                        .child(section::row_title(
+                                            t!("settings.font.label"),
+                                            false,
+                                            cx,
+                                        ))
+                                        .child(section::hint(font_hint, cx))
+                                        .when(!missing.is_empty(), |this| {
+                                            this.child(
+                                                h_flex()
+                                                    .flex_wrap()
+                                                    .gap_x_2()
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .child(prose(t!("settings.font.more")))
+                                                    .children(missing.into_iter().map(|r| {
+                                                        let url = r.url;
+                                                        Button::new(SharedString::from(format!(
+                                                            "font-link-{}",
+                                                            r.family
+                                                        )))
+                                                        .link()
+                                                        .xsmall()
+                                                        .label(t!(
+                                                            "choice.name_with_detail",
+                                                            name = r.family,
+                                                            detail = r.note()
+                                                        ))
+                                                        .on_click(move |_, _, cx| cx.open_url(url))
+                                                    })),
+                                            )
+                                        }),
+                                    "settings-font-family",
+                                    cx,
+                                ),
+                            )
+                            .child(
+                                h_flex()
+                                    .flex_none()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div().w(rems(12.)).child(
+                                            crate::choice::select(&self.font_family)
+                                                .id("settings-font-family"),
+                                        ),
+                                    )
+                                    .child(
+                                        self.hits.mark(
+                                            div().w(rems(5.5)).child(
+                                                Input::new(&self.font_size)
+                                                    .id("settings-font-size")
+                                                    .suffix(section::unit_suffix(
+                                                        t!("settings.px_unit"),
+                                                        cx,
+                                                    )),
+                                            ),
+                                            "settings-font-size",
+                                            cx,
+                                        ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("settings-font-preview")
+                            .px_3()
+                            .py_2()
+                            .rounded(radius)
+                            .border_1()
+                            .border_color(border)
+                            .bg(preview_bg)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .font_family(preview_family)
+                            // 与终端一致：不显示连字（=> 是两个字符）
+                            .font_features(gpui_kit::FontFeatures::disable_ligatures())
+                            .text_size(px(preview_size))
+                            .child("$ ls -la ~/app && echo 0O 1lI {}[] => 中文 ✓"),
                     ),
-                )
-            })
-            .child(
-                field().child(
-                    div()
-                        .id("settings-font-preview")
-                        .px_3()
-                        .py_2()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .font_family(preview_family)
-                        // 与终端一致：不显示连字（=> 是两个字符）
-                        .font_features(gpui_kit::FontFeatures::disable_ligatures())
-                        .text_size(px(preview_size))
-                        .child("$ ls -la ~/app && echo 0O 1lI {}[] => 中文 ✓"),
-                ),
             )
-            .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.cursor.label"))
-                        .description(prose(t!("settings.cursor.hint")))
-                        .child(self.cursor_shape_radio(cx)),
-                    "settings-cursor-shape",
+            .child(self.hits.mark_row(
+                section::row_item(
+                    t!("settings.cursor.label"),
+                    Some(t!("settings.cursor.hint")),
+                    false,
+                    false,
+                    false,
+                    false,
+                    self.cursor_shape_segmented(cx).into_any_element(),
                     cx,
                 ),
-            )
-            .child(self.checkbox(
+                "settings-cursor-shape",
+                cx,
+            ))
+            .child(self.switch_row(
                 "settings-cursor-blink",
                 t!("settings.cursor_blink"),
                 None,
+                false,
+                false,
+                false,
+                false,
                 |this| &mut this.draft.terminal.cursor_blink,
                 cx,
-            ))
-            // 行为：复制粘贴、右键、粘贴检查与 sudo 密码
-            .child(field().child(section::heading(t!("settings.section.behavior"), false, cx)))
-            .child(self.checkbox(
-                "settings-copy-on-select",
-                t!("settings.copy_on_select"),
-                None,
-                |this| &mut this.draft.terminal.copy_on_select,
-                cx,
-            ))
+            ));
+
+        let behavior_card = section::card(cx)
             .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.right_click.label"))
-                        .child(crate::choice::select(&self.right_click).id("settings-right-click")),
+                self.hits.mark_row(
+                    section::row_item(
+                        t!("settings.scrollback"),
+                        None,
+                        false,
+                        true,
+                        false,
+                        false,
+                        div()
+                            .w(rems(7.5))
+                            .child(
+                                Input::new(&self.scrollback)
+                                    .id("settings-scrollback")
+                                    .suffix(section::unit_suffix(t!("settings.lines_unit"), cx)),
+                            )
+                            .into_any_element(),
+                        cx,
+                    ),
+                    "settings-scrollback",
+                    cx,
+                ),
+            )
+            .child(
+                self.hits.mark_row(
+                    section::row_item(
+                        t!("settings.right_click.label"),
+                        None,
+                        false,
+                        false,
+                        false,
+                        false,
+                        div()
+                            .w(rems(14.))
+                            .child(
+                                crate::choice::select(&self.right_click).id("settings-right-click"),
+                            )
+                            .into_any_element(),
+                        cx,
+                    ),
                     "settings-right-click",
                     cx,
                 ),
             )
-            .child(self.checkbox(
+            .child(self.switch_row(
+                "settings-copy-on-select",
+                t!("settings.copy_on_select"),
+                None,
+                false,
+                false,
+                false,
+                false,
+                |this| &mut this.draft.terminal.copy_on_select,
+                cx,
+            ))
+            .child(self.switch_row(
                 "settings-clipboard-write",
                 t!("settings.clipboard_write"),
                 Some(t!("settings.clipboard_write_hint")),
+                false,
+                false,
+                false,
+                false,
                 |this| &mut this.draft.terminal.clipboard_write,
                 cx,
             ))
@@ -2119,102 +2651,160 @@ impl SettingsForm {
             .when(
                 cx.platform_info().os == gpui_kit::OperatingSystem::Mac,
                 |el| {
-                    el.child(self.checkbox(
+                    el.child(self.switch_row(
                         "settings-option-as-meta",
                         t!("settings.option_as_meta"),
                         Some(t!("settings.option_as_meta_hint")),
+                        false,
+                        false,
+                        false,
+                        false,
                         |this| &mut this.draft.terminal.option_as_meta,
                         cx,
                     ))
                 },
             )
-            .child(self.checkbox(
+            .child(self.switch_row(
                 "settings-paste-warning",
                 t!("settings.paste_warning"),
                 Some(t!("settings.paste_warning_hint")),
+                false,
+                false,
+                false,
+                false,
                 |this| &mut this.draft.terminal.paste_warning,
                 cx,
             ))
-            .child(self.checkbox(
+            .child(self.switch_row(
                 "settings-password-fill",
                 t!("settings.password_fill"),
                 Some(t!("settings.password_fill_hint")),
+                false,
+                false,
+                false,
+                false,
                 |this| &mut this.draft.terminal.password_fill,
                 cx,
-            ))
-            // 低频的几节默认收起
-            .child(status_header)
-            .when(status_open, |this| {
-                this.child(self.checkbox(
+            ));
+
+        let status_body = status_open.then(|| {
+            v_flex()
+                .child(self.switch_row(
                     "settings-monitor",
                     t!("settings.monitor"),
                     Some(t!("settings.monitor_hint")),
+                    false,
+                    true,
+                    false,
+                    false,
                     |this| &mut this.draft.terminal.monitor,
                     cx,
                 ))
-                .child(self.checkbox(
+                .child(self.switch_row(
                     "settings-latency",
                     t!("settings.latency"),
                     None,
+                    false,
+                    false,
+                    false,
+                    false,
                     |this| &mut this.draft.terminal.latency,
                     cx,
                 ))
-                .child(
-                    self.hits.mark(
-                        field()
-                            .label(t!("settings.monitor_bar.label"))
-                            .description(prose(t!("settings.monitor_bar.hint")))
-                            .child(self.monitor_bar_radio(cx)),
-                        "settings-monitor-bar",
+                .child(self.hits.mark_row(
+                    section::row_item(
+                        t!("settings.monitor_bar.label"),
+                        Some(t!("settings.monitor_bar.hint")),
+                        false,
+                        false,
+                        false,
+                        false,
+                        self.monitor_bar_segmented(cx).into_any_element(),
                         cx,
                     ),
-                )
-                .child(self.checkbox(
+                    "settings-monitor-bar",
+                    cx,
+                ))
+                .child(self.switch_row(
                     "settings-tab-activity",
                     t!("settings.tab_activity"),
                     Some(t!("settings.tab_activity_hint")),
+                    false,
+                    false,
+                    false,
+                    false,
                     |this| &mut this.draft.terminal.tab_activity,
                     cx,
                 ))
-                .child(self.checkbox(
+                .child(self.switch_row(
                     "settings-notify-done",
                     t!("settings.notify_command_done"),
                     Some(t!("settings.notify_command_done_hint")),
+                    false,
+                    false,
+                    false,
+                    false,
                     |this| &mut this.draft.terminal.notify_command_done,
                     cx,
                 ))
-            })
-            .child(transfer_header)
-            .when(transfer_open, |this| {
-                this.child(self.checkbox(
+                .into_any_element()
+        });
+
+        let transfer_on = self.draft.terminal.file_transfer;
+        let transfer_body = transfer_open.then(|| {
+            v_flex()
+                .child(self.switch_row(
                     "settings-file-transfer",
                     t!("settings.file_transfer"),
                     Some(t!("settings.file_transfer_hint")),
+                    false,
+                    true,
+                    false,
+                    false,
                     |this| &mut this.draft.terminal.file_transfer,
                     cx,
                 ))
-                .child(self.checkbox(
+                .child(self.switch_row(
                     "settings-transfer-auto-clear",
                     t!("settings.transfer_auto_clear"),
                     Some(t!("settings.transfer_auto_clear_hint")),
+                    false,
+                    false,
+                    true,
+                    !transfer_on,
                     |this| &mut this.draft.terminal.transfer_auto_clear,
                     cx,
                 ))
-            })
-            .child(logs_header)
-            .when(logs_open, |this| {
-                this.child(self.checkbox(
+                .into_any_element()
+        });
+
+        let record_input_on = self.draft.terminal.record_input;
+        let logs_body = logs_open.then(|| {
+            v_flex()
+                .child(self.switch_row(
                     "settings-session-log",
                     t!("settings.session_log"),
                     Some(t!("settings.session_log_hint")),
+                    false,
+                    true,
+                    false,
+                    false,
                     |this| &mut this.draft.terminal.session_log,
                     cx,
                 ))
                 .child(
-                    self.hits.mark(
-                        field()
-                            .label(t!("settings.session_log_dir"))
-                            .description(prose(t!("settings.session_log_dir_hint")))
+                    self.hits.mark_row(
+                        section::stack_row(false, false, cx)
+                            .child(
+                                v_flex()
+                                    .gap_0p5()
+                                    .child(section::row_title(
+                                        t!("settings.session_log_dir"),
+                                        true,
+                                        cx,
+                                    ))
+                                    .child(section::hint(t!("settings.session_log_dir_hint"), cx)),
+                            )
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -2237,23 +2827,35 @@ impl SettingsForm {
                     ),
                 )
                 .child(
-                    self.checkbox(
-                        "settings-record-input",
-                        t!("settings.record_input"),
-                        Some(t!("settings.record_input_hint")),
-                        |this| &mut this.draft.terminal.record_input,
-                        cx,
-                    )
-                    // 开启时说明风险：输入的密码也会写进文件
-                    .when(self.draft.terminal.record_input, |this| {
-                        this.child(section::warning(t!("settings.record_input_warning"), cx).pl_6())
-                    }),
+                    v_flex()
+                        .child(self.switch_row(
+                            "settings-record-input",
+                            t!("settings.record_input"),
+                            Some(t!("settings.record_input_hint")),
+                            false,
+                            false,
+                            false,
+                            false,
+                            |this| &mut this.draft.terminal.record_input,
+                            cx,
+                        ))
+                        .when(record_input_on, |this| {
+                            this.child(
+                                section::stack_row(true, true, cx).py_1p5().child(
+                                    section::warning(t!("settings.record_input_warning"), cx),
+                                ),
+                            )
+                        }),
                 )
                 .child(
-                    self.hits.mark(
-                        field()
-                            .label(t!("settings.record_dir"))
-                            .description(prose(t!("settings.record_dir_hint")))
+                    self.hits.mark_row(
+                        section::stack_row(false, false, cx)
+                            .child(
+                                v_flex()
+                                    .gap_0p5()
+                                    .child(section::row_title(t!("settings.record_dir"), true, cx))
+                                    .child(section::hint(t!("settings.record_dir_hint"), cx)),
+                            )
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -2273,46 +2875,81 @@ impl SettingsForm {
                         cx,
                     ),
                 )
-            })
-            .child(history_header)
-            .when(history_open, |this| {
-                this.child(self.checkbox(
+                .into_any_element()
+        });
+
+        let history_body = history_open.then(|| {
+            v_flex()
+                .child(self.switch_row(
                     "settings-command-history",
                     t!("settings.command_history"),
                     Some(t!("settings.command_history_hint")),
+                    false,
+                    true,
+                    false,
+                    false,
                     |this| &mut this.draft.terminal.command_history,
                     cx,
                 ))
-                .child(self.hits.mark(
-                    field().child(div().pl_6().child(self.render_shell_snippets(cx))),
+                .child(self.hits.mark_row(
+                    section::stack_row(false, true, cx).child(self.render_shell_snippets(cx)),
                     "settings-shell-integration",
                     cx,
                 ))
-                .child(self.command_suggest_field(cx))
-                // 清空不能恢复：放在这一节最后，与上面的选项隔开
+                .child(self.command_suggest_row(cx))
                 .child(
-                    self.hits.mark(
-                        field().child(
-                            h_flex().pt_2().child(
-                                Button::new("settings-clear-history")
-                                    .outline()
-                                    .small()
-                                    .label(t!("settings.clear_history"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.confirm_clear_history(window, cx)
-                                    })),
-                            ),
+                    self.hits.mark_row(
+                        section::row_item(
+                            t!("settings.clear_history"),
+                            None,
+                            false,
+                            false,
+                            false,
+                            false,
+                            Button::new("settings-clear-history")
+                                .outline()
+                                .small()
+                                .label(t!("settings.clear_history"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_clear_history(window, cx)
+                                }))
+                                .into_any_element(),
+                            cx,
                         ),
                         "settings-clear-history",
                         cx,
                     ),
                 )
-            })
+                .into_any_element()
+        });
+
+        v_flex()
+            .gap_4()
+            .child(section::group(
+                Some(t!("settings.section.appearance")),
+                None,
+                appearance_card,
+                cx,
+            ))
+            .child(section::group(
+                Some(t!("settings.section.behavior")),
+                None,
+                behavior_card,
+                cx,
+            ))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(self.fold_card(Fold::StatusBar, false, status_body, cx))
+                    .child(self.fold_card(Fold::FileTransfer, false, transfer_body, cx))
+                    .child(self.fold_card(Fold::Logs, false, logs_body, cx))
+                    .child(self.fold_card(Fold::History, false, history_body, cx)),
+            )
             .into_any_element()
     }
 
     /// “按命令历史给出补全提示”：靠命令历史，命令历史关闭时不可用并说明原因；说明中的按键按当前系统写。
-    fn command_suggest_field(&self, cx: &Context<Self>) -> Field {
+    fn command_suggest_row(&self, cx: &Context<Self>) -> Div {
         let history_on = self.draft.terminal.command_history;
         let os = cx.platform_info().os;
         // 与同一句里的 → 写法一致：Ctrl+Right 写作 Ctrl+→（macOS 本来就是 ⌥→）
@@ -2321,26 +2958,28 @@ impl SettingsForm {
             crate::keymap::key_os(os),
         )
         .replace("Right", "→");
-        let hint = |text: SharedString| section::hint(text, cx).pl_6();
-        let field = field().child(
-            v_flex()
-                .gap_1()
-                .child(
-                    Checkbox::new("settings-command-suggest")
-                        .label(t!("settings.command_suggest"))
-                        .checked(history_on && self.draft.terminal.command_suggest)
-                        .disabled(!history_on)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.draft.terminal.command_suggest = *checked;
-                            cx.notify();
-                        })),
-                )
-                .child(hint(t!("settings.command_suggest_hint", word = word)))
-                .when(!history_on, |this| {
-                    this.child(hint(t!("settings.command_suggest_needs_history")))
-                }),
+        let desc = if history_on {
+            t!("settings.command_suggest_hint", word = word)
+        } else {
+            t!("settings.command_suggest_needs_history")
+        };
+        let row = section::switch_row(
+            "settings-command-suggest",
+            t!("settings.command_suggest"),
+            Some(desc),
+            history_on && self.draft.terminal.command_suggest,
+            false,
+            false,
+            true,
+            !history_on,
+            cx.listener(|this, checked: &bool, _, cx| {
+                this.draft.terminal.command_suggest = *checked;
+                cx.notify();
+                this.refresh_dirty(cx);
+            }),
+            cx,
         );
-        self.hits.mark(field, "settings-command-suggest", cx)
+        self.hits.mark_row(row, "settings-command-suggest", cx)
     }
 
     /// “让命令历史更准确”：可展开的 shell 集成说明与配置片段。
@@ -2421,274 +3060,380 @@ impl SettingsForm {
     }
 
     fn render_connection(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let advanced_header = self.fold_header(Fold::ConnectionAdvanced, cx);
         let advanced_open = self.folds.contains(&Fold::ConnectionAdvanced);
-        v_form()
+        let main_card = section::card(cx)
             .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.keepalive"))
-                        .description(prose(t!("settings.keepalive_hint")))
-                        .child(
-                            // 单位写在框里，标签里不放括号
-                            div().w(rems(8.)).child(
-                                Input::new(&self.keepalive).id("settings-keepalive").suffix(
-                                    div()
-                                        .text_sm()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(t!("settings.seconds_unit")),
-                                ),
-                            ),
-                        ),
+                self.hits.mark_row(
+                    section::row_item(
+                        t!("settings.keepalive"),
+                        Some(t!("settings.keepalive_hint")),
+                        false,
+                        true,
+                        false,
+                        false,
+                        div()
+                            .w(rems(6.5))
+                            .child(
+                                Input::new(&self.keepalive)
+                                    .id("settings-keepalive")
+                                    .suffix(section::unit_suffix(t!("settings.seconds_unit"), cx)),
+                            )
+                            .into_any_element(),
+                        cx,
+                    ),
                     "settings-keepalive",
                     cx,
                 ),
             )
-            .child(self.checkbox(
+            .child(self.switch_row(
                 "settings-auto-reconnect",
                 t!("settings.auto_reconnect"),
                 None,
+                false,
+                false,
+                false,
+                false,
                 |this| &mut this.draft.connection.auto_reconnect,
                 cx,
             ))
-            .child(self.checkbox(
+            .child(self.switch_row(
                 "settings-detect-os",
                 t!("settings.detect_os"),
                 Some(t!("settings.detect_os_hint")),
+                false,
+                false,
+                false,
+                false,
                 |this| &mut this.draft.connection.detect_os,
                 cx,
             ))
-            .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.external_launch"))
-                        .description(prose(t!("settings.external_launch_hint")))
-                        .child(self.external_launch_radio(cx)),
-                    "settings-external-launch",
+            .child(self.hits.mark_row(
+                section::row_item(
+                    t!("settings.external_launch"),
+                    Some(t!("settings.external_launch_hint")),
+                    false,
+                    false,
+                    false,
+                    false,
+                    self.external_launch_segmented(cx).into_any_element(),
                     cx,
                 ),
-            )
-            // 少用的：ssh-agent 地址、X11 转发的显示、借给服务器的本机代理、确认过的代理命令
-            .child(advanced_header)
-            .when(advanced_open, |this| {
-                // 这一节都是本机的设置：说一次，各项的说明里不再重复
-                this.child(
-                    field().child(section::hint(t!("settings.connection_advanced_hint"), cx)),
-                )
+                "settings-external-launch",
+                cx,
+            ));
+
+        let system_proxy = self
+            .system_proxy
+            .clone()
+            .unwrap_or_else(|| t!("settings.local_proxy_none").to_string());
+        let allowed_proxy_commands = self.allowed_proxy_commands;
+        let advanced_body = advanced_open.then(|| {
+            v_flex()
                 .child(
-                    self.hits.mark(
-                        field()
-                            .label(t!("settings.agent_path"))
-                            .description(prose(t!("settings.agent_path_hint")))
-                            .child(Input::new(&self.agent_path).id("settings-agent-path")),
+                    self.hits.mark_row(
+                        section::row_item(
+                            t!("settings.agent_path"),
+                            Some(t!("settings.agent_path_hint")),
+                            true,
+                            true,
+                            false,
+                            false,
+                            div()
+                                .w(rems(14.))
+                                .child(Input::new(&self.agent_path).id("settings-agent-path"))
+                                .into_any_element(),
+                            cx,
+                        ),
                         "settings-agent-path",
                         cx,
                     ),
                 )
                 .child(
-                    self.hits.mark(
-                        field()
-                            .label(t!("settings.x11_display"))
-                            .description(prose(t!("settings.x11_display_hint")))
-                            .child(Input::new(&self.x11_display).id("settings-x11-display")),
+                    self.hits.mark_row(
+                        section::row_item(
+                            t!("settings.x11_display"),
+                            Some(t!("settings.x11_display_hint")),
+                            true,
+                            false,
+                            false,
+                            false,
+                            div()
+                                .w(rems(14.))
+                                .child(Input::new(&self.x11_display).id("settings-x11-display"))
+                                .into_any_element(),
+                            cx,
+                        ),
                         "settings-x11-display",
                         cx,
                     ),
                 )
                 .child(
-                    self.hits.mark(
-                        field()
-                            .label(t!("settings.local_proxy"))
-                            .description(prose(t!(
-                                "settings.local_proxy_hint",
-                                system = self
-                                    .system_proxy
-                                    .clone()
-                                    .unwrap_or_else(|| t!("settings.local_proxy_none").to_string())
-                            )))
-                            .child(Input::new(&self.local_proxy).id("settings-local-proxy")),
+                    self.hits.mark_row(
+                        section::row_item(
+                            t!("settings.local_proxy"),
+                            Some(t!("settings.local_proxy_hint", system = system_proxy)),
+                            true,
+                            false,
+                            false,
+                            false,
+                            div()
+                                .w(rems(14.))
+                                .child(Input::new(&self.local_proxy).id("settings-local-proxy"))
+                                .into_any_element(),
+                            cx,
+                        ),
                         "settings-local-proxy",
                         cx,
                     ),
                 )
                 .child(
-                    self.hits.mark(
-                        field()
-                            .label(t!("settings.local_proxy_port"))
-                            .description(prose(t!("settings.local_proxy_port_hint")))
-                            .child(div().w(rems(8.)).child(
-                                Input::new(&self.local_proxy_port).id("settings-local-proxy-port"),
-                            )),
+                    self.hits.mark_row(
+                        section::row_item(
+                            t!("settings.local_proxy_port"),
+                            Some(t!("settings.local_proxy_port_hint")),
+                            true,
+                            false,
+                            false,
+                            false,
+                            div()
+                                .w(rems(7.5))
+                                .child(
+                                    Input::new(&self.local_proxy_port)
+                                        .id("settings-local-proxy-port"),
+                                )
+                                .into_any_element(),
+                            cx,
+                        ),
                         "settings-local-proxy-port",
                         cx,
                     ),
                 )
                 .child(
-                    self.hits.mark(
-                        field()
-                            .label(t!("settings.proxy_commands"))
-                            .description(prose(t!("settings.proxy_commands_hint")))
-                            .child(
-                                h_flex()
-                                    .gap_3()
-                                    .items_center()
-                                    // 确认过几条是状态，不是第二个标签
-                                    .child(section::status(
-                                        Tone::Neutral,
-                                        if self.allowed_proxy_commands == 0 {
-                                            t!("settings.proxy_commands_none")
-                                        } else {
-                                            t!(
-                                                "settings.proxy_commands_count",
-                                                count = self.allowed_proxy_commands
-                                            )
-                                        },
-                                        cx,
-                                    ))
-                                    .when(self.allowed_proxy_commands > 0, |this| {
-                                        this.child(
-                                            Button::new("settings-forget-proxy-commands")
-                                                .outline()
-                                                .small()
-                                                .label(t!("settings.proxy_commands_forget"))
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.forget_proxy_commands(window, cx)
-                                                })),
+                    self.hits.mark_row(
+                        section::row_item(
+                            t!("settings.proxy_commands"),
+                            Some(t!("settings.proxy_commands_hint")),
+                            true,
+                            false,
+                            false,
+                            false,
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(section::status(
+                                    Tone::Neutral,
+                                    if allowed_proxy_commands == 0 {
+                                        t!("settings.proxy_commands_none")
+                                    } else {
+                                        t!(
+                                            "settings.proxy_commands_count",
+                                            count = allowed_proxy_commands
                                         )
-                                    }),
-                            ),
+                                    },
+                                    cx,
+                                ))
+                                .when(allowed_proxy_commands > 0, |this| {
+                                    this.child(
+                                        Button::new("settings-forget-proxy-commands")
+                                            .outline()
+                                            .small()
+                                            .label(t!("settings.proxy_commands_forget"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.forget_proxy_commands(window, cx)
+                                            })),
+                                    )
+                                })
+                                .into_any_element(),
+                            cx,
+                        ),
                         "settings-proxy-commands",
                         cx,
                     ),
                 )
-            })
+                .into_any_element()
+        });
+
+        v_flex()
+            .gap_4()
+            .child(main_card)
+            .child(self.fold_card(Fold::ConnectionAdvanced, true, advanced_body, cx))
             .into_any_element()
     }
 
+    /// 界面主题：浅色 / 深色 / 跟随系统。
+    fn theme_segmented(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        const CHOICES: [ThemeSetting; 3] = [
+            ThemeSetting::Light,
+            ThemeSetting::Dark,
+            ThemeSetting::System,
+        ];
+        let current = self.draft.appearance.theme;
+        div().id("settings-theme").test_support().child(
+            section::segmented(TabBar::new("settings-theme-bar"), cx)
+                .selected_index(CHOICES.iter().position(|c| *c == current).unwrap_or(0))
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if let Some(choice) = CHOICES.get(*ix) {
+                        this.draft.appearance.theme = *choice;
+                        cx.notify();
+                        this.refresh_dirty(cx);
+                    }
+                }))
+                .child(Tab::new().label(t!("settings.theme.light")))
+                .child(Tab::new().label(t!("settings.theme.dark")))
+                .child(Tab::new().label(t!("settings.theme.system"))),
+        )
+    }
+
+    /// 图标：彩色 / 单色。
+    fn icons_segmented(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        const CHOICES: [IconStyle; 2] = [IconStyle::Color, IconStyle::Mono];
+        let current = self.draft.appearance.icons;
+        div().id("settings-icons").test_support().child(
+            section::segmented(TabBar::new("settings-icons-bar"), cx)
+                .selected_index(CHOICES.iter().position(|c| *c == current).unwrap_or(0))
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if let Some(choice) = CHOICES.get(*ix) {
+                        this.draft.appearance.icons = *choice;
+                        cx.notify();
+                        this.refresh_dirty(cx);
+                    }
+                }))
+                .child(Tab::new().label(t!("settings.icons.color")))
+                .child(Tab::new().label(t!("settings.icons.mono"))),
+        )
+    }
+
     /// 光标的默认样式：方块 / 竖线 / 下划线。
-    fn cursor_shape_radio(&self, cx: &mut Context<Self>) -> RadioGroup {
+    fn cursor_shape_segmented(&self, cx: &mut Context<Self>) -> impl IntoElement {
         const CHOICES: [CursorShape; 3] =
             [CursorShape::Block, CursorShape::Bar, CursorShape::Underline];
         let current = self.draft.terminal.cursor_shape;
-        RadioGroup::horizontal("settings-cursor-shape")
-            .children(crate::radio::indexed([
-                t!("settings.cursor.block"),
-                t!("settings.cursor.bar"),
-                t!("settings.cursor.underline"),
-            ]))
-            .selected_index(CHOICES.iter().position(|c| *c == current))
-            .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                if let Some(choice) = CHOICES.get(*ix) {
-                    this.draft.terminal.cursor_shape = *choice;
-                    cx.notify();
-                }
-            }))
+        div().id("settings-cursor-shape").test_support().child(
+            section::segmented(TabBar::new("settings-cursor-shape-bar"), cx)
+                .selected_index(CHOICES.iter().position(|c| *c == current).unwrap_or(0))
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if let Some(choice) = CHOICES.get(*ix) {
+                        this.draft.terminal.cursor_shape = *choice;
+                        cx.notify();
+                        this.refresh_dirty(cx);
+                    }
+                }))
+                .child(Tab::new().label(t!("settings.cursor.block")))
+                .child(Tab::new().label(t!("settings.cursor.bar")))
+                .child(Tab::new().label(t!("settings.cursor.underline"))),
+        )
     }
 
     /// Tab 的位置：顶部 / 左侧（本机设置，与命令面板的“切换 Tab 的位置”改的是同一项）。
-    fn tab_position_radio(&self, cx: &mut Context<Self>) -> RadioGroup {
+    fn tab_position_segmented(&self, cx: &mut Context<Self>) -> impl IntoElement {
         const CHOICES: [TabPosition; 2] = [TabPosition::Top, TabPosition::Left];
         let current = self.local.window.tab_position;
-        RadioGroup::horizontal("settings-tab-position")
-            .children(crate::radio::indexed([
-                t!("settings.tab_position_top"),
-                t!("settings.tab_position_left"),
-            ]))
-            .selected_index(CHOICES.iter().position(|c| *c == current))
-            .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                if let Some(choice) = CHOICES.get(*ix) {
-                    this.local.window.tab_position = *choice;
-                    cx.notify();
-                }
-            }))
+        div().id("settings-tab-position").test_support().child(
+            section::segmented(TabBar::new("settings-tab-position-bar"), cx)
+                .selected_index(CHOICES.iter().position(|c| *c == current).unwrap_or(0))
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if let Some(choice) = CHOICES.get(*ix) {
+                        this.local.window.tab_position = *choice;
+                        cx.notify();
+                        this.refresh_dirty(cx);
+                    }
+                }))
+                .child(Tab::new().label(t!("settings.tab_position_top")))
+                .child(Tab::new().label(t!("settings.tab_position_left"))),
+        )
     }
 
     /// 终端底部状态条的样式：完整 / 精简（在状态条上右键改的是同一项）。
-    fn monitor_bar_radio(&self, cx: &mut Context<Self>) -> RadioGroup {
+    fn monitor_bar_segmented(&self, cx: &mut Context<Self>) -> impl IntoElement {
         const CHOICES: [MonitorBar; 2] = [MonitorBar::Full, MonitorBar::Compact];
         let current = self.draft.terminal.monitor_bar;
-        RadioGroup::horizontal("settings-monitor-bar")
-            .children(crate::radio::indexed([
-                t!("monitor.bar.style_full"),
-                t!("monitor.bar.style_compact"),
-            ]))
-            .selected_index(CHOICES.iter().position(|c| *c == current))
-            .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                if let Some(choice) = CHOICES.get(*ix) {
-                    this.draft.terminal.monitor_bar = *choice;
-                    cx.notify();
-                }
-            }))
+        div().id("settings-monitor-bar").test_support().child(
+            section::segmented(TabBar::new("settings-monitor-bar-bar"), cx)
+                .selected_index(CHOICES.iter().position(|c| *c == current).unwrap_or(0))
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if let Some(choice) = CHOICES.get(*ix) {
+                        this.draft.terminal.monitor_bar = *choice;
+                        cx.notify();
+                        this.refresh_dirty(cx);
+                    }
+                }))
+                .child(Tab::new().label(t!("monitor.bar.style_full")))
+                .child(Tab::new().label(t!("monitor.bar.style_compact"))),
+        )
     }
 
     /// 被外部程序调起时：每次询问 / 直接打开 / 忽略。
-    fn external_launch_radio(&self, cx: &mut Context<Self>) -> RadioGroup {
+    fn external_launch_segmented(&self, cx: &mut Context<Self>) -> impl IntoElement {
         const CHOICES: [ExternalLaunch; 3] = [
             ExternalLaunch::Ask,
             ExternalLaunch::Allow,
             ExternalLaunch::Off,
         ];
         let current = self.draft.connection.external_launch;
-        RadioGroup::horizontal("settings-external-launch")
-            .children(crate::radio::indexed([
-                t!("settings.external_launch_ask"),
-                t!("settings.external_launch_allow"),
-                t!("settings.external_launch_off"),
-            ]))
-            .selected_index(CHOICES.iter().position(|c| *c == current))
-            .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                if let Some(choice) = CHOICES.get(*ix) {
-                    this.draft.connection.external_launch = *choice;
-                    cx.notify();
-                }
-            }))
+        div().id("settings-external-launch").test_support().child(
+            section::segmented(TabBar::new("settings-external-launch-bar"), cx)
+                .selected_index(CHOICES.iter().position(|c| *c == current).unwrap_or(0))
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if let Some(choice) = CHOICES.get(*ix) {
+                        this.draft.connection.external_launch = *choice;
+                        cx.notify();
+                        this.refresh_dirty(cx);
+                    }
+                }))
+                .child(Tab::new().label(t!("settings.external_launch_ask")))
+                .child(Tab::new().label(t!("settings.external_launch_allow")))
+                .child(Tab::new().label(t!("settings.external_launch_off"))),
+        )
     }
 
     fn render_about(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let data_dir_path = AppState::global(cx).data_dir.root().to_path_buf();
         let data_dir = data_dir_path.display().to_string();
         let portable = AppState::global(cx).data_dir.is_portable();
-        v_flex()
-            .gap_3()
-            // 关于 Termlet：版本、简介、官网等链接与版权
-            .child(self.hits.mark(
-                div().child(crate::lock_ui::app_info(cx)),
+        let info_card = section::card(cx)
+            .child(self.hits.mark_row(
+                section::stack_row(true, false, cx).child(crate::lock_ui::app_info(cx)),
                 "about-app-info",
                 cx,
             ))
             .child(
-                self.hits.mark(
-                    field()
-                        .label(t!("settings.data_dir"))
-                        .when(portable, |field| {
-                            field.description(prose(t!("settings.data_dir_portable")))
-                        })
+                self.hits.mark_row(
+                    section::row(false, cx)
                         .child(
-                            h_flex()
-                                .gap_2()
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(section::row_title(t!("settings.data_dir"), false, cx))
+                                .when(portable, |this| {
+                                    this.child(section::hint(t!("settings.data_dir_portable"), cx))
+                                })
                                 .child(
                                     div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_sm()
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
                                         .font_family(termlet_terminal::fonts::DEFAULT_FAMILY)
-                                        .child(data_dir.clone()),
-                                )
-                                .child(
-                                    Button::new("settings-open-data-dir")
-                                        .outline()
-                                        .small()
-                                        .icon(IconName::FolderOpen)
-                                        .label(t!("settings.open_data_dir"))
-                                        .on_click(move |_, _, cx| {
-                                            crate::open_dir(&data_dir_path, cx);
-                                        }),
+                                        .child(data_dir),
                                 ),
+                        )
+                        .child(
+                            Button::new("settings-open-data-dir")
+                                .outline()
+                                .small()
+                                .icon(IconName::FolderOpen)
+                                .label(t!("settings.open_data_dir"))
+                                .on_click(move |_, _, cx| {
+                                    crate::open_dir(&data_dir_path, cx);
+                                }),
                         ),
                     "settings-data-dir",
                     cx,
                 ),
-            )
+            );
+        v_flex()
+            .gap_4()
+            .child(info_card)
             // 更新、诊断信息与崩溃上报
             .child(self.about_extras.clone())
             .into_any_element()
@@ -2699,16 +3444,13 @@ impl SettingsForm {
     fn render_blocks(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match self.page {
             Page::General => {
-                let toolbar_header = self.fold_header(Fold::Toolbar, cx);
                 let toolbar = self
                     .folds
                     .contains(&Fold::Toolbar)
-                    .then(|| self.toolbar.clone());
+                    .then(|| self.toolbar.clone().into_any_element());
                 vec![
                     self.render_general(cx),
-                    v_form()
-                        .child(toolbar_header)
-                        .children(toolbar.map(|toolbar| field().child(toolbar)))
+                    self.fold_card(Fold::Toolbar, true, toolbar, cx)
                         .into_any_element(),
                 ]
             }
@@ -2717,21 +3459,29 @@ impl SettingsForm {
             Page::Colors => vec![self.render_colors(cx)],
             Page::Connection => vec![self.render_connection(cx)],
             Page::Security => vec![
-                v_form()
-                    .child(self.hits.mark(
-                        field().child(section::heading(t!("settings.section.app_lock"), true, cx)),
+                self.hits
+                    .mark(
+                        section::group(
+                            Some(t!("settings.section.app_lock")),
+                            None,
+                            self.security_page.clone(),
+                            cx,
+                        ),
                         "settings-app-lock",
                         cx,
-                    ))
-                    .child(field().child(self.security_page.clone()))
+                    )
                     .into_any_element(),
-                v_form()
-                    .child(self.hits.mark(
-                        field().child(section::heading(t!("settings.nav.known_hosts"), false, cx)),
+                self.hits
+                    .mark(
+                        section::group(
+                            Some(t!("settings.nav.known_hosts")),
+                            None,
+                            self.known_hosts.clone(),
+                            cx,
+                        ),
                         "settings-known-hosts",
                         cx,
-                    ))
-                    .child(field().child(self.known_hosts.clone()))
+                    )
                     .into_any_element(),
             ],
             Page::Cli => vec![self.cli_page.clone().into_any_element()],
@@ -2743,29 +3493,31 @@ impl SettingsForm {
         }
     }
 
-    /// 配色与高亮：页签切换终端配色与关键词高亮。
+    /// 配色与高亮：紧凑分段页签切换终端配色与关键词高亮。
     fn render_colors(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.colors_tab;
         v_flex()
-            .gap_3()
+            .gap_4()
             .child(
-                TabBar::new("settings-colors-tabs")
-                    .segmented()
-                    .small()
-                    .selected_index(match tab {
-                        ColorsTab::Schemes => 0,
-                        ColorsTab::Highlight => 1,
-                    })
-                    .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                        let tab = if *ix == 1 {
-                            ColorsTab::Highlight
-                        } else {
-                            ColorsTab::Schemes
-                        };
-                        this.set_colors_tab(tab, cx);
-                    }))
-                    .child(Tab::new().label(t!("schemes.nav")))
-                    .child(Tab::new().label(t!("settings.nav.highlight"))),
+                h_flex().child(
+                    TabBar::new("settings-colors-tabs")
+                        .segmented()
+                        .small()
+                        .selected_index(match tab {
+                            ColorsTab::Schemes => 0,
+                            ColorsTab::Highlight => 1,
+                        })
+                        .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                            let tab = if *ix == 1 {
+                                ColorsTab::Highlight
+                            } else {
+                                ColorsTab::Schemes
+                            };
+                            this.set_colors_tab(tab, cx);
+                        }))
+                        .child(Tab::new().label(t!("schemes.nav")))
+                        .child(Tab::new().label(t!("settings.nav.highlight"))),
+                ),
             )
             .child(match tab {
                 ColorsTab::Schemes => self.schemes.clone().into_any_element(),
@@ -2774,31 +3526,58 @@ impl SettingsForm {
             .into_any_element()
     }
 
-    /// 底部的保存条：左边是校验错误、提示行与“有未保存的修改”，右边是“放弃修改”“保存”。“保存”一直可点（没有修改时
-    /// 什么也不写），“放弃修改”有修改时才可点；备份、恢复进行中两个都不可点。
+    /// 底部的保存条：无修改时安静退后（不与页内主按钮争抢焦点）；有修改时亮起蓝点、列出改过的分类名并唤醒主保存按钮。
     fn render_save_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let blocked = self.closing_blocked(cx);
         let theme = cx.theme();
+        let notice_shown = self.notice.read(cx).is_shown();
+        let bar_bg = if self.dirty {
+            section::card_bg(cx)
+        } else {
+            section::calm_bar_bg(cx)
+        };
         let status = (self.dirty && self.error.is_none()).then(|| {
+            let names: Vec<String> = Page::ALL
+                .into_iter()
+                .filter(|p| self.dirty_pages.contains(p))
+                .map(|p| p.title().to_string())
+                .collect();
+            let text = if names.is_empty() {
+                t!("settings.unsaved")
+            } else {
+                t!(
+                    "settings.unsaved_pages",
+                    pages = names.join(&t!("settings.list_separator"))
+                )
+            };
             h_flex()
                 .id("settings-unsaved")
                 .test_support()
                 .gap_1p5()
                 .items_center()
+                .text_xs()
+                .font_medium()
                 .child(
                     div()
                         .flex_none()
                         .size_1p5()
                         .rounded_full()
-                        .bg(theme.foreground),
+                        .bg(theme.list_highlight_foreground),
                 )
-                .child(t!("settings.unsaved"))
+                .child(text)
+        });
+        let calm = (!self.dirty && self.error.is_none() && !notice_shown).then(|| {
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(t!("settings.all_saved"))
         });
         h_flex()
             .flex_none()
             .gap_2()
             .px_4()
             .py_2()
+            .bg(bar_bg)
             .border_t_1()
             .border_color(theme.border)
             .child(
@@ -2811,7 +3590,8 @@ impl SettingsForm {
                         this.child(div().text_color(theme.danger).child(prose(error)))
                     })
                     .child(self.notice.clone())
-                    .children(status),
+                    .children(status)
+                    .children(calm),
             )
             .child(
                 Button::new("settings-discard")
@@ -2821,9 +3601,10 @@ impl SettingsForm {
             )
             .child(
                 Button::new("settings-save")
-                    .primary()
+                    .when(self.dirty, |b| b.primary())
+                    .when(!self.dirty, |b| b.outline())
                     .label(t!("common.save"))
-                    .disabled(blocked)
+                    .disabled(blocked || !self.dirty)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.save(window, cx);
                     })),
@@ -2839,7 +3620,13 @@ impl Render for SettingsForm {
         if std::mem::take(&mut self.reveal) {
             cx.defer_in(window, |this, window, cx| this.reveal_first_hit(window, cx));
         }
+        // 与子视图的变更保持同帧一致（弹窗回调、下拉框确认等在刷新前可能尚未跑到 observe）
+        let collected = self.collect_tolerant(cx);
+        self.dirty_pages = self.compute_dirty_pages_from(&collected, cx);
+        self.dirty = !self.dirty_pages.is_empty();
         let blocks = self.render_blocks(cx);
+        let can_reset = self.page_can_reset_from(self.page, &collected, cx);
+        let current_page = self.page;
         // 按上一帧的宽度：窄时分类导航只显示图标
         let width = self.bounds.get().size.width;
         let compact =
@@ -2851,7 +3638,7 @@ impl Render for SettingsForm {
             .track_focus(&self.focus)
             .relative()
             .size_full()
-            .bg(cx.theme().background)
+            .bg(section::canvas_bg(cx))
             // 点在设置里（按钮不拿焦点）：焦点移进来，操作的结果写进这里的提示行、Ctrl+S 能用
             .on_mouse_down(
                 MouseButton::Left,
@@ -2861,7 +3648,7 @@ impl Render for SettingsForm {
                     }
                 }),
             )
-            // 点过以后界面上的值可能变了（复选框、单选、下拉框、拖动排序……）
+            // 点过以后界面上的值可能变了（开关、分段、下拉框、拖动排序……）
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.refresh_dirty(cx)),
@@ -2880,8 +3667,6 @@ impl Render for SettingsForm {
                         div()
                             .flex()
                             .flex_none()
-                            .pl_3()
-                            .py_3()
                             .child(self.render_nav(compact, window, cx)),
                     )
                     .child(
@@ -2910,9 +3695,9 @@ impl Render for SettingsForm {
                                             .test_support()
                                             .size_full()
                                             .tracked_y(&self.page_scroll)
-                                            .gap_3()
-                                            .px_5()
-                                            .pt_3()
+                                            .gap_4()
+                                            .px_6()
+                                            .pt_4()
                                             .pb_6()
                                             .child(
                                                 h_flex()
@@ -2920,6 +3705,7 @@ impl Render for SettingsForm {
                                                     .w_full()
                                                     .max_w(rems(CONTENT_MAX_WIDTH))
                                                     .gap_3()
+                                                    .items_center()
                                                     .child(
                                                         div()
                                                             .flex_1()
@@ -2928,17 +3714,56 @@ impl Render for SettingsForm {
                                                             .font_semibold()
                                                             .child(self.page.title()),
                                                     )
-                                                    .children(self.page.guide().map(|chapter| {
-                                                        let url = crate::website::guide(chapter);
-                                                        Button::new("settings-guide")
-                                                            .link()
-                                                            .small()
-                                                            .icon(IconName::ExternalLink)
-                                                            .label(t!("settings.guide"))
-                                                            .on_click(move |_, _, cx| {
-                                                                cx.open_url(&url)
+                                                    .child(
+                                                        h_flex()
+                                                            .flex_none()
+                                                            .gap_1p5()
+                                                            .items_center()
+                                                            .when(can_reset, |this| {
+                                                                this.child(
+                                                                    Button::new(
+                                                                        "settings-reset-page",
+                                                                    )
+                                                                    .outline()
+                                                                    .xsmall()
+                                                                    .icon(IconName::RotateCcw)
+                                                                    .label(t!(
+                                                                        "settings.reset_page"
+                                                                    ))
+                                                                    .tooltip(t!(
+                                                                        "settings.reset_page_tip"
+                                                                    ))
+                                                                    .on_click(cx.listener(
+                                                                        move |this, _, window, cx| {
+                                                                            this.reset_page(
+                                                                                current_page,
+                                                                                window,
+                                                                                cx,
+                                                                            );
+                                                                        },
+                                                                    )),
+                                                                )
                                                             })
-                                                    })),
+                                                            .children(self.page.guide().map(
+                                                                |chapter| {
+                                                                    let url = crate::website::guide(
+                                                                        chapter,
+                                                                    );
+                                                                    Button::new("settings-guide")
+                                                                        .link()
+                                                                        .small()
+                                                                        .icon(
+                                                                            IconName::ExternalLink,
+                                                                        )
+                                                                        .label(t!("settings.guide"))
+                                                                        .on_click(
+                                                                            move |_, _, cx| {
+                                                                                cx.open_url(&url)
+                                                                            },
+                                                                        )
+                                                                },
+                                                            )),
+                                                    ),
                                             )
                                             .children(blocks.into_iter().map(|block| {
                                                 div()
@@ -3274,16 +4099,6 @@ mod tests {
             window.render_frame(cx);
             window.click(Page::Terminal.nav_id(), cx);
             window.render_frame(cx);
-            // 光标的两项在字体、右键之后，测试窗口中要往下滚才看得到
-            window.scroll(
-                "settings-page",
-                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
-                    gpui_kit::px(0.),
-                    gpui_kit::px(-300.),
-                )),
-                cx,
-            );
-            window.render_frame(cx);
             window.within("settings-cursor-shape").click(1usize, cx);
             window.click("settings-cursor-blink", cx);
             window.render_frame(cx);
@@ -3473,5 +4288,162 @@ mod tests {
         })
         .unwrap();
         set_language(Language::ZhCn);
+    }
+
+    // 底部保存条安静态与导航蓝点：无修改时保存按钮禁用、不亮蓝点；修改多页后两页同时亮蓝点，保存后恢复安静
+    #[gpui_kit::test]
+    fn calm_save_bar_and_nav_dirty_dots_follow_changes(cx: &mut TestAppContext) {
+        let handle = open_workspace(cx);
+        set_language(Language::ZhCn);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("open-settings", cx);
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("settings-save").disabled(),
+                Some(true),
+                "无修改时保存按钮禁用"
+            );
+            assert!(window.try_find("settings-unsaved").is_none());
+            assert!(
+                window
+                    .try_find(format!("{}-dirty", Page::General.nav_id()))
+                    .is_none()
+            );
+
+            window.within("settings-icons").click(1usize, cx);
+            window.render_frame(cx);
+            assert_ne!(window.find("settings-save").disabled(), Some(true));
+            assert!(window.try_find("settings-unsaved").is_some());
+            assert!(
+                window
+                    .try_find(format!("{}-dirty", Page::General.nav_id()))
+                    .is_some()
+            );
+
+            window.click(Page::Terminal.nav_id(), cx);
+            window.render_frame(cx);
+            window.click("settings-cursor-blink", cx);
+            window.render_frame(cx);
+            assert!(
+                window
+                    .try_find(format!("{}-dirty", Page::General.nav_id()))
+                    .is_some()
+            );
+            assert!(
+                window
+                    .try_find(format!("{}-dirty", Page::Terminal.nav_id()))
+                    .is_some()
+            );
+
+            window.click("settings-save", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find("settings-save").disabled(), Some(true));
+            assert!(
+                window
+                    .try_find(format!("{}-dirty", Page::General.nav_id()))
+                    .is_none()
+            );
+            assert!(
+                window
+                    .try_find(format!("{}-dirty", Page::Terminal.nav_id()))
+                    .is_none()
+            );
+        })
+        .unwrap();
+    }
+
+    // “按主机折叠 Tab”仅在左侧 Tab 模式下可用，顶部 Tab 时禁用且不能点开
+    #[gpui_kit::test]
+    fn group_tabs_by_host_disabled_when_tabs_on_top(cx: &mut TestAppContext) {
+        let handle = open_workspace(cx);
+        set_language(Language::ZhCn);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("open-settings", cx);
+            window.render_frame(cx);
+            window.scroll(
+                "settings-page",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-300.),
+                )),
+                cx,
+            );
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("settings-group-tabs-by-host").disabled(),
+                Some(true),
+                "顶部 Tab 时按主机折叠应禁用"
+            );
+            window.within("settings-tab-position").click(1usize, cx);
+            window.render_frame(cx);
+            assert_ne!(
+                window.find("settings-group-tabs-by-host").disabled(),
+                Some(true),
+                "切到左侧 Tab 后启用"
+            );
+        })
+        .unwrap();
+    }
+
+    // “恢复本页默认”按需出现，且只恢复当前分类的草稿、不影响其他分类，并可放弃修改
+    #[gpui_kit::test]
+    fn reset_page_only_resets_current_category_draft(cx: &mut TestAppContext) {
+        let handle = open_workspace(cx);
+        set_language(Language::ZhCn);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("open-settings", cx);
+            window.render_frame(cx);
+            assert!(
+                window.try_find("settings-reset-page").is_none(),
+                "当前页已是默认时不显示恢复按钮"
+            );
+
+            // 改通用页与终端页各一项
+            window.within("settings-icons").click(1usize, cx);
+            window.render_frame(cx);
+            assert!(window.try_find("settings-reset-page").is_some());
+
+            window.click(Page::Terminal.nav_id(), cx);
+            window.render_frame(cx);
+            assert!(window.try_find("settings-reset-page").is_none());
+            window.click("settings-cursor-blink", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("settings-reset-page").is_some());
+
+            // 仅恢复终端页默认：通用页蓝点仍在，终端页回到默认
+            window.click("settings-reset-page", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("settings-reset-page").is_none());
+            assert!(
+                window
+                    .try_find(format!("{}-dirty", Page::Terminal.nav_id()))
+                    .is_none()
+            );
+            assert!(
+                window
+                    .try_find(format!("{}-dirty", Page::General.nav_id()))
+                    .is_some()
+            );
+        })
+        .unwrap();
+    }
+
+    // “配色与高亮”页标题栏同样有“用户指南 ↗”入口
+    #[gpui_kit::test]
+    fn colors_page_shows_guide_link(cx: &mut TestAppContext) {
+        let handle = open_workspace(cx);
+        set_language(Language::ZhCn);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("open-settings", cx);
+            window.render_frame(cx);
+            window.click(Page::Colors.nav_id(), cx);
+            window.render_frame(cx);
+            assert!(window.try_find("settings-guide").is_some());
+        })
+        .unwrap();
     }
 }

@@ -11,8 +11,8 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -287,6 +287,23 @@ impl AboutExtras {
         }
     }
 
+    /// 把“隐私与诊断”一页的草稿恢复为默认值（保存后生效）。
+    pub(crate) fn reset_privacy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let def = LocalSettings::default();
+        self.usage = def.usage.enabled;
+        self.crash_report = def.logs.crash_report;
+        self.log_level.update(cx, |state, cx| {
+            state.set_selected_value(&def.logs.level, window, cx)
+        });
+        cx.notify();
+    }
+
+    /// 把“关于”一页的更新草稿恢复为默认值（保存后生效）。
+    pub(crate) fn reset_updates(&mut self, cx: &mut Context<Self>) {
+        self.auto_check_update = Settings::default().general.auto_check_update;
+        cx.notify();
+    }
+
     /// 写进设置（随设置的“保存”）。
     pub(crate) fn apply(&self, settings: &mut Settings, local: &mut LocalSettings, cx: &App) {
         settings.general.auto_check_update = self.auto_check_update;
@@ -450,94 +467,105 @@ impl AboutExtras {
             _ => None,
         };
         let failed = error.is_some();
-        v_flex()
-            .gap_2()
-            .child(hits.mark(
-                div().child(section::heading(t!("lock_ui.update.section"), false, cx)),
-                "about-updates",
+        let updates_card = section::card(cx)
+            .child(section::switch_row(
+                "about-auto-update",
+                t!("lock_ui.update.auto_check"),
+                None,
+                self.auto_check_update,
+                false,
+                true,
+                false,
+                false,
+                cx.listener(|this, checked: &bool, _, cx| {
+                    this.auto_check_update = *checked;
+                    cx.notify();
+                }),
                 cx,
             ))
             .child(
-                Checkbox::new("about-auto-update")
-                    .label(t!("lock_ui.update.auto_check"))
-                    .checked(self.auto_check_update)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        this.auto_check_update = *checked;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_2()
+                section::stack_row(false, false, cx)
                     .child(
-                        div()
-                            .id("update-status")
-                            .test_support()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(if failed { warning } else { muted })
-                            .child(prose(text))
-                            // 完整的说明放在悬停提示中，详细内容见日志
-                            .when_some(error, |this, error| {
-                                this.tooltip(crate::menu_tooltip::text(error))
+                        h_flex()
+                            .w_full()
+                            .gap_3()
+                            .items_center()
+                            .child(
+                                div()
+                                    .id("update-status")
+                                    .test_support()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(if failed { warning } else { muted })
+                                    .child(prose(text))
+                                    // 完整的说明放在悬停提示中，详细内容见日志
+                                    .when_some(error, |this, error| {
+                                        this.tooltip(crate::menu_tooltip::text(error))
+                                    }),
+                            )
+                            .when(restart, |this| {
+                                this.child(
+                                    Button::new("update-restart")
+                                        .primary()
+                                        .small()
+                                        .label(t!("lock_ui.update.restart"))
+                                        .on_click(|_, window, cx| {
+                                            super::restart_and_install(window, cx)
+                                        }),
+                                )
+                            })
+                            .when(download, |this| {
+                                this.child(
+                                    Button::new("update-download")
+                                        .primary()
+                                        .small()
+                                        .icon(IconName::ExternalLink)
+                                        .label(t!("lock_ui.update.download"))
+                                        .on_click(|_, _, cx| super::update::open_download_page(cx)),
+                                )
+                            })
+                            .when(!restart && !available, |this| {
+                                this.child(
+                                    Button::new("update-check")
+                                        .outline()
+                                        .small()
+                                        .label(t!("lock_ui.update.check"))
+                                        .disabled(busy || state.is_none())
+                                        .on_click(cx.listener(|this, _, _, cx| this.check_now(cx))),
+                                )
                             }),
                     )
-                    .when(restart, |this| {
+                    .when_some(progress, |this, (percent, text)| {
                         this.child(
-                            Button::new("update-restart")
-                                .primary()
-                                .small()
-                                .label(t!("lock_ui.update.restart"))
-                                .on_click(|_, window, cx| super::restart_and_install(window, cx)),
-                        )
-                    })
-                    .when(download, |this| {
-                        this.child(
-                            Button::new("update-download")
-                                .primary()
-                                .small()
-                                .icon(IconName::ExternalLink)
-                                .label(t!("lock_ui.update.download"))
-                                .on_click(|_, _, cx| super::update::open_download_page(cx)),
-                        )
-                    })
-                    .when(!restart && !available, |this| {
-                        this.child(
-                            Button::new("update-check")
-                                .outline()
-                                .small()
-                                .label(t!("lock_ui.update.check"))
-                                .disabled(busy || state.is_none())
-                                .on_click(cx.listener(|this, _, _, cx| this.check_now(cx))),
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    Progress::new("update-progress")
+                                        .flex_1()
+                                        .value(f32::from(percent)),
+                                )
+                                .child(
+                                    div()
+                                        .id("update-progress-text")
+                                        .test_support()
+                                        .flex_none()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(text),
+                                ),
                         )
                     }),
-            )
-            .when_some(progress, |this, (percent, text)| {
-                this.child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Progress::new("update-progress")
-                                .flex_1()
-                                .value(f32::from(percent)),
-                        )
-                        .child(
-                            div()
-                                .id("update-progress-text")
-                                .test_support()
-                                .flex_none()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(text),
-                        ),
-                )
-            })
+            );
+        hits.mark(
+            section::group(Some(t!("lock_ui.update.section")), None, updates_card, cx),
+            "about-updates",
+            cx,
+        )
     }
 
     /// 隐私：发送匿名使用统计（说明、查看发送的内容…、隐私说明）与自动发送崩溃报告。
     fn render_privacy(&self, hits: &Hits, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let env_off = crate::usage_ui::env_off(cx);
         let paused = env_off.is_none()
             && crate::usage_ui::destination(cx) == Some(termlet_core::usage::Destination::Paused);
@@ -548,173 +576,167 @@ impl AboutExtras {
             div()
                 .id(id)
                 .test_support()
-                .pl_6()
                 .child(section::status(Tone::Neutral, text, cx))
         };
-        v_flex()
-            .gap_2()
-            .child(section::heading(t!("lock_ui.privacy.section"), true, cx))
+        let policy_link = Button::new("about-privacy-policy")
+            .link()
+            .small()
+            .icon(IconName::ExternalLink)
+            .label(t!("lock_ui.privacy.policy"))
+            .on_click(|_, _, cx| cx.open_url(crate::website::privacy()))
+            .into_any_element();
+        let usage_view = Button::new("about-usage-view")
+            .outline()
+            .small()
+            .label(t!("lock_ui.privacy.usage_view"))
+            .on_click(|_, window, cx| {
+                crate::usage_ui::open_view(window, cx);
+            });
+        let usage_switch = Switch::new("about-usage")
+            .small()
+            .checked(self.usage && env_off.is_none())
+            .disabled(env_off.is_some())
+            .accessibility_label(t!("lock_ui.privacy.usage"))
+            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                this.usage = *checked;
+                cx.notify();
+            }));
+        let privacy_card = section::card(cx)
             .child(
-                hits.mark(
+                hits.mark_row(
                     v_flex()
-                        .gap_1()
-                        .child(
-                            Checkbox::new("about-usage")
-                                .label(t!("lock_ui.privacy.usage"))
-                                .checked(self.usage && env_off.is_none())
-                                .disabled(env_off.is_some())
-                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.usage = *checked;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .pl_6()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(prose(t!("lock_ui.privacy.usage_hint"))),
-                        )
-                        .when_some(env_off, |this, name| {
-                            this.child(note(
-                                "about-usage-env-off",
-                                t!("lock_ui.privacy.usage_env_off", name = name),
-                                cx,
-                            ))
-                        })
-                        .when(paused, |this| {
-                            this.child(note(
-                                "about-usage-paused",
-                                t!("lock_ui.privacy.usage_paused"),
-                                cx,
-                            ))
-                        })
-                        .child(
+                        .child(section::row_item(
+                            t!("lock_ui.privacy.usage"),
+                            Some(t!("lock_ui.privacy.usage_hint")),
+                            true,
+                            true,
+                            false,
+                            env_off.is_some(),
                             h_flex()
-                                .pl_6()
-                                .pt_1()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(
-                                    Button::new("about-usage-view")
-                                        .outline()
-                                        .small()
-                                        .label(t!("lock_ui.privacy.usage_view"))
-                                        .on_click(|_, window, cx| {
-                                            crate::usage_ui::open_view(window, cx);
-                                        }),
-                                )
-                                .child(
-                                    Button::new("about-privacy-policy")
-                                        .ghost()
-                                        .small()
-                                        .icon(IconName::ExternalLink)
-                                        .label(t!("lock_ui.privacy.policy"))
-                                        .on_click(|_, _, cx| {
-                                            cx.open_url(crate::website::privacy())
-                                        }),
-                                ),
-                        ),
+                                .gap_2p5()
+                                .items_center()
+                                .child(usage_view)
+                                .child(usage_switch)
+                                .into_any_element(),
+                            cx,
+                        ))
+                        .when(env_off.is_some() || paused, |this| {
+                            this.child(
+                                section::stack_row(true, true, cx)
+                                    .py_1p5()
+                                    .when_some(env_off, |this, name| {
+                                        this.child(note(
+                                            "about-usage-env-off",
+                                            t!("lock_ui.privacy.usage_env_off", name = name),
+                                            cx,
+                                        ))
+                                    })
+                                    .when(paused, |this| {
+                                        this.child(note(
+                                            "about-usage-paused",
+                                            t!("lock_ui.privacy.usage_paused"),
+                                            cx,
+                                        ))
+                                    }),
+                            )
+                        }),
                     "about-usage",
                     cx,
                 ),
             )
             .when(show_crash_report, |this| {
-                this.child(
-                    hits.mark(
-                        v_flex()
-                            .gap_1()
-                            .child(
-                                Checkbox::new("about-crash-report")
-                                    .label(t!("lock_ui.diag.crash_report"))
-                                    .checked(self.crash_report)
-                                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.crash_report = *checked;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .pl_6()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(prose(t!("lock_ui.diag.crash_report_hint"))),
-                            ),
+                this.child(hits.mark_row(
+                    section::switch_row(
                         "about-crash-report",
+                        t!("lock_ui.diag.crash_report"),
+                        Some(t!("lock_ui.diag.crash_report_hint")),
+                        self.crash_report,
+                        true,
+                        false,
+                        false,
+                        false,
+                        cx.listener(|this, checked: &bool, _, cx| {
+                            this.crash_report = *checked;
+                            cx.notify();
+                        }),
                         cx,
                     ),
-                )
-            })
+                    "about-crash-report",
+                    cx,
+                ))
+            });
+        section::group(
+            Some(t!("lock_ui.privacy.section")),
+            Some(policy_link),
+            privacy_card,
+            cx,
+        )
     }
 
     fn render_diagnostics(&self, hits: &Hits, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let available = super::services(cx).is_some();
         let logs_dir = super::services(cx).map(|s| s.logs_dir.clone());
-        v_flex()
-            .gap_2()
-            .child(hits.mark(
-                div().child(section::heading(t!("lock_ui.diag.section"), false, cx)),
-                "about-diagnostics",
-                cx,
-            ))
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        Button::new("diag-copy")
-                            .outline()
-                            .small()
-                            .icon(IconName::Copy)
-                            .label(t!("lock_ui.diag.copy"))
-                            .loading(self.diag_busy)
-                            .disabled(!available)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.copy_diagnostics(window, cx)
-                                }),
-                            ),
-                    )
-                    .child(
-                        Button::new("diag-export")
-                            .outline()
-                            .small()
-                            .icon(IconName::FileDown)
-                            .label(t!("lock_ui.diag.export"))
-                            .disabled(!available || self.diag_busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.export_diagnostics(window, cx)
-                            })),
-                    )
-                    .when_some(logs_dir, |this, dir| {
-                        this.child(
-                            Button::new("diag-open-logs")
-                                .outline()
-                                .small()
-                                .icon(IconName::FolderOpen)
-                                .label(t!("lock_ui.diag.open_logs"))
-                                .on_click(move |_, _, cx| {
-                                    let _ = std::fs::create_dir_all(&dir);
-                                    crate::open_dir(&dir, cx);
-                                }),
-                        )
-                        .child(
-                            Button::new("diag-crash-records")
-                                .outline()
-                                .small()
-                                .label(t!("lock_ui.diag.crash_records"))
-                                .on_click(|_, window, cx| super::open_crash_log(window, cx)),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(prose(t!("lock_ui.diag.hint"))),
-            )
+        let diag_card = section::card(cx)
             .child(self.render_log_level(hits, cx))
+            .child(
+                hits.mark_row(
+                    section::stack_row(false, false, cx)
+                        .child(section::hint(t!("lock_ui.diag.hint"), cx))
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(
+                                    Button::new("diag-copy")
+                                        .outline()
+                                        .small()
+                                        .icon(IconName::Copy)
+                                        .label(t!("lock_ui.diag.copy"))
+                                        .loading(self.diag_busy)
+                                        .disabled(!available)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.copy_diagnostics(window, cx)
+                                        })),
+                                )
+                                .child(
+                                    Button::new("diag-export")
+                                        .outline()
+                                        .small()
+                                        .icon(IconName::FileDown)
+                                        .label(t!("lock_ui.diag.export"))
+                                        .disabled(!available || self.diag_busy)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.export_diagnostics(window, cx)
+                                        })),
+                                )
+                                .when_some(logs_dir, |this, dir| {
+                                    this.child(
+                                        Button::new("diag-open-logs")
+                                            .outline()
+                                            .small()
+                                            .icon(IconName::FolderOpen)
+                                            .label(t!("lock_ui.diag.open_logs"))
+                                            .on_click(move |_, _, cx| {
+                                                let _ = std::fs::create_dir_all(&dir);
+                                                crate::open_dir(&dir, cx);
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("diag-crash-records")
+                                            .outline()
+                                            .small()
+                                            .label(t!("lock_ui.diag.crash_records"))
+                                            .on_click(|_, window, cx| {
+                                                super::open_crash_log(window, cx)
+                                            }),
+                                    )
+                                }),
+                        ),
+                    "about-diagnostics",
+                    cx,
+                ),
+            );
+        section::group(Some(t!("lock_ui.diag.section")), None, diag_card, cx)
     }
 }
 
@@ -722,32 +744,40 @@ impl AboutExtras {
     /// 日志的详细程度：排查问题时调高；启动时用参数或环境变量指定了的，说明这里的选项暂不起作用。
     fn render_log_level(&self, hits: &Hits, cx: &mut Context<Self>) -> impl IntoElement {
         let overridden = termlet_core::logging::overridden();
-        // 与别处的字段一样：标签在上，下拉框按内容定宽
-        let level = v_flex()
-            .gap_1()
-            .child(section::subheading(t!("lock_ui.diag.log_level.label")))
+        let row = section::row(true, cx)
             .child(
-                div().w(gpui_kit::rems(16.)).child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(section::row_title(
+                        t!("lock_ui.diag.log_level.label"),
+                        true,
+                        cx,
+                    ))
+                    .child(section::hint(t!("lock_ui.diag.log_level.hint"), cx))
+                    // 启动时另外指定了：这里的选项暂不起作用，是要留意的状态
+                    .when_some(overridden, |this, source| {
+                        this.child(div().id("diag-log-level-overridden").test_support().child(
+                            section::status(
+                                Tone::Attention,
+                                t!(
+                                    "lock_ui.diag.log_level.overridden",
+                                    source = source.describe()
+                                ),
+                                cx,
+                            ),
+                        ))
+                    }),
+            )
+            .child(
+                div().flex_none().w(gpui_kit::rems(11.)).child(
                     crate::choice::select(&self.log_level)
                         .id("diag-log-level")
                         .small(),
                 ),
-            )
-            .child(section::hint(t!("lock_ui.diag.log_level.hint"), cx))
-            // 启动时另外指定了：这里的选项暂不起作用，是要留意的状态
-            .when_some(overridden, |this, source| {
-                this.child(div().id("diag-log-level-overridden").test_support().child(
-                    section::status(
-                        Tone::Attention,
-                        t!(
-                            "lock_ui.diag.log_level.overridden",
-                            source = source.describe()
-                        ),
-                        cx,
-                    ),
-                ))
-            });
-        hits.mark(level, "diag-log-level", cx)
+            );
+        hits.mark_row(row, "diag-log-level", cx)
     }
 }
 
