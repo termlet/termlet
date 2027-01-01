@@ -5715,55 +5715,67 @@ mod tests {
 
         cx.executor().allow_parking();
         let handle = crate::testkit::open_workspace(cx);
-        let panel = cx
+
+        // 跨平台：SSH 会话（Quick）在无提示符时按 detected_shell > remote_os 推断
+        let quick = cx
             .update_window(handle, |_, window, cx| {
                 let workspace = Workspace::in_window(window, cx).expect("主窗口");
                 workspace.update(cx, |w, cx| {
-                    let profile = termlet_core::localshell::Profile::custom(
-                        &termlet_core::model::LocalShell {
-                            id: "custom-ps-test".into(),
-                            name: "PowerShell".into(),
-                            command: if cfg!(windows) {
-                                "powershell.exe -NoLogo -NoProfile".into()
-                            } else {
-                                "/bin/sh".into()
-                            },
-                            dir: String::new(),
-                            env: Default::default(),
+                    w.open_quick(
+                        QuickTarget {
+                            username: "bob".into(),
+                            host: "::1".into(),
+                            port: 1,
                         },
+                        window,
+                        cx,
                     );
-                    w.open_terminal("PS".into(), Session::Local { profile }, window, cx);
                 });
-                workspace.read(cx).live_terminals().pop().expect("终端")
+                let panel = workspace.read(cx).live_terminals().pop().expect("快速连接");
+                panel.update(cx, |p, _| p._connect = None);
+                panel
             })
             .unwrap();
-        poll_until(cx, "本地终端启动", |cx| {
-            cx.update(|cx| panel.read(cx).view.is_some())
+        assert_eq!(cx.update(|cx| quick.read(cx).shell_hint(cx)), None);
+        cx.update(|cx| {
+            quick.update(cx, |p, _| p.detected_os = Some(RemoteOs::Windows));
         });
+        assert_eq!(
+            cx.update(|cx| quick.read(cx).shell_hint(cx)),
+            Some(ShellKind::PowerShell)
+        );
+        cx.update(|cx| {
+            quick.update(cx, |p, _| p.detected_shell = Some(ShellKind::Posix));
+        });
+        assert_eq!(
+            cx.update(|cx| quick.read(cx).shell_hint(cx)),
+            Some(ShellKind::Posix)
+        );
 
-        // 缓存与已识别 OS 提示（非 PowerShell 提示符时走 detected_shell / detected_os）
-        #[cfg(not(windows))]
-        {
-            assert_eq!(cx.update(|cx| panel.read(cx).shell_hint(cx)), None);
-            cx.update(|cx| {
-                panel.update(cx, |p, _| p.detected_os = Some(RemoteOs::Windows));
-            });
-            assert_eq!(
-                cx.update(|cx| panel.read(cx).shell_hint(cx)),
-                Some(ShellKind::PowerShell)
-            );
-            cx.update(|cx| {
-                panel.update(cx, |p, _| p.detected_shell = Some(ShellKind::Posix));
-            });
-            assert_eq!(
-                cx.update(|cx| panel.read(cx).shell_hint(cx)),
-                Some(ShellKind::Posix)
-            );
-        }
-
-        // Windows 上等真实 PowerShell 提示符出现，验证 cursor_line 命中 PowerShell 并通过 TerminalPanel::run_in_terminal 执行
+        // Windows 上等真实 PowerShell 提示符出现，验证 cursor_line 优先级高于缓存，并通过 TerminalPanel::run_in_terminal 执行
         #[cfg(windows)]
         {
+            let panel = cx
+                .update_window(handle, |_, window, cx| {
+                    let workspace = Workspace::in_window(window, cx).expect("主窗口");
+                    workspace.update(cx, |w, cx| {
+                        let profile = termlet_core::localshell::Profile::custom(
+                            &termlet_core::model::LocalShell {
+                                id: "custom-ps-test".into(),
+                                name: "PowerShell".into(),
+                                command: "powershell.exe -NoLogo -NoProfile".into(),
+                                dir: String::new(),
+                                env: Default::default(),
+                            },
+                        );
+                        w.open_terminal("PS".into(), Session::Local { profile }, window, cx);
+                    });
+                    workspace.read(cx).live_terminals().pop().expect("终端")
+                })
+                .unwrap();
+            poll_until(cx, "本地终端启动", |cx| {
+                cx.update(|cx| panel.read(cx).view.is_some())
+            });
             poll_until(cx, "PowerShell 提示符就绪", |cx| {
                 cx.update(|cx| {
                     panel
@@ -5776,10 +5788,16 @@ mod tests {
                         })
                 })
             });
+            cx.update(|cx| {
+                panel.update(cx, |p, _| p.detected_shell = Some(ShellKind::Posix));
+            });
             assert_eq!(
                 cx.update(|cx| panel.read(cx).shell_hint(cx)),
                 Some(ShellKind::PowerShell)
             );
+            cx.update(|cx| {
+                panel.update(cx, |p, _| p.detected_shell = None);
+            });
             let done = Arc::new(std::sync::Mutex::new(None));
             let done_for_task = done.clone();
             cx.update(|cx| {
@@ -5814,8 +5832,7 @@ mod tests {
                 cx.update(|cx| panel.read(cx).detected_shell),
                 Some(ShellKind::PowerShell)
             );
+            cx.update(|cx| panel.read(cx).end_session(cx));
         }
-
-        cx.update(|cx| panel.read(cx).end_session(cx));
     }
 }
