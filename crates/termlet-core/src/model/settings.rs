@@ -709,6 +709,9 @@ pub struct WindowSettings {
     pub tab_position: TabPosition,
     /// 竖排时同一窗格中连同一台主机的几个 Tab 归到可折叠的主机标题下（只影响显示），默认关
     pub group_tabs_by_host: bool,
+    /// 用户在更新弹窗中点击“跳过此版本”的版本号：自动检查到这一版时不在标题栏主动提示，更新到更高版本或手动查看时仍正常显示
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped_update_version: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -724,6 +727,7 @@ impl Default for WindowSettings {
             toolbar: Vec::new(),
             tab_position: TabPosition::default(),
             group_tabs_by_host: false,
+            skipped_update_version: None,
             extra: Extra::new(),
         }
     }

@@ -53,9 +53,16 @@ impl Manifest {
         crate::yaml::from_str(text).map_err(|e| UpdateError::Manifest(e.to_string()))
     }
 
-    /// 本机的安装包：`files` 中文件名以 `-<平台>.exe` 结尾的那个（例如 `termlet-1.2.0-win-x64.exe`）。
+    /// 本机的安装包：Windows 取 `-<平台>.exe`（跳过便携版 zip），macOS 取 `-<平台>.zip`。
     pub fn installer(&self, platform: &str) -> Option<&ManifestFile> {
-        let suffix = format!("-{platform}.exe").to_ascii_lowercase();
+        let ext = if platform.starts_with("win-") {
+            ".exe"
+        } else if platform.starts_with("mac-") {
+            ".zip"
+        } else {
+            return None;
+        };
+        let suffix = format!("-{platform}{ext}").to_ascii_lowercase();
         self.files
             .iter()
             .find(|f| f.url.to_ascii_lowercase().ends_with(&suffix))
@@ -299,13 +306,14 @@ mod tests {
         assert!(m.installer("linux-arm64").is_none());
     }
 
-    /// 发布脚本给 Linux、macOS 的包写的清单与 Windows 的格式相同；这两个平台只提示新版本，
-    /// 清单中的包不是安装包（`installer` 只认 Windows 的 .exe）。
+    /// 发布脚本给 Linux、macOS 的包写的清单与 Windows 的格式相同：macOS 的 `.zip` 支持应用内原地更新
+    /// （`installer` 匹配对应架构的 `-mac-<arch>.zip`），Linux 只提示新版本。
     #[test]
     fn parses_the_linux_and_mac_manifests() {
-        for package in [
-            "termlet-0.1.0-linux-x64.tar.gz",
-            "termlet-0.1.0-mac-arm64.zip",
+        for (package, matched_platform) in [
+            ("termlet-0.1.0-linux-x64.tar.gz", None),
+            ("termlet-0.1.0-mac-arm64.zip", Some("mac-arm64")),
+            ("termlet-0.1.0-mac-x64.zip", Some("mac-x64")),
         ] {
             let m = Manifest::parse(&format!(
                 "version: 0.1.0\nfiles:\n  - url: {package}\n    sha512: AAAA\n    size: 32102105\npath: {package}\nsha512: AAAA\nreleaseDate: '2026-10-30T02:00:00.000Z'\n"
@@ -316,8 +324,13 @@ mod tests {
             assert_eq!(m.files[0].url, package);
             assert_eq!(m.files[0].size, Some(32102105));
             assert_eq!(m.path.as_deref(), Some(package));
-            for platform in ["linux-x64", "mac-arm64", "win-x64"] {
-                assert!(m.installer(platform).is_none(), "{package} {platform}");
+            for platform in ["linux-x64", "mac-arm64", "mac-x64", "win-x64"] {
+                let want = matched_platform == Some(platform);
+                assert_eq!(
+                    m.installer(platform).is_some(),
+                    want,
+                    "{package} {platform}"
+                );
             }
         }
     }

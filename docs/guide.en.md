@@ -1696,19 +1696,23 @@ Each page explains its settings in a line or so, with the details in this guide:
 
 ### Updates
 
-- With "Check for updates automatically" on under Settings → About, Termlet checks at startup; you can also click "Check for updates".
-- **Installed version**: it downloads the new installer in the background.
-  - While it downloads, the title bar shows a download icon with the progress: hover for the version and size, click for the progress, downloaded / total size, speed and time left (About shows the size and speed next to its progress bar too).
-  - Then the title bar says a new version has been downloaded. Click it (or "Restart and install" under About) to restart and install: once Termlet closes, an "Updating Termlet" progress window appears, then closes and reopens Termlet by itself (usually within a few seconds), so there's no need to open it again; otherwise it installs quietly when you quit.
-  - The x64 and arm64 installed versions on Windows each download the installer for their own architecture (each has its own signed version file: `latest.yml` for x64, `latest-arm64.yml` for arm64).
-- **Announce only**: development builds, the portable version and other copies run without installing, and the macOS and Linux versions only announce the new version.
-  - The title bar shows "Version X available". Clicking it or "Download" under About opens the download page of the website at the section for your kind of package and architecture (portable, macOS, or the Linux deb, rpm, AppImage or tar.gz, with separate sections for arm64; the Linux section when Termlet can't tell).
-  - You replace the app yourself. macOS and Linux read their own signed version files, `latest-mac.yml` (`latest-mac-x64.yml` for the Intel build) and `latest-linux.yml`, or `latest-linux-arm64.yml` on Linux arm64; on Linux, if you installed the deb or rpm, install the new package.
-- With "Check for updates automatically" off, the title bar doesn't announce new versions or download progress on its own.
+- With "Check for updates automatically" on under Settings → About, Termlet checks at startup; you can also click "Check for updates". Checking never downloads packages in the background on its own.
+- When a newer version is found, the title bar shows a compact `vX.Y.Z` pill. Clicking it (or "View update…" under About) opens the centered update dialog:
+  - It displays the release notes between your current version and the latest release directly (from `termlet.dev/changelog.json`, falling back to `CHANGELOG.en.md` on GitHub for the matching tag), along with a "Full changelog" link and a "Skip this version" action.
+- **In-app direct updates** (Windows installer x64 / arm64, and macOS `.app` bundles arm64 / x64):
+  - Downloading starts only when you click "Download and update", streaming and checking SHA-512 as it goes. You can click "Download in background" to dismiss the dialog while the title bar pill keeps showing live progress, and click it anytime for size, speed and time left (About shows size and speed next to its progress bar too).
+  - Once verified, click the title bar pill or "Restart and install":
+    - **Windows installer**: once Termlet closes, an "Updating Termlet" progress window appears, then closes and reopens Termlet by itself (usually within a few seconds); if you downloaded an update and choose to install later, it installs quietly when you quit.
+    - **macOS app bundle**: Termlet extracts the verified `.zip`, verifies `CFBundleIdentifier`, swaps `Termlet.app` in place (rolling back on error) and reopens after exit; if the bundle directory isn't writable or runs under read-only `AppTranslocation`, it falls back to revealing the verified `.zip` in Finder.
+  - Each build reads its own signed manifest: `latest.yml` / `latest-arm64.yml` on Windows, and `latest-mac.yml` (Apple Silicon) / `latest-mac-x64.yml` (Intel) on macOS.
+- **Manual download builds** (development builds, Windows portable and other unpacked copies, and Linux):
+  - The update dialog shows the same release notes, with "Download" opening the website download page at the section for your package and architecture (portable, or Linux deb / rpm / AppImage / tar.gz, with separate sections for arm64).
+  - Linux reads `latest-linux.yml` (`latest-linux-arm64.yml` on arm64); if you installed the deb or rpm, install the new package.
+- With "Check for updates automatically" off, the title bar doesn't announce newly found versions on its own (any download you explicitly started and any ready update still appear there).
 - Termlet checks the download site `dl.termlet.dev` first and falls back to GitHub Releases when it can't be reached.
 - Signatures:
   - update files carry a signature made at release time with an offline private key (minisign format);
-  - Termlet verifies it with its built-in public keys before downloading, and checks the installer again before installing;
+  - Termlet verifies it with its built-in public keys before allowing download, and checks the package again before installing;
   - if the signature is wrong, the update stops and Termlet suggests downloading manually.
 - The `TERMLET_UPDATE_URL=<address>` environment variable sets the update source, and `off` disables checks.
 

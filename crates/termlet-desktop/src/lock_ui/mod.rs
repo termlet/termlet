@@ -20,6 +20,7 @@ mod security;
 #[cfg(test)]
 mod tests;
 mod update;
+mod update_dialog;
 
 use std::cell::Cell;
 use std::num::NonZeroIsize;
@@ -35,7 +36,8 @@ use termlet_core::diag::Diagnostics;
 use termlet_core::remote_config::RemoteConfigSource;
 use termlet_core::store::StoreEvent;
 use termlet_core::update::{
-    CheckTrigger, FeedSource, UpdateState, UpdateStatus, Updater, UpdaterOptions,
+    ChangelogLang, CheckTrigger, FeedSource, InstallOutcome, ReleaseNote, UpdateState,
+    UpdateStatus, Updater, UpdaterOptions,
 };
 
 use crate::app_state::AppState;
@@ -152,11 +154,40 @@ pub(crate) enum Endpoint {
     Loaded(Option<String>),
 }
 
+/// 更新日志拉取状态（供弹窗展示）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ChangelogState<'a> {
+    Loading,
+    Loaded(&'a [ReleaseNote]),
+    Unavailable,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum ChangelogCache {
+    #[default]
+    Idle,
+    Loading {
+        version: String,
+        lang: ChangelogLang,
+    },
+    Loaded {
+        version: String,
+        lang: ChangelogLang,
+        notes: Vec<ReleaseNote>,
+    },
+    Unavailable {
+        version: String,
+        lang: ChangelogLang,
+    },
+}
+
 /// 更新状态与崩溃报告的接收地址（都来自发布方，可观察）。
 pub(crate) struct UpdateModel {
     state: UpdateState,
     /// 下载中的速度与剩余时间（按收到进度的时间记）
     meter: progress::DownloadMeter,
+    /// 按 `(目标版本, 语言)` 缓存的更新日志，避免重复打开弹窗反复请求
+    changelog: ChangelogCache,
     crash_endpoint: Endpoint,
     /// 启动时读到的环境变量 `TERMLET_CRASH_URL`（见 `termlet_core::crash::resolve_report_url`）
     crash_url_env: Option<String>,
@@ -180,10 +211,74 @@ impl UpdateModel {
         Self {
             state: updater.state(),
             meter: progress::DownloadMeter::default(),
+            changelog: ChangelogCache::Idle,
             crash_endpoint: Endpoint::Unknown,
             crash_url_env,
             _watch: watch,
         }
+    }
+
+    pub(super) fn changelog_for(&self, version: &str, lang: ChangelogLang) -> ChangelogState<'_> {
+        match &self.changelog {
+            ChangelogCache::Loading {
+                version: v,
+                lang: l,
+            } if v == version && *l == lang => ChangelogState::Loading,
+            ChangelogCache::Loaded {
+                version: v,
+                lang: l,
+                notes,
+            } if v == version && *l == lang => ChangelogState::Loaded(notes),
+            ChangelogCache::Unavailable {
+                version: v,
+                lang: l,
+            } if v == version && *l == lang => ChangelogState::Unavailable,
+            _ => ChangelogState::Loading,
+        }
+    }
+
+    fn changelog_fetched_or_loading(&self, version: &str, lang: ChangelogLang) -> bool {
+        match &self.changelog {
+            ChangelogCache::Loading {
+                version: v,
+                lang: l,
+            }
+            | ChangelogCache::Loaded {
+                version: v,
+                lang: l,
+                ..
+            }
+            | ChangelogCache::Unavailable {
+                version: v,
+                lang: l,
+            } => v == version && *l == lang,
+            ChangelogCache::Idle => false,
+        }
+    }
+
+    fn set_changelog(&mut self, cache: ChangelogCache, cx: &mut Context<Self>) {
+        if self.changelog != cache {
+            self.changelog = cache;
+            cx.notify();
+        }
+    }
+
+    #[cfg(any(test, debug_assertions))]
+    pub(crate) fn set_preview_changelog(
+        &mut self,
+        version: String,
+        lang: ChangelogLang,
+        notes: Vec<ReleaseNote>,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_changelog(
+            ChangelogCache::Loaded {
+                version,
+                lang,
+                notes,
+            },
+            cx,
+        );
     }
 
     pub(crate) fn state(&self) -> &UpdateState {
@@ -451,6 +546,106 @@ fn spawn_check(updater: &Updater, trigger: CheckTrigger) {
     }));
 }
 
+/// 按需拉取目标版本的更新日志（官网为主、GitHub 兜底），已缓存或拉取中时跳过。
+pub(super) fn ensure_changelog(version: String, cx: &mut App) {
+    let Some(services) = services(cx) else {
+        return;
+    };
+    let lang = update_dialog::changelog_lang();
+    let model = services.update_model.clone();
+    let updater = services.updater.clone();
+    if model.read(cx).changelog_fetched_or_loading(&version, lang) {
+        return;
+    }
+    model.update(cx, |m, cx| {
+        m.set_changelog(
+            ChangelogCache::Loading {
+                version: version.clone(),
+                lang,
+            },
+            cx,
+        );
+    });
+    cx.spawn(async move |cx| {
+        let target = version.clone();
+        let notes =
+            termlet_core::runtime::spawn(
+                async move { updater.fetch_changelog(&target, lang).await },
+            )
+            .await
+            .ok()
+            .flatten();
+        cx.update(|cx| {
+            model.update(cx, |m, cx| {
+                let cache = match notes {
+                    Some(notes) if !notes.is_empty() => ChangelogCache::Loaded {
+                        version,
+                        lang,
+                        notes,
+                    },
+                    _ => ChangelogCache::Unavailable { version, lang },
+                };
+                m.set_changelog(cache, cx);
+            });
+        });
+    })
+    .detach();
+}
+
+/// 用户在更新弹窗中点击“下载并更新”：清掉同版本的跳过标记，并开始下载校验安装包。
+pub(crate) fn start_download(cx: &mut App) {
+    let Some(services) = services(cx) else {
+        return;
+    };
+    let updater = services.updater.clone();
+    let current_target = match &services.update_model.read(cx).state().status {
+        UpdateStatus::Available { version } => Some(version.clone()),
+        _ => None,
+    };
+    if let Some(target) = current_target
+        && cx.try_global::<AppState>().is_some()
+        && AppState::store(cx)
+            .local_settings()
+            .window
+            .skipped_update_version
+            .as_deref()
+            == Some(target.as_str())
+    {
+        let _ = AppState::store(cx).update_local_settings(|s| {
+            s.window.skipped_update_version = None;
+        });
+    }
+    drop(termlet_core::runtime::spawn(async move {
+        if let Err(e) = updater.start_download() {
+            tracing::warn!("开始下载更新失败：{e}");
+        }
+    }));
+}
+
+/// 下载失败后在弹窗中点击“重试下载”：已有校验过的版本时直接重试下载，否则重新检查。
+pub(crate) fn retry_download(cx: &mut App) {
+    let Some(services) = services(cx) else {
+        return;
+    };
+    if services.updater.has_verified_release() {
+        start_download(cx);
+    } else {
+        spawn_check(&services.updater, CheckTrigger::Manual);
+    }
+}
+
+/// 跳过这个版本（存入本机设置，不再在标题栏主动亮起；出现更高版本或手动查看时不受影响）。
+pub(crate) fn skip_version(version: String, cx: &mut App) {
+    if cx.try_global::<AppState>().is_none() {
+        return;
+    }
+    if let Err(e) = AppState::store(cx)
+        .update_local_settings(|s| s.window.skipped_update_version = Some(version))
+    {
+        tracing::warn!("保存跳过的更新版本失败：{e}");
+    }
+}
+
 /// 设置变化：“自动发送崩溃报告”改了时重新设置并处理待发送的；“自动检查更新”打开时检查一次。
 fn on_store_event(event: &StoreEvent, cx: &mut App) {
     let Some(services) = cx.try_global::<Services>() else {
@@ -641,7 +836,14 @@ pub(crate) fn restart_and_install(window: &mut Window, cx: &mut App) {
             .spawn(cx, async move |cx| {
                 let result = task.await;
                 let _ = cx.update(|window, cx| match result {
-                    Ok(()) => crate::cli_bridge::quit_now(cx),
+                    Ok(InstallOutcome::Restart) => crate::cli_bridge::quit_now(cx),
+                    Ok(InstallOutcome::HandedToOs) => {
+                        crate::notify::show(
+                            crate::notify::Notice::warning(t!("lock_ui.update.opened_in_finder")),
+                            window,
+                            cx,
+                        );
+                    }
                     Err(e) => {
                         tracing::warn!("启动安装程序失败：{e}");
                         crate::notify::show(

@@ -432,19 +432,16 @@ impl AboutExtras {
             status,
             Some(UpdateStatus::Checking | UpdateStatus::Downloading { .. })
         );
+        let downloading = matches!(status, Some(UpdateStatus::Downloading { .. }));
         let restart = matches!(status, Some(UpdateStatus::Downloaded { .. }));
-        let download = matches!(
-            status,
-            Some(
-                UpdateStatus::Available { .. }
-                    | UpdateStatus::Failed {
-                        kind: UpdateErrorKind::Signature,
-                        ..
-                    }
-            )
-        );
-        // 只提示新版本的平台：“前往下载”代替“检查更新”
         let available = matches!(status, Some(UpdateStatus::Available { .. }));
+        let signature_failed = matches!(
+            status,
+            Some(UpdateStatus::Failed {
+                kind: UpdateErrorKind::Signature,
+                ..
+            })
+        );
         // 下载中：进度条下面写已下载 / 总大小与速度（与标题栏的提示同一套格式）
         let progress = match &status {
             Some(UpdateStatus::Downloading {
@@ -506,8 +503,39 @@ impl AboutExtras {
                                         this.tooltip(crate::menu_tooltip::text(error))
                                     }),
                             )
+                            .when(available, |this| {
+                                this.child(
+                                    Button::new("update-view")
+                                        .primary()
+                                        .small()
+                                        .label(t!("lock_ui.update.view"))
+                                        .on_click(|_, window, cx| {
+                                            super::update_dialog::open(window, cx)
+                                        }),
+                                )
+                            })
+                            .when(downloading, |this| {
+                                this.child(
+                                    Button::new("update-view")
+                                        .outline()
+                                        .small()
+                                        .label(t!("lock_ui.update.view_progress"))
+                                        .on_click(|_, window, cx| {
+                                            super::update_dialog::open(window, cx)
+                                        }),
+                                )
+                            })
                             .when(restart, |this| {
                                 this.child(
+                                    Button::new("update-view")
+                                        .outline()
+                                        .small()
+                                        .label(t!("lock_ui.update.view"))
+                                        .on_click(|_, window, cx| {
+                                            super::update_dialog::open(window, cx)
+                                        }),
+                                )
+                                .child(
                                     Button::new("update-restart")
                                         .primary()
                                         .small()
@@ -517,7 +545,7 @@ impl AboutExtras {
                                         }),
                                 )
                             })
-                            .when(download, |this| {
+                            .when(signature_failed, |this| {
                                 this.child(
                                     Button::new("update-download")
                                         .primary()
@@ -527,7 +555,7 @@ impl AboutExtras {
                                         .on_click(|_, _, cx| super::update::open_download_page(cx)),
                                 )
                             })
-                            .when(!restart && !available, |this| {
+                            .when(!restart && !available && !downloading, |this| {
                                 this.child(
                                     Button::new("update-check")
                                         .outline()

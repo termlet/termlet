@@ -215,24 +215,25 @@ fn publish_windows(f: &Fixture, file: &str, platform: &str, installer: &[u8]) ->
     (manifest, sig)
 }
 
-// 能自动安装的只有 Windows 的 x64 与 arm64（各有安装向导与清单）；macOS、Linux 只提示
+// 能直接下载并安装更新的是 Windows（x64、arm64）与 macOS（arm64、x64）；Linux 只提示
 #[test]
-fn auto_install_is_windows_x64_and_arm64() {
+fn auto_install_is_windows_and_macos() {
     assert!(auto_install_supported("windows", "x86_64"));
     assert!(auto_install_supported("windows", "aarch64"));
+    assert!(auto_install_supported("macos", "aarch64"));
+    assert!(auto_install_supported("macos", "x86_64"));
     for (os, arch) in [
         ("windows", "x86"),
         ("linux", "x86_64"),
         ("linux", "aarch64"),
-        ("macos", "aarch64"),
     ] {
         assert!(!auto_install_supported(os, arch), "{os} {arch}");
     }
 }
 
-// Windows arm64 的安装版读 latest-arm64.yml、下载其中的 -win-arm64.exe；同一更新源上 x64 的 latest.yml 照旧只给
-// x64 的客户端（内容不变，不列 arm64 的包）。签给 latest.yml 的签名不能拿来冒充 latest-arm64.yml，
-// 没有 arm64 的清单时报“未发布”，不会退回去取 x64 的安装包。
+// Windows arm64 的安装版读 latest-arm64.yml、检查后先停在 Available（不自动下包），显式调用 start_download 后下载
+// 其中的 -win-arm64.exe；同一更新源上 x64 的 latest.yml 照旧只给 x64 的客户端。签给 latest.yml 的签名不能拿来冒充
+// latest-arm64.yml，没有 arm64 的清单时报“未发布”，不会退回去取 x64 的安装包。
 #[tokio::test]
 async fn windows_arm64_reads_its_own_manifest_and_installer() {
     let f = Fixture::new().await;
@@ -255,6 +256,20 @@ async fn windows_arm64_reads_its_own_manifest_and_installer() {
 
     publish_windows(&f, "latest-arm64.yml", "win-arm64", &arm64_installer);
     let state = arm64.check(CheckTrigger::Manual).await;
+    assert_eq!(
+        state.status,
+        UpdateStatus::Available {
+            version: "2.0.0".into()
+        }
+    );
+    assert_eq!(state.release_size, Some(arm64_installer.len() as u64));
+    assert_eq!(
+        f.requests_for("/feed/termlet-2.0.0-win-arm64.exe"),
+        0,
+        "检查不自动下载"
+    );
+
+    let state = arm64.start_download().unwrap();
     assert!(
         matches!(state.status, UpdateStatus::Downloading { ref version, .. } if version == "2.0.0"),
         "{state:?}"
@@ -277,7 +292,14 @@ async fn windows_arm64_reads_its_own_manifest_and_installer() {
     let mut options = f.options(FeedSource::Fixed(f.feed()), true);
     options.download_dir = x64_dir.path().to_path_buf();
     let updater = Updater::new(options);
-    updater.check(CheckTrigger::Manual).await;
+    let state = updater.check(CheckTrigger::Manual).await;
+    assert_eq!(
+        state.status,
+        UpdateStatus::Available {
+            version: "2.0.0".into()
+        }
+    );
+    updater.start_download().unwrap();
     let state = wait_status(&updater, |s| !matches!(s, UpdateStatus::Downloading { .. })).await;
     assert_eq!(
         state.status,
@@ -289,6 +311,62 @@ async fn windows_arm64_reads_its_own_manifest_and_installer() {
     assert_eq!(std::fs::read(&file).unwrap(), x64_installer);
     assert_eq!(f.requests_for("/feed/latest-arm64.yml"), 3);
     assert_eq!(f.requests_for("/feed/termlet-2.0.0-win-arm64.exe"), 1);
+}
+
+// macOS 应用包（arm64、x64）读各自的清单并显式下载、校验对应架构的 .zip
+#[tokio::test]
+async fn macos_downloads_and_verifies_its_zip_on_demand() {
+    for (file, platform, package) in [
+        ("latest-mac.yml", "mac-arm64", "termlet-2.0.0-mac-arm64.zip"),
+        ("latest-mac-x64.yml", "mac-x64", "termlet-2.0.0-mac-x64.zip"),
+    ] {
+        let f = Fixture::new().await;
+        let payload = b"fake-macos-zip".to_vec();
+        let sha = manifest::sha512_base64(&payload);
+        let manifest = format!(
+            "version: 2.0.0\nfiles:\n  - url: {package}\n    sha512: {sha}\n    size: {}\npath: {package}\nsha512: {sha}\nreleaseDate: '2027-01-05T00:00:00.000Z'\n",
+            payload.len()
+        );
+        f.server.put(&format!("/feed/{package}"), payload.clone());
+        f.server.put(&format!("/feed/{file}"), manifest.clone());
+        f.server.put(
+            &format!("/feed/{file}.minisig"),
+            f.key
+                .sign(manifest.as_bytes(), &manifest_comment(file, "2.0.0")),
+        );
+
+        let mut options = f.options(FeedSource::Fixed(f.feed()), true);
+        options.platform = platform.into();
+        options.metadata_file = file.into();
+        let updater = Updater::new(options);
+        assert!(updater.state().auto_install);
+
+        let state = updater.check(CheckTrigger::Manual).await;
+        assert_eq!(
+            state.status,
+            UpdateStatus::Available {
+                version: "2.0.0".into()
+            }
+        );
+        assert_eq!(
+            state.release_date.as_deref(),
+            Some("2027-01-05T00:00:00.000Z")
+        );
+        assert_eq!(state.release_size, Some(payload.len() as u64));
+        assert_eq!(f.requests_for(&format!("/feed/{package}")), 0);
+
+        updater.start_download().unwrap();
+        let state = wait_status(&updater, |s| !matches!(s, UpdateStatus::Downloading { .. })).await;
+        assert_eq!(
+            state.status,
+            UpdateStatus::Downloaded {
+                version: "2.0.0".into()
+            }
+        );
+        let saved = f.download_dir().join(package);
+        assert_eq!(std::fs::read(&saved).unwrap(), payload);
+        assert!(updater.verified_installer().is_ok());
+    }
 }
 
 #[tokio::test]
@@ -390,6 +468,20 @@ async fn downloads_verifies_and_checks_again_before_installing() {
     let updater = f.updater(true);
     assert!(updater.state().auto_install);
     let state = updater.check(CheckTrigger::Manual).await;
+    assert_eq!(
+        state.status,
+        UpdateStatus::Available {
+            version: "2.0.0".into()
+        }
+    );
+    assert_eq!(state.release_size, Some(200_000));
+    assert_eq!(
+        f.requests_for("/feed/termlet-2.0.0-win-x64.exe"),
+        0,
+        "检查不自动下载"
+    );
+
+    let state = updater.start_download().unwrap();
     assert!(
         matches!(state.status, UpdateStatus::Downloading { ref version, .. } if version == "2.0.0"),
         "{state:?}"
@@ -451,6 +543,7 @@ async fn download_that_does_not_match_the_manifest_is_discarded() {
     f.publish("2.0.0", b"installer", Some(&wrong));
     let updater = f.updater(true);
     updater.check(CheckTrigger::Manual).await;
+    updater.start_download().unwrap();
     let state = wait_status(&updater, |s| !matches!(s, UpdateStatus::Downloading { .. })).await;
     assert_eq!(failed_kind(&state), Some(UpdateErrorKind::Other));
     // 没有留下文件
@@ -471,6 +564,7 @@ async fn download_that_does_not_match_the_manifest_is_discarded() {
             .sign(bigger.as_bytes(), &manifest_comment("latest.yml", "2.0.0")),
     );
     updater.check(CheckTrigger::Manual).await;
+    updater.start_download().unwrap();
     let state = wait_status(&updater, |s| !matches!(s, UpdateStatus::Downloading { .. })).await;
     assert_eq!(failed_kind(&state), Some(UpdateErrorKind::Other));
 }
@@ -481,25 +575,29 @@ async fn verified_earlier_download_is_reused() {
     f.publish("2.0.0", b"installer", None);
     let first = f.updater(true);
     first.check(CheckTrigger::Manual).await;
+    first.start_download().unwrap();
     wait_status(&first, |s| matches!(s, UpdateStatus::Downloaded { .. })).await;
-    // 应用重启后（没有安装）再检查：文件与这次校验过的清单一致，直接沿用
+    // 应用重启后（没有安装）再检查并点下载：文件与这次校验过的清单一致，直接沿用，不再发 HTTP 请求
     let second = f.updater(true);
     second.check(CheckTrigger::Manual).await;
+    second.start_download().unwrap();
     wait_status(&second, |s| matches!(s, UpdateStatus::Downloaded { .. })).await;
     assert_eq!(f.requests_for("/feed/termlet-2.0.0-win-x64.exe"), 1);
 }
 
-/// 沿用已下载的文件时下载任务很快结束（多线程运行时上可能在检查返回前就结束）：结果不被“正在下载”覆盖。
+/// 沿用已下载的文件时下载任务很快结束（多线程运行时上可能在调用返回前就结束）：结果不被“正在下载”覆盖。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn quick_download_result_is_not_overwritten() {
     let f = Fixture::new().await;
     f.publish("2.0.0", b"installer", None);
     let first = f.updater(true);
     first.check(CheckTrigger::Manual).await;
+    first.start_download().unwrap();
     wait_status(&first, |s| matches!(s, UpdateStatus::Downloaded { .. })).await;
     for _ in 0..10 {
         let again = f.updater(true);
         again.check(CheckTrigger::Manual).await;
+        again.start_download().unwrap();
         wait_status(&again, |s| matches!(s, UpdateStatus::Downloaded { .. })).await;
     }
 }
@@ -740,6 +838,10 @@ fn cleaning_keeps_only_newer_installers() {
     assert_eq!(
         installer_version("termlet-1.0.0-beta.1-win-x64.exe", PLATFORM),
         Some("1.0.0-beta.1")
+    );
+    assert_eq!(
+        installer_version("termlet-0.3.14-mac-arm64.zip", "mac-arm64"),
+        Some("0.3.14")
     );
     assert_eq!(installer_version("termlet--win-x64.exe", PLATFORM), None);
     assert_eq!(

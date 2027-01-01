@@ -414,11 +414,11 @@ lock_ui.update.disabled:
   ja: 現在、更新は利用できません
   ko: 지금은 업데이트를 사용할 수 없습니다
 lock_ui.update.banner:
-  zh-CN: "新版本 %{version} 已下载，点击重启安装"
-  en: "Version %{version} is ready. Click to restart and install"
-  zh-TW: "新版本 %{version} 已下載，按一下以重新啟動並安裝"
-  ja: 新しいバージョン %{version} をダウンロードしました。クリックすると再起動してインストールします
-  ko: 새 버전 %{version}을(를) 다운로드했습니다. 클릭하면 다시 시작하고 설치합니다
+  zh-CN: "新版本 %{version} 已下载，点击查看并安装"
+  en: "Version %{version} is ready. Click to view and install"
+  zh-TW: "新版本 %{version} 已下載，按一下檢視並安裝"
+  ja: 新しいバージョン %{version} をダウンロードしました。クリックして確認・インストールします
+  ko: 새 버전 %{version}을(를) 다운로드했습니다. 클릭하여 확인하고 설치하세요
 lock_ui.update.badge_downloaded_short:
   zh-CN: "更新 %{version}"
   en: "Update %{version}"
@@ -431,6 +431,90 @@ lock_ui.update.badge_available_hint:
   zh-TW: "新版本 %{version} 可用，按一下檢視更新"
   ja: 新しいバージョン %{version} があります。クリックして詳細を表示
   ko: 새 버전 %{version}을(를) 사용할 수 있습니다. 클릭하여 업데이트 보기
+lock_ui.update.view:
+  zh-CN: "查看更新…"
+  en: "View update…"
+  zh-TW: "檢視更新…"
+  ja: 更新を表示…
+  ko: 업데이트 보기…
+lock_ui.update.view_progress:
+  zh-CN: "查看进度…"
+  en: "View progress…"
+  zh-TW: "檢視進度…"
+  ja: 進捗を表示…
+  ko: 진행률 보기…
+lock_ui.update.download_and_update:
+  zh-CN: "下载并更新"
+  en: "Download and update"
+  zh-TW: "下載並更新"
+  ja: ダウンロードして更新
+  ko: 다운로드 및 업데이트
+lock_ui.update.retry_download:
+  zh-CN: "重试下载"
+  en: "Retry download"
+  zh-TW: "重試下載"
+  ja: 再ダウンロード
+  ko: 다시 다운로드
+lock_ui.update.skip_version:
+  zh-CN: "跳过此版本"
+  en: "Skip this version"
+  zh-TW: "略過此版本"
+  ja: このバージョンをスキップ
+  ko: 이 버전 건너뛰기
+lock_ui.update.later:
+  zh-CN: "稍后再说"
+  en: "Later"
+  zh-TW: "稍後再說"
+  ja: あとで
+  ko: 나중에
+lock_ui.update.install_later:
+  zh-CN: "稍后安装"
+  en: "Install later"
+  zh-TW: "稍後安裝"
+  ja: あとでインストール
+  ko: 나중에 설치
+lock_ui.update.background_download:
+  zh-CN: "后台下载"
+  en: "Download in background"
+  zh-TW: "背景下載"
+  ja: バックグラウンドで続行
+  ko: 백그라운드 다운로드
+lock_ui.update.full_changelog:
+  zh-CN: "完整日志"
+  en: "Full changelog"
+  zh-TW: "完整更新記錄"
+  ja: すべての変更履歴
+  ko: 전체 변경 내역
+lock_ui.update.verified_badge:
+  zh-CN: "签名与校验"
+  en: "Signed & verified"
+  zh-TW: "簽章與驗證"
+  ja: 署名検証済み
+  ko: 서명 검증
+lock_ui.update.notes_loading:
+  zh-CN: "正在加载更新内容…"
+  en: "Loading release notes…"
+  zh-TW: "正在載入更新內容…"
+  ja: 更新内容を読み込んでいます…
+  ko: 업데이트 내용을 불러오는 중…
+lock_ui.update.notes_empty:
+  zh-CN: "暂未加载到更新内容，可点击下方查看完整日志。"
+  en: "Release notes couldn't be loaded. Open the full changelog below."
+  zh-TW: "暫時無法載入更新內容，可按一下下方檢視完整更新記錄。"
+  ja: 更新内容を読み込めませんでした。下のリンクから変更履歴を確認できます。
+  ko: 업데이트 내용을 불러오지 못했습니다. 아래에서 전체 변경 내역을 확인하세요.
+lock_ui.update.failed_title:
+  zh-CN: "更新失败"
+  en: "Update failed"
+  zh-TW: "更新失敗"
+  ja: 更新に失敗しました
+  ko: 업데이트 실패
+lock_ui.update.opened_in_finder:
+  zh-CN: "没有替换权限，已在访达中定位已校验的安装包"
+  en: "No permission to replace the app. The verified package is shown in Finder"
+  zh-TW: "沒有替換權限，已在 Finder 中定位已驗證的安裝套件"
+  ja: アプリを置き換える権限がないため、検証済みパッケージを Finder で表示しました
+  ko: 앱을 교체할 권한이 없어 검증된 패키지를 Finder에서 열었습니다
 lock_ui.update.ready_title:
   zh-CN: "Termlet %{version} 已就绪"
   en: "Termlet %{version} is ready"
@@ -450,9 +534,9 @@ lock_ui.update.available_title:
   ja: 新しいバージョン Termlet %{version} があります
   ko: 새 버전 Termlet %{version}이(가) 있습니다
 lock_ui.update.available_note:
-  zh-CN: "当前版本需手动更新，前往下载页获取对应安装包。"
+  zh-CN: "当前安装方式需手动更新，前往下载页获取对应安装包。"
   en: "This build updates manually. Open the download page to get the new package."
-  zh-TW: "目前版本需手動更新，請前往下載頁面取得對應安裝套件。"
+  zh-TW: "目前安裝方式需手動更新，請前往下載頁面取得對應安裝套件。"
   ja: このビルドは手動更新です。ダウンロードページから新しいパッケージを入手してください。
   ko: 이 빌드는 수동 업데이트 방식입니다. 다운로드 페이지에서 새 패키지를 받아 설치하세요.
 lock_ui.update.downloading_detail:

@@ -7,20 +7,24 @@
 //!    [`manifest::metadata_file_for`]）与它的签名（`.minisig`），用内置公钥校验（[`signature`]），可信注释要与
 //!    文件名、版本一致，解析出的版本号也要与签名中的一致；只接受比当前高的版本（防降级）。只提示的平台同样校验，
 //!    免得提示一个不存在的新版本。测试的更新源在本机回环地址上时，另外信任 `TERMLET_UPDATE_TEST_PUBKEY` 给出的公钥。
-//! 3. **下载**：Windows 安装版（x64、arm64）自动下载本机架构的安装包到 `{数据目录}/updates/`，边下边算 SHA-512，
-//!    大小与哈希都与校验过签名的清单一致才算下载完成；已下载过的同一文件哈希相同时直接沿用。其他平台、开发构建、便携版与其他
-//!    免安装的程序（程序旁边没有卸载程序）与设了 `TERMLET_UPDATE_NOTIFY_ONLY` 时只提示新版本，界面打开下载页
-//!    （[`DOWNLOAD_PAGE`]，便携版锚到便携版的下载）。
-//! 4. **安装**：安装前再核对一次文件的 SHA-512（下载后被替换也装不上），然后以静默方式启动安装程序（参数与
-//!    electron-updater 相同：`/S --updated`，装完要启动时加 `--force-run`，`/D=` 指定现在的安装目录）。
-//!    “重启并安装”用 [`Updater::install_now`]，调用方随后退出应用；不点时在退出应用时安装（[`Updater::install_on_quit`]），
-//!    装完不启动。安装程序等 Termlet 退出后再替换文件，只剩后台实例时直接结束它（`packaging/windows/installer.nsi`）。
+//! 3. **下载**：检查更新本身只校验清单并提示新版本，不自动后台下包；用户在更新弹窗中点击“下载并更新”后
+//!    （[`Updater::start_download`]），Windows 安装版（x64、arm64）与 macOS 应用包（arm64、x64）才会下载本机架构的
+//!    安装包到 `{数据目录}/updates/`，边下边算 SHA-512，大小与哈希都与校验过签名的清单一致才算下载完成；已下载过的
+//!    同一文件哈希相同时直接沿用。Linux、开发构建、便携版与其他免安装的程序及设了 `TERMLET_UPDATE_NOTIFY_ONLY` 时只提示
+//!    新版本，界面打开下载页（[`DOWNLOAD_PAGE`]，便携版锚到便携版的下载）。
+//! 4. **安装**：安装前再核对一次文件的 SHA-512（下载后被替换也装不上）。Windows 安装版以静默方式启动安装程序（参数与
+//!    electron-updater 相同：`/S --updated`，装完要启动时加 `--force-run`，`/D=` 指定现在的安装目录）；macOS 应用包用
+//!    `ditto` 解压并核对 `CFBundleIdentifier` 后原地替换当前 `.app`（失败回滚，无写权限或处于 AppTranslocation 时在访达
+//!    中定位安装包）。“重启并安装”用 [`Updater::install_now`]，返回 [`InstallOutcome::Restart`] 时调用方退出应用；用户已
+//!    主动下载完成但未点重启时，在退出应用时安装（[`Updater::install_on_quit`]），装完不启动。
 //!
 //! 状态经 [`Updater::subscribe`] 推送给界面；完整的错误只写日志（一行摘要），界面按 [`UpdateErrorKind`] 选文案。
 
+pub mod changelog;
 mod error;
 pub(crate) mod http;
 pub mod keys;
+mod macos;
 pub mod manifest;
 pub mod signature;
 #[cfg(test)]
@@ -40,8 +44,18 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::sync::watch;
 use url::Url;
 
+pub use changelog::{ChangelogLang, ReleaseNote};
 pub use error::{UpdateError, UpdateErrorKind, error_summary};
 pub use signature::SignatureError;
+
+/// 启动安装后的结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallOutcome {
+    /// 已启动安装程序或完成原地替换并安排重新启动：调用方随后退出应用。
+    Restart,
+    /// 已将校验过的安装包交给系统文件管理器（如 macOS 缺少替换写权限）：调用方提示用户、不强退应用。
+    HandedToOs,
+}
 
 use crate::paths::DataDir;
 use crate::remote_config::{RemoteConfigSource, trusted_feeds};
@@ -169,6 +183,10 @@ pub struct UpdateState {
     pub message: Option<String>,
     /// false 表示这个平台只提示、需要手动下载
     pub auto_install: bool,
+    /// 本次发现的新版本的发布日期（清单中的 `releaseDate`，可能没有）
+    pub release_date: Option<String>,
+    /// 本次发现的新版本安装包大小（字节，仅可应用内直接更新时有）
+    pub release_size: Option<u64>,
 }
 
 /// 更新源从哪里来。
@@ -259,19 +277,22 @@ fn install_dir_for(
     }
 }
 
-/// 这个系统与架构（`std::env::consts` 的写法）有没有安装向导、能不能自动安装：Windows 的 x64 与 arm64
-/// （各有自己的安装包与清单）。macOS、Linux 只提示新版本。
+/// 这个系统与架构（`std::env::consts` 的写法）能不能在应用内直接下载并安装更新：Windows 的 x64 与 arm64
+/// （安装向导），以及 macOS 的 arm64 与 x64（`.app` 原地替换）。Linux 只提示新版本。
 pub fn auto_install_supported(os: &str, arch: &str) -> bool {
-    os == "windows" && matches!(arch, "x86_64" | "aarch64")
+    matches!((os, arch), ("windows" | "macos", "x86_64" | "aarch64"))
 }
 
-/// 安装版的安装目录：Windows（x64、arm64）上程序旁边有安装向导放的卸载程序时，为程序所在的目录。
-/// 开发构建、免安装复制出来的程序为 `None`（只提示新版本）。
+/// 可以直接更新的安装目标：Windows（x64、arm64）上程序旁边有安装向导放的卸载程序时为安装目录；
+/// macOS（arm64、x64）上运行在 `.app` 包中时为该 `.app` 根目录。开发构建、免安装复制出来的程序为 `None`。
 pub fn installed_dir() -> Option<PathBuf> {
     if !auto_install_supported(std::env::consts::OS, std::env::consts::ARCH) {
         return None;
     }
     let exe = std::env::current_exe().ok()?;
+    if cfg!(target_os = "macos") {
+        return macos::bundle_root_of(&exe);
+    }
     let dir = exe.parent()?;
     dir.join(UNINSTALLER_EXE)
         .is_file()
@@ -332,6 +353,8 @@ impl Updater {
             current: options.current_version.clone(),
             message: None,
             auto_install: options.install_dir.is_some(),
+            release_date: None,
+            release_size: None,
         };
         Self {
             inner: Arc::new(Inner {
@@ -362,8 +385,8 @@ impl Updater {
         self.inner.state.send_modify(|s| s.status = status);
     }
 
-    /// 检查更新，返回检查完的状态（有新版本且可以自动安装时，下载在后台继续，状态为“正在下载”）。
-    /// 正在检查、下载中或已下载时直接返回当前状态。要在 tokio 运行时中执行（[`crate::runtime::spawn`]）。
+    /// 检查更新，返回检查完的状态（即使支持直接安装也只停在 [`UpdateStatus::Available`]，由用户在弹窗中显式触发
+    /// [`Self::start_download`]）。正在检查、下载中或已下载时直接返回当前状态。要在 tokio 运行时中执行。
     pub async fn check(&self, trigger: CheckTrigger) -> UpdateState {
         {
             let mut last = self.inner.last_check.lock().unwrap();
@@ -492,10 +515,20 @@ impl Updater {
         if version::compare_versions(&version, &options.current_version) != Ordering::Greater {
             tracing::info!(latest = %version, current = %options.current_version, "已是最新版本");
             *self.inner.release.lock().unwrap() = None;
+            self.inner.state.send_modify(|s| {
+                s.release_date = None;
+                s.release_size = None;
+            });
             return Ok(UpdateStatus::Latest);
         }
         tracing::info!(version = %version, feed = %feed, "发现新版本");
+        let release_date = manifest.release_date.clone();
         if options.install_dir.is_none() {
+            *self.inner.release.lock().unwrap() = None;
+            self.inner.state.send_modify(|s| {
+                s.release_date = release_date;
+                s.release_size = None;
+            });
             return Ok(UpdateStatus::Available { version });
         }
         let entry = manifest
@@ -513,18 +546,65 @@ impl Updater {
             sha512: entry.sha512.clone(),
             size: entry.size,
         };
-        *self.inner.release.lock().unwrap() = Some(release.clone());
-        let downloading = UpdateStatus::Downloading {
-            version,
-            percent: 0,
-            downloaded: 0,
-            total: release.size,
-        };
-        // 先设状态再开始下载：下载很快结束（已下载过的文件只核对一次）时，它写下的结果不会被这里覆盖
-        self.set_status(downloading.clone());
-        let this = self.clone();
-        tokio::spawn(async move { this.download(release).await });
-        Ok(downloading)
+        let release_size = release.size;
+        *self.inner.release.lock().unwrap() = Some(release);
+        self.inner.state.send_modify(|s| {
+            s.release_date = release_date;
+            s.release_size = release_size;
+        });
+        Ok(UpdateStatus::Available { version })
+    }
+
+    /// 显式开始下载最近一次检查校验通过的安装包（用户在更新弹窗中点击“下载并更新”或重试下载时调用）。
+    /// 要在 tokio 运行时中调用。
+    pub fn start_download(&self) -> Result<UpdateState, UpdateError> {
+        if self.inner.options.install_dir.is_none() {
+            return Err(UpdateError::NoInstaller);
+        }
+        let release = self
+            .inner
+            .release
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(UpdateError::NotDownloaded)?;
+        let started = self.inner.state.send_if_modified(|s| {
+            if matches!(
+                s.status,
+                UpdateStatus::Downloading { .. } | UpdateStatus::Downloaded { .. }
+            ) {
+                return false;
+            }
+            s.status = UpdateStatus::Downloading {
+                version: release.version.clone(),
+                percent: 0,
+                downloaded: 0,
+                total: release.size,
+            };
+            true
+        });
+        if started {
+            let this = self.clone();
+            tokio::spawn(async move { this.download(release).await });
+        }
+        Ok(self.state())
+    }
+
+    /// 是否有已校验清单、可以立即（重试）下载的安装包。
+    pub fn has_verified_release(&self) -> bool {
+        self.inner.options.install_dir.is_some() && self.inner.release.lock().unwrap().is_some()
+    }
+
+    /// 拉取当前版本到 `target` 之间的更新日志（更新源设为 `Off` 时不发起网络请求，直接返回 `None`）。
+    pub async fn fetch_changelog(
+        &self,
+        target: &str,
+        lang: ChangelogLang,
+    ) -> Option<Vec<ReleaseNote>> {
+        if matches!(self.inner.options.feeds, FeedSource::Off) {
+            return None;
+        }
+        changelog::fetch(&self.inner.options.current_version, target, lang).await
     }
 
     async fn download(&self, release: Release) {
@@ -537,7 +617,9 @@ impl Updater {
             }
             Err(e) => {
                 tracing::warn!("下载更新失败：{}", error_summary(&e.to_string(), 300));
-                *self.inner.release.lock().unwrap() = None;
+                if matches!(e, UpdateError::Signature(_)) {
+                    *self.inner.release.lock().unwrap() = None;
+                }
                 self.set_status(UpdateStatus::Failed {
                     kind: e.kind(),
                     error: e.short(),
@@ -662,14 +744,15 @@ impl Updater {
         Ok(release)
     }
 
-    /// “重启并安装”：核对后启动安装程序（只显示进度窗口，装完启动 Termlet），调用方随后退出应用。
+    /// “重启并安装”：核对后启动安装程序（Windows）或原地替换应用包（macOS）。返回 [`InstallOutcome::Restart`]
+    /// 时调用方随后退出应用；返回 [`InstallOutcome::HandedToOs`] 时由系统文件管理器接手，不必强制退出。
     /// 调用前先请有未保存的文件、未完成的传输的窗口确认（安装程序启动后再取消退出就来不及了）。
-    pub fn install_now(&self) -> Result<(), UpdateError> {
+    pub fn install_now(&self) -> Result<InstallOutcome, UpdateError> {
         self.launch(true)
     }
 
-    /// 退出应用时调用：已下载更新时静默安装（装完不启动），返回是否启动了安装程序。
-    /// 没有下载、已经由 [`Self::install_now`] 启动过、核对没有通过时什么也不做。
+    /// 退出应用时调用：用户已主动下载完成更新时静默安装（装完不启动），返回是否启动了安装。
+    /// 没有下载、已经由 [`Self::install_now`] 启动过、核对没有通过或退回访达时什么也不做。
     pub fn install_on_quit(&self) -> bool {
         if self.inner.launched.load(AtomicOrdering::SeqCst)
             || !matches!(self.state().status, UpdateStatus::Downloaded { .. })
@@ -677,7 +760,8 @@ impl Updater {
             return false;
         }
         match self.launch(false) {
-            Ok(()) => true,
+            Ok(InstallOutcome::Restart) => true,
+            Ok(InstallOutcome::HandedToOs) => false,
             Err(e) => {
                 tracing::warn!("退出时安装更新失败：{e}");
                 false
@@ -685,20 +769,27 @@ impl Updater {
         }
     }
 
-    fn launch(&self, run_after: bool) -> Result<(), UpdateError> {
+    fn launch(&self, run_after: bool) -> Result<InstallOutcome, UpdateError> {
         let Some(install_dir) = self.inner.options.install_dir.clone() else {
             return Err(UpdateError::NotDownloaded);
         };
         let release = self.verified_installer()?;
         if self.inner.launched.swap(true, AtomicOrdering::SeqCst) {
-            return Ok(());
+            return Ok(InstallOutcome::Restart);
         }
-        if let Err(e) = spawn_installer(&release.file, &install_dir, run_after) {
-            self.inner.launched.store(false, AtomicOrdering::SeqCst);
-            return Err(UpdateError::Launch(e));
+        match spawn_installer(&release.file, &install_dir, run_after) {
+            Ok(outcome) => {
+                if outcome == InstallOutcome::HandedToOs {
+                    self.inner.launched.store(false, AtomicOrdering::SeqCst);
+                }
+                tracing::info!(version = %release.version, run_after, ?outcome, "已处理更新安装");
+                Ok(outcome)
+            }
+            Err(e) => {
+                self.inner.launched.store(false, AtomicOrdering::SeqCst);
+                Err(UpdateError::Launch(e))
+            }
         }
-        tracing::info!(version = %release.version, run_after, "已启动安装程序");
-        Ok(())
     }
 
     /// 清理下载目录：没下完的、不比当前版本新的安装包（装好之后留下的）。启动后在后台调用；检查更新时也会调用。
@@ -779,17 +870,28 @@ fn part_path(file: &Path) -> PathBuf {
     file.with_file_name(name)
 }
 
-/// 安装包文件名（`termlet-<版本>-<平台>.exe`）中的版本。
+/// 安装包文件名（Windows `termlet-<版本>-<平台>.exe`，macOS `termlet-<版本>-<平台>.zip`）中的版本。
 fn installer_version<'a>(name: &'a str, platform: &str) -> Option<&'a str> {
+    let ext = if platform.starts_with("win-") {
+        ".exe"
+    } else if platform.starts_with("mac-") {
+        ".zip"
+    } else {
+        return None;
+    };
     name.strip_prefix("termlet-")?
-        .strip_suffix(".exe")?
+        .strip_suffix(ext)?
         .strip_suffix(platform)?
         .strip_suffix('-')
         .filter(|v| !v.is_empty())
 }
 
 #[cfg(windows)]
-fn spawn_installer(file: &Path, install_dir: &Path, run_after: bool) -> std::io::Result<()> {
+fn spawn_installer(
+    file: &Path,
+    install_dir: &Path,
+    run_after: bool,
+) -> std::io::Result<InstallOutcome> {
     use std::os::windows::process::CommandExt as _;
     use std::process::{Command, Stdio};
     use windows_sys::Win32::System::Threading::{
@@ -813,13 +915,26 @@ fn spawn_installer(file: &Path, install_dir: &Path, run_after: bool) -> std::io:
     let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
     // 应用退出后安装程序要继续运行：先尝试脱离应用所在的作业对象（作业不允许时退回不脱离）
     match build(flags | CREATE_BREAKAWAY_FROM_JOB).spawn() {
-        Ok(_) => Ok(()),
-        Err(_) => build(flags).spawn().map(drop),
+        Ok(_) => Ok(InstallOutcome::Restart),
+        Err(_) => build(flags).spawn().map(|_| InstallOutcome::Restart),
     }
 }
 
-#[cfg(not(windows))]
-fn spawn_installer(_file: &Path, _install_dir: &Path, _run_after: bool) -> std::io::Result<()> {
+#[cfg(target_os = "macos")]
+fn spawn_installer(
+    file: &Path,
+    install_dir: &Path,
+    run_after: bool,
+) -> std::io::Result<InstallOutcome> {
+    macos::install(file, install_dir, run_after)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn spawn_installer(
+    _file: &Path,
+    _install_dir: &Path,
+    _run_after: bool,
+) -> std::io::Result<InstallOutcome> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "这个平台不支持自动安装",
