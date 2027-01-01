@@ -21,7 +21,7 @@ pub const USAGE: Msg = Msg {
   termlet exec <主机> --script <文件> [-- 参数…]   本机脚本经标准输入交给远程的 sh（按首行 #! 选 bash 等），可传参数
   termlet exec <主机> --input <文件> \"<命令>\"     本机文件作为远程命令的标准输入
   termlet exec --terminal <主机> \"<命令>\"         在 Termlet 中已打开的这台主机的终端里执行（用户看得见；
-                                                  堡垒机后面的服务器不能新建连接时使用；需要 bash / sh）
+                                                  堡垒机、硬件密钥等主机不能新建连接时使用；支持 bash / sh / PowerShell）
   termlet upload <主机> <本地文件> <远程路径>       上传单个文件（scp 语义）
   termlet download <主机> <远程文件> <本地路径>     下载单个文件（本地路径可为 . 或已存在的目录）
                                                   上传、下载用 SFTP，服务器没有 SFTP 时改用 SCP
@@ -76,8 +76,8 @@ Usage:
                                                   bash and the like), with arguments
   termlet exec <host> --input <file> \"<command>\"  Use a local file as the remote command's stdin
   termlet exec --terminal <host> \"<command>\"      Run it in the terminal of this host already open in Termlet (visible
-                                                  to the user; for servers behind bastions that refuse new connections;
-                                                  needs bash / sh)
+                                                  to the user; for servers behind bastions or hardware-key hosts that
+                                                  refuse new connections; supports bash / sh / PowerShell)
   termlet upload <host> <local-file> <remote>     Upload a single file (scp semantics)
   termlet download <host> <remote-file> <local>   Download a single file (local may be . or an existing directory)
                                                   Transfers use SFTP, or SCP when the server has no SFTP
@@ -269,6 +269,7 @@ msg!(
     "ID\t名称\t地址\t用户\t协议",
     "ID\tNAME\tADDRESS\tUSER\tPROTOCOL"
 );
+msg!(PROTOCOL_TERMINAL_ONLY, "{}（仅终端）", "{} (terminal only)");
 msg!(
     TRUNCATED,
     "\n[termlet] 输出超过 {} 字节，已截断\n",

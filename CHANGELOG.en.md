@@ -8,9 +8,12 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 ### Added
 
+- Per-host "Existing terminal only" access mode under AI & automation (issue #25): after enabling "Allow AI tools and scripts to use this host" on the host's Other page, choose between Default, Use a separate credential, or Existing terminal only. Hosts set to Existing terminal only never open a new SSH connection—single-host `termlet exec` and MCP `run_command` automatically run visibly in an already-open terminal even when `--terminal` / `terminal: true` is omitted, `list_hosts` and `termlet ls` report `terminalOnly: true`, batch runs skip them, and CLI/MCP file transfers are explicitly rejected (ideal for hardware keys like YubiKey or single-session bastions).
 - S3-compatible sync now supports an optional temporary-credential session token (`X-Amz-Security-Token`, such as AWS STS or temporary Cloudflare R2 credentials): enter it when needed in the S3 form under Settings → Sync; it is stored encrypted by the vault on this computer and is not synced.
 
 ### Changed
+
+- `termlet exec --terminal`, MCP `run_command` (`terminal: true` or "Existing terminal only" hosts), and the Compose bar's "Run & compare" now natively support PowerShell sessions (Windows PowerShell 5.1 and PowerShell 7+, issue #24): shell probing uses prompt/cache/OS hints to avoid noise, uses ConPTY-safe dynamic sentinels and UTF-8 Base64 dot-sourcing in the current session to preserve working directory, environment variables, and elevation, and accurately reports `$LASTEXITCODE`, `$?`, and thrown exception exit codes.
 
 - Refined the visual hierarchy and interaction states across all 12 Settings pages: soft canvas background with rounded grouped cards and horizontal label-and-control rows, consistent switches, compact segmented controls, "This computer only" badges, and input unit suffixes; the left navigation marks unsaved pages with a blue dot, the bottom save bar distinguishes idle and dirty states, page headers offer "Reset this page" when applicable, and Colors & Highlights includes a "User guide" link.
 - Also pause terminal status-bar latency probes, host resource sampling, and recording-clock refreshes while the window is unfocused in the background or covered by other windows (a popped-out Host Overview still samples when visible), and skip unnecessary redraws when the visible status-bar readout and sparkline are unchanged and no overview panel is open, further reducing background wakeups and graphics memory spikes (issue #23).
@@ -23,6 +26,10 @@ This file lists the changes you will notice in each version, newest first. Versi
 - Usage-statistics check tasks queued right before turning off anonymous usage statistics now abort after disabling instead of sending a request or recreating the local state file.
 - Bracketed IPv6 host addresses consistently (such as `[::1]:2222` instead of `::1:2222`) across SSH and proxy connection errors, authentication prompts, the Host Fingerprints page, the Deploy Public Key dialog, and CLI host-key errors.
 - Unlocking or resetting the vault while the Settings page is open now automatically reloads the MCP HTTP token state instead of requiring the page to be reopened.
+
+### Security
+
+- Updated Linux dependencies `zbus` to 5.19.3 / 6.12.0 and `zgvariant` to 2.1.0 to address D-Bus service deadlock and untrusted GVariant deserialization advisories (RUSTSEC-2026-0751, RUSTSEC-2026-0752); Windows and macOS are unaffected.
 
 ## 0.3.12 (2026-12-31)
 

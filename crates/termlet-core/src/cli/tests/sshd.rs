@@ -30,7 +30,7 @@ pub(in crate::cli) fn add_server_at(
                 username: SSH_USER.into(),
                 cli: CliAccess {
                     allowed: true,
-                    credential: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             },

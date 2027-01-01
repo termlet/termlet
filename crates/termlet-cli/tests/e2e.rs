@@ -126,7 +126,7 @@ impl Env {
                     username: "termlet".into(),
                     cli: CliAccess {
                         allowed,
-                        credential: None,
+                        ..Default::default()
                     },
                     ..Default::default()
                 },
@@ -1123,7 +1123,7 @@ impl Env {
                     tags: tags.iter().map(|t| t.to_string()).collect(),
                     cli: CliAccess {
                         allowed,
-                        credential: None,
+                        ..Default::default()
                     },
                     ..Default::default()
                 },
@@ -1474,4 +1474,310 @@ fn mcp_run_command_on_hosts() {
             .iter()
             .all(|e| e.caller.starts_with("mcp:e2e-test < ") && !e.batch.is_empty())
     );
+}
+
+// 主机设为“仅在已有终端中执行”：CLI（ls / exec / upload / download / batch）与 MCP（list_hosts / run_command）全链路验证
+#[test]
+fn terminal_only_host_cli_and_mcp_e2e() {
+    let env = Env::new();
+    env.enable();
+    let port = dead_port();
+    env.add_host("plain", "127.0.0.1", port, true, "pw");
+    env.store
+        .create(
+            Host {
+                name: "yubi".into(),
+                address: "127.0.0.1".into(),
+                port,
+                username: "ops".into(),
+                cli: CliAccess {
+                    allowed: true,
+                    terminal_only: true,
+                    credential: None,
+                },
+                ..Default::default()
+            },
+            None,
+            Position::Last,
+        )
+        .unwrap();
+
+    // 1. termlet ls JSON：yubi 带 terminalOnly: true，plain 不带
+    let (code, hosts) = env.json(&["ls"]);
+    assert_eq!(code, 0);
+    let list = hosts.as_array().unwrap();
+    let yubi = list.iter().find(|h| h["name"] == "yubi").unwrap();
+    let plain = list.iter().find(|h| h["name"] == "plain").unwrap();
+    assert_eq!(yubi["terminalOnly"], true);
+    assert!(plain.get("terminalOnly").is_none());
+
+    // 2. termlet exec yubi "whoami"（不传 --terminal）：自动走已有终端，绝不连 dead_port
+    let (code, result) = env.json(&["exec", "yubi", "whoami"]);
+    assert_eq!(code, 3);
+    assert_eq!(result["exitCode"], 3);
+    assert_eq!(result["stdout"], "ran whoami\n");
+    assert_eq!(result["terminal"], true);
+    assert_eq!(*env.terminal_calls.lock().unwrap(), vec!["whoami"]);
+    let entries = env.audit.list(&AuditQuery::default()).unwrap();
+    assert_eq!(entries[0].action, AuditAction::Terminal);
+
+    // 3. upload / download 拒绝且不新建连接
+    let tmp = tempfile::NamedTempFile::new().unwrap();
+    let local = tmp.path().display().to_string();
+    for args in [
+        vec!["upload", "yubi", local.as_str(), "/tmp/a.txt"],
+        vec!["download", "yubi", "/tmp/a.txt", local.as_str()],
+    ] {
+        let (code, err) = env.json(&args);
+        assert_eq!(code, 1, "{args:?}: {err}");
+        assert_eq!(err["error"], "bad_request");
+        assert!(
+            err["message"]
+                .as_str()
+                .unwrap()
+                .contains("仅在已有终端中执行"),
+            "{err}"
+        );
+    }
+
+    // 4. 批量：--all --list 跳过 yubi；仅选 yubi 时报 bad_request
+    let (code, resolved) = env.json(&["exec", "--all", "--list"]);
+    assert_eq!(code, 0);
+    assert_eq!(names_of(&resolved["hosts"]), ["plain"]);
+    assert_eq!(names_of(&resolved["skipped"]), ["yubi"]);
+    let (code, err) = env.json(&["exec", "-H", "yubi", "uptime"]);
+    assert_eq!(code, 1);
+    assert_eq!(err["error"], "bad_request");
+    assert!(err["message"].as_str().unwrap().contains("yubi"), "{err}");
+
+    // 5. MCP（stdio）：list_hosts 暴露 terminalOnly，run_command 不传 terminal 也自动走终端且标为 --- output ---
+    let mut mcp = env.mcp("zh");
+    mcp.initialize();
+    let (error, _, structured) = mcp.call("list_hosts", json!({}));
+    assert!(!error);
+    let yubi = structured["hosts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["name"] == "yubi")
+        .unwrap();
+    assert_eq!(yubi["terminalOnly"], true);
+
+    let (error, text, _) = mcp.call(
+        "run_command",
+        json!({ "host": "yubi", "command": "hostname" }),
+    );
+    assert!(!error, "{text}");
+    assert!(text.contains("--- output ---\nran hostname\n"), "{text}");
+    let (error, _, structured) = mcp.call(
+        "run_command_on_hosts",
+        json!({ "hosts": ["yubi"], "command": "uptime" }),
+    );
+    assert!(error);
+    assert_eq!(structured["error"], "bad_request");
+}
+
+// Windows 端到端全链路：termlet CLI 与 termlet mcp → CliService → TermRun → 真实 ConPTY Windows PowerShell
+#[cfg(windows)]
+#[test]
+fn cli_and_mcp_real_powershell_terminal_e2e() {
+    use termlet_core::localpty::{self, PtyLaunch};
+    use termlet_core::model::Encoding;
+    use termlet_core::termrun::{ShellKind, TermRun};
+    use termlet_io::{GridSize, IoEvent};
+
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    DataDir::at(&data_dir).prepare().unwrap();
+    let db = Database::open_in_memory().unwrap();
+    let vault = Vault::open(&db, Box::new(MemoryKeyStore::default())).unwrap();
+    let store = Arc::new(Store::open(db, vault).unwrap());
+    let audit = Arc::new(AuditLog::new(store.clone()).unwrap());
+    store
+        .update_local_settings(|s| s.cli.enabled = true)
+        .unwrap();
+    store
+        .create(
+            Host {
+                name: "win-ps".into(),
+                address: "127.0.0.1".into(),
+                port: dead_port(),
+                username: "admin".into(),
+                cli: CliAccess {
+                    allowed: true,
+                    terminal_only: true,
+                    credential: None,
+                },
+                ..Default::default()
+            },
+            None,
+            Position::Last,
+        )
+        .unwrap();
+
+    // 启动真实 Windows PowerShell ConPTY 会话
+    let io = localpty::spawn(
+        PtyLaunch {
+            program: PathBuf::from("powershell.exe"),
+            args: vec!["-NoLogo".into(), "-NoProfile".into()],
+            cwd: None,
+            env: None,
+        },
+        GridSize {
+            columns: 120,
+            rows: 30,
+            cell_width: 0,
+            cell_height: 0,
+        },
+    )
+    .expect("启动 powershell.exe 失败");
+    let pty_input = io.input.clone();
+    let input_for_dsr = io.input.clone();
+    let active_run: Arc<Mutex<Option<Arc<TermRun>>>> = Arc::default();
+    let active_reader = active_run.clone();
+    let (prompt_tx, prompt_rx) = mpsc::channel::<()>();
+    let output_rx = io.output;
+    let reader = std::thread::spawn(move || {
+        let mut saw_prompt = false;
+        let mut boot = Vec::new();
+        while let Ok(ev) = output_rx.recv_blocking() {
+            match ev {
+                IoEvent::Output(bytes) => {
+                    if bytes.windows(4).any(|w| w == b"\x1b[6n") {
+                        input_for_dsr.write(b"\x1b[1;1R");
+                    }
+                    if !saw_prompt {
+                        boot.extend_from_slice(&bytes);
+                        let text = String::from_utf8_lossy(&boot);
+                        if text.contains("PS ") && text.contains('>') {
+                            saw_prompt = true;
+                            let _ = prompt_tx.send(());
+                        }
+                    }
+                    if let Some(run) = active_reader.lock().unwrap().as_ref() {
+                        run.feed(&bytes);
+                    }
+                }
+                IoEvent::Closed(_) => break,
+            }
+        }
+    });
+    prompt_rx
+        .recv_timeout(Duration::from_secs(15))
+        .expect("powershell.exe 未出现提示符");
+    std::thread::sleep(Duration::from_millis(300));
+
+    let config = CliConfig::new(DataDir::at(&data_dir), store.clone(), audit.clone());
+    let (service, events) = CliService::start(config).unwrap();
+    let input_for_events = pty_input.clone();
+    let active_for_events = active_run.clone();
+    let bridge = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut cached: Option<ShellKind> = Some(ShellKind::PowerShell);
+        while let Ok(event) = events.recv_blocking() {
+            if let CliEvent::RunInTerminal(request) = event {
+                let run = TermRun::with_hint(request.limit, cached);
+                *active_for_events.lock().unwrap() = Some(run.clone());
+                let writer = input_for_events.clone();
+                let canceled = request.canceled();
+                let result = rt.block_on(run.execute(
+                    move |bytes| {
+                        writer.write(bytes);
+                        true
+                    },
+                    &request.command,
+                    Encoding::Utf8,
+                    canceled,
+                    std::future::pending(),
+                ));
+                *active_for_events.lock().unwrap() = None;
+                if let Some(kind) = run.shell() {
+                    cached = Some(kind);
+                }
+                request.respond(result);
+            }
+        }
+    });
+
+    let env = Env {
+        _dir: dir,
+        data_dir,
+        app: PathBuf::new(),
+        store,
+        audit,
+        service: Some(service),
+        approve: Arc::new(Mutex::new(Approve::Absent)),
+        held: Arc::default(),
+        terminal_calls: Arc::default(),
+    };
+
+    // 1. CLI exec（不传 --terminal，靠 terminal_only 自动路由到 PowerShell 终端）：设置目录与环境变量
+    let work = tempfile::tempdir().unwrap();
+    let work_path = work.path().to_string_lossy().replace('\'', "''");
+    let (code, res) = env.json(&[
+        "exec",
+        "win-ps",
+        &format!("Set-Location '{work_path}'; $env:TERMLET_E2E_PS = 'from_cli'; Write-Output '你好 PowerShell'"),
+    ]);
+    assert_eq!(code, 0, "{res}");
+    assert_eq!(res["terminal"], true);
+    assert!(
+        res["stdout"].as_str().unwrap().contains("你好 PowerShell"),
+        "{res}"
+    );
+
+    // 2. MCP stdio run_command（同一 PowerShell 会话）：验证目录与环境变量已保留、退出码 9 透传、cmdlet 失败退出码 1
+    let mut mcp = env.mcp("zh");
+    mcp.initialize();
+    let (error, text, _) = mcp.call(
+        "run_command",
+        json!({
+            "host": "win-ps",
+            "command": "Write-Output \"$((Get-Location).Path)|$($env:TERMLET_E2E_PS)\""
+        }),
+    );
+    assert!(!error, "{text}");
+    let leaf = work
+        .path()
+        .canonicalize()
+        .unwrap_or_else(|_| work.path().to_path_buf())
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert!(
+        text.contains("--- output ---") && text.contains(&leaf) && text.contains("|from_cli"),
+        "{text}"
+    );
+
+    let (error, text, _) = mcp.call(
+        "run_command",
+        json!({
+            "host": "win-ps",
+            "command": "cmd /c \"exit 9\"",
+            "terminal": true
+        }),
+    );
+    assert!(!error, "{text}");
+    assert!(text.contains("退出码 9"), "{text}");
+
+    let (error, text, _) = mcp.call(
+        "run_command",
+        json!({
+            "host": "win-ps",
+            "command": "Get-Item 'C:\\nonexistent_termlet_mcp_e2e_12345'"
+        }),
+    );
+    assert!(!error, "{text}");
+    assert!(text.contains("退出码 1"), "{text}");
+
+    drop(mcp);
+    drop(env);
+    pty_input.write(b"exit\r");
+    pty_input.close();
+    let _ = bridge.join();
+    let _ = reader.join();
 }

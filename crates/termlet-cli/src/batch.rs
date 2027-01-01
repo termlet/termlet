@@ -587,6 +587,7 @@ mod tests {
             port: 22,
             username: "ops".into(),
             protocol: "SSH".into(),
+            terminal_only: false,
         }
     }
 

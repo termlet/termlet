@@ -37,6 +37,8 @@ libc = "0.2"
 # 端到端测试：起一个测试用的命令行服务（内存中的存储），以子进程运行 termlet
 [dev-dependencies]
 termlet-core.workspace = true
+termlet-io.workspace = true
+tokio = { workspace = true, features = ["rt"] }
 tempfile.workspace = true
 
 [lints]

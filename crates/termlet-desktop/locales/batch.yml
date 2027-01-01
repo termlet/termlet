@@ -42,11 +42,11 @@ batch.hosts_hint:
   ja: ターミナルを開かず、新しい接続で実行します
   ko: 터미널을 열지 않고 새 연결로 실행합니다
 batch.terminals_hint:
-  zh-CN: 在终端里执行（要 bash / sh），沿用当前目录与环境
-  en: Runs in the terminals (needs bash / sh), with their current directory and environment
-  zh-TW: 在終端機裡執行（需要 bash / sh），沿用目前的目錄與環境
-  ja: ターミナル内で実行します（bash / sh が必要）。現在のディレクトリと環境がそのまま使われます
-  ko: 터미널 안에서 실행합니다(bash / sh 필요). 현재 디렉터리와 환경을 그대로 사용합니다
+  zh-CN: 在终端里执行（支持 bash / sh / PowerShell），沿用当前目录与环境
+  en: Runs in the terminals (bash / sh / PowerShell), with their current directory and environment
+  zh-TW: 在終端機裡執行（支援 bash / sh / PowerShell），沿用目前的目錄與環境
+  ja: ターミナル内で実行します（bash / sh / PowerShell 対応）。現在のディレクトリと環境がそのまま使われます
+  ko: 터미널 안에서 실행합니다(bash / sh / PowerShell 지원). 현재 디렉터리와 환경을 그대로 사용합니다
 batch.pick_hosts:
   zh-CN: 选择主机…
   en: Choose Hosts…
@@ -402,11 +402,11 @@ batch.reason.host_gone:
   ja: ホストは削除されました
   ko: 호스트가 삭제되었습니다
 batch.unsupported:
-  zh-CN: 本地的 Windows 终端、Telnet、串口不支持（需要 bash / sh）
-  en: Not supported in local Windows terminals, Telnet or serial connections (needs bash / sh)
-  zh-TW: 本機的 Windows 終端機、Telnet、序列埠不支援（需要 bash / sh）
-  ja: ローカルの Windows ターミナル、Telnet、シリアルポートには対応していません（bash / sh が必要）
-  ko: 로컬 Windows 터미널, Telnet, 직렬 포트에서는 지원하지 않습니다(bash / sh 필요)
+  zh-CN: 本地终端、Telnet、串口不支持（需要 bash / sh / PowerShell）
+  en: Not supported in local terminals, Telnet or serial connections (needs bash / sh / PowerShell)
+  zh-TW: 本機終端機、Telnet、序列埠不支援（需要 bash / sh / PowerShell）
+  ja: ローカルターミナル、Telnet、シリアルポートには対応していません（bash / sh / PowerShell が必要）
+  ko: 로컬 터미널, Telnet, 직렬 포트에서는 지원하지 않습니다(bash / sh / PowerShell 필요)
 batch.not_connected:
   zh-CN: 终端没有连接
   en: The terminal isn't connected

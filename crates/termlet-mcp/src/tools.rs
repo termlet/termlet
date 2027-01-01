@@ -89,13 +89,13 @@ impl Tool {
                 "Download one file from a server saved in Termlet to your computer. You're connected to Termlet over the local network, so this tool doesn't return the content: give the path on the server, and it checks the file and returns a one-time link with the exact curl command to run on your computer (`curl --fail --noproxy <address> -o <local file> <link>`). The file then streams from the server through Termlet to your computer, never through this conversation, so its size doesn't matter. The link works once, within 10 minutes, only from your computer, and only for this host, path and direction. Directories aren't supported; archive them on the server first. You need to be able to run curl on your computer; to just read a short text file, cat it with run_command."
             }
             (Tool::ListHosts, _) => {
-                "List the servers saved in Termlet that the user allows AI tools to use. Each entry has the host's id, name, address, port, login user and protocol, never a password or key. Pass the id or name as `host` to the other tools. A server that is missing here needs \"Allow AI tools and scripts to use this host\" turned on in Termlet first."
+                "List the servers saved in Termlet that the user allows AI tools to use. Each entry has the host's id, name, address, port, login user and protocol (plus `terminalOnly: true` when the host is restricted to an already-open terminal), never a password or key. Pass the id or name as `host` to the other tools. A server that is missing here needs \"Allow AI tools and scripts to use this host\" turned on in Termlet first."
             }
             (Tool::RunCommand, _) => {
-                "Run a shell command on a server saved in Termlet (same as `termlet exec`) and return its exit code, stdout and stderr. Termlet logs in with the credentials it keeps; you never see them. Each call is a new SSH session, so nothing carries over between calls: put related steps in one command (for example `cd /srv/app && git pull`). Interactive programs and password prompts don't work; use non-interactive options such as `-y`. Commands that match the user's dangerous-command rules wait for the user to approve them in Termlet (up to 60 seconds); on command_denied or command_blocked, don't try to get around the rule, ask the user to run it themselves. Output is capped at 32 KB (the beginning and the end are kept), so redirect long output to a file and read it in parts."
+                "Run a shell command on a server saved in Termlet (same as `termlet exec`) and return its exit code, stdout and stderr. Termlet logs in with the credentials it keeps; you never see them. Normally each call is a new SSH session, so nothing carries over between calls: put related steps in one command (for example `cd /srv/app && git pull`). If a host is marked `terminalOnly: true` in list_hosts (or you pass `terminal: true`), Termlet runs the command in the terminal the user already has open for that host instead of opening a new SSH session. Interactive programs and password prompts don't work; use non-interactive options such as `-y`. Commands that match the user's dangerous-command rules wait for the user to approve them in Termlet (up to 60 seconds); on command_denied or command_blocked, don't try to get around the rule, ask the user to run it themselves. Output is capped at 32 KB (the beginning and the end are kept), so redirect long output to a file and read it in parts."
             }
             (Tool::RunCommandOnHosts, _) => {
-                "Run the same shell command on several servers saved in Termlet at once (same as `termlet exec -g/-t/-H`) and get the results merged: hosts with the same exit code and output are grouped, so many servers that agree take the space of one. Choose hosts with `hosts` (ids or names), `groups` (group names or paths such as `prod/web`, subgroups included), `tags`, or `all`; `exclude` removes hosts. Only the hosts list_hosts shows can be used: groups, tags and `all` pick from them, and any other name or id in `hosts` or `exclude` is reported as host_not_found. Each host gets a new SSH session (up to 10 at a time), so put related steps in one command. If the command matches the user's dangerous-command rules, the user approves the whole batch once in Termlet (up to 60 seconds). Use `timeout_seconds` to stop hosts that hang. Output per group is clipped so the whole result stays around 32 KB."
+                "Run the same shell command on several servers saved in Termlet at once (same as `termlet exec -g/-t/-H`) and get the results merged: hosts with the same exit code and output are grouped, so many servers that agree take the space of one. Choose hosts with `hosts` (ids or names), `groups` (group names or paths such as `prod/web`, subgroups included), `tags`, or `all`; `exclude` removes hosts. Only the hosts list_hosts shows can be used: groups, tags and `all` pick from them, and any other name or id in `hosts` or `exclude` is reported as host_not_found. Each host gets a new SSH session (up to 10 at a time), so put related steps in one command; hosts marked `terminalOnly: true` are skipped because batches open new connections. If the command matches the user's dangerous-command rules, the user approves the whole batch once in Termlet (up to 60 seconds). Use `timeout_seconds` to stop hosts that hang. Output per group is clipped so the whole result stays around 32 KB."
             }
             (Tool::UploadFile, Reach::Local) => {
                 "Upload one file from this computer to a server saved in Termlet over SFTP, or SCP when the server has no SFTP (same as `termlet upload`, scp semantics). `local_path` must be an absolute path. If `remote_path` is an existing directory or ends with `/`, the file keeps its name inside it; otherwise `remote_path` is the new file's path. An existing file is overwritten. Directories aren't supported; archive them first (for example with tar)."
@@ -186,7 +186,7 @@ impl Tool {
                     "terminal": {
                         "type": "boolean",
                         "default": false,
-                        "description": "Run it in the terminal the user already has open for this host in Termlet instead of a new connection: the user sees it, and it inherits that shell's current directory and environment. Use it for servers behind bastion hosts that refuse new connections. Needs bash or sh on the server; stdout and stderr come back together.",
+                        "description": "Run it in the terminal the user already has open for this host in Termlet instead of a new connection: the user sees it, and it inherits that shell's current directory and environment. Use it for servers behind bastion hosts or hardware-key hosts that refuse new connections (hosts with `terminalOnly: true` always use this mode even when `terminal` is omitted). Supports POSIX shells (bash/sh/zsh) and PowerShell (Windows PowerShell 5.1 and PowerShell 7+); stdout and stderr come back together.",
                     },
                 },
                 "required": ["host", "command"],
@@ -544,9 +544,10 @@ pub fn outcome(
     };
     match (tool, response) {
         (Tool::ListHosts, Response::Hosts(hosts)) => hosts_outcome(&hosts, lang),
-        (Tool::RunCommand, Response::Exec(exec)) => {
-            Outcome::ok(exec_text(&exec, terminal, lang, reach), None)
-        }
+        (Tool::RunCommand, Response::Exec(exec)) => Outcome::ok(
+            exec_text(&exec, terminal || exec.terminal, lang, reach),
+            None,
+        ),
         (Tool::RunCommandOnHosts, Response::BatchDone(report)) => {
             Outcome::ok(batch_text(&report, lang), None)
         }
@@ -1014,6 +1015,7 @@ mod tests {
             duration_ms: 1500,
             approval_wait_ms: None,
             expiring_certificates: Vec::new(),
+            terminal: false,
         };
         assert_eq!(
             exec_text(&exec, false, Lang::En, Reach::Local),
@@ -1053,6 +1055,7 @@ mod tests {
             duration_ms: 10,
             approval_wait_ms: None,
             expiring_certificates: Vec::new(),
+            terminal: false,
         };
         let text = exec_text(&exec, false, Lang::En, Reach::Local);
         assert!(text.len() < OUTPUT_BUDGET + 1024, "{}", text.len());

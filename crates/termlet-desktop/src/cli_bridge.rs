@@ -1340,7 +1340,7 @@ mod tests {
                     username: "u".into(),
                     cli: CliAccess {
                         allowed: true,
-                        credential: None,
+                        ..Default::default()
                     },
                     ..Default::default()
                 },

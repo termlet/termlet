@@ -1817,7 +1817,10 @@ termlet version
 - Each host also needs "Allow AI tools and scripts to use this host" when editing it (in the AI & automation section of the Other page).
   - To the termlet command and MCP, hosts without it, and Telnet and serial hosts, are the same as hosts that don't exist: they aren't listed, and using one by name or ID reports host not found (`host_not_found`, exit code 2), so the results don't reveal whether they exist.
   - The audit log still records which host it was, with the error code `host_not_allowed`, so you can see that a program tried to use it.
-- You can additionally tick "Use a separate credential for AI tools and scripts" to give the CLI its own user and password / key. A low-privilege account on the server is recommended; the real permission boundary is on the server.
+- Once ticked, choose one of three access modes:
+  - **Default**: opens a new SSH connection using the host's login credential without disturbing open terminals.
+  - **Use a separate credential**: gives the CLI and MCP their own user and password / key. A low-privilege account on the server is recommended; the real permission boundary is on the server.
+  - **Existing terminal only**: never opens a new SSH connection; single-host `exec` and MCP `run_command` always run visibly in an already-open terminal even when `--terminal` / `terminal: true` is omitted (ideal for hardware keys such as YubiKey or bastions that refuse extra connections). Batch runs skip these hosts, and CLI / MCP file transfers are rejected.
 - If Termlet is not running, `termlet` starts it in the background by default (no window; it quits after 10 minutes without requests).
 - Untick "Also works when Termlet isn't open" under Settings → AI & automation to use the CLI only while Termlet is open. It then returns `app_not_running` (exit code 7) and asks you to open Termlet first.
 - On the settings page, while access is on, the switch shows how many hosts are allowed; if there are none, it tells you to turn it on when editing a host.
@@ -2029,12 +2032,12 @@ termlet exec <host> --input ./nginx.conf "sudo tee /etc/nginx/nginx.conf >/dev/n
 
 ### `exec --terminal`
 
-- Plain `exec` opens a new connection each time, which does not work for servers behind bastion hosts.
-- With `--terminal`, the command is typed into the most recently opened terminal of that host in Termlet, where you can see it.
+- Plain `exec` opens a new connection each time, which does not work well for servers behind bastion hosts or hardware keys that prompt on every new connection.
+- With `--terminal` (or when the host's access mode is set to "Existing terminal only", in which case plain `exec` and `run_command` route here automatically and `list_hosts` / `termlet ls` report `terminalOnly: true`), the command is typed into the most recently opened terminal of that host in Termlet, where you can see it.
 - It inherits the terminal's current directory and environment, and the output and exit code are returned.
-- The server needs bash or sh.
+- Supports both POSIX shells (bash, sh, zsh and the like) and PowerShell (Windows PowerShell 5.1 and PowerShell 7+): POSIX shells run in a subshell, while PowerShell dot-sources in the current session so directory changes, environment variables and elevation persist.
 - If the terminal is running a program (including full-screen programs and file transfers) you get `terminal_busy`, and `terminal_not_open` if no terminal is open.
-- Hosts with "Use a separate credential for AI tools and scripts" cannot use `--terminal` (the terminal runs as you, which would bypass the separate credential); use plain `exec` instead.
+- Hosts set to "Use a separate credential" cannot use `--terminal` (the terminal runs as you, which would bypass the separate credential); use plain `exec` instead.
 
 ### Dangerous commands
 

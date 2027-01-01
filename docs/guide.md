@@ -1817,7 +1817,10 @@ termlet version
 - 主机还需在编辑时（"其他"页的"AI 与自动化"一节）勾选"允许 AI 工具与脚本使用这台主机"。
   - 没勾选的主机与 Telnet、串口主机，对 termlet 命令与 MCP 来说与不存在的一样：不列出，按名称或 ID 使用时报主机不存在（`host_not_found`，退出码 2），从结果分不出它们存不存在。
   - 审计日志中照旧记下是哪台主机、错误码 `host_not_allowed`，便于你发现有程序在尝试使用它。
-- 可再勾选"AI 工具与脚本使用单独的凭据"，为 CLI 指定单独的用户名与密码 / 密钥。推荐服务器上的低权限账号，真正的权限边界在服务器端。
+- 勾选后可在“访问方式”中三选一：
+  - **默认**：每次新建 SSH 连接，使用主机的登录凭据，不打扰已打开的终端。
+  - **使用单独的凭据**：为 CLI 与 MCP 指定单独的用户名与密码 / 密钥。推荐服务器上的低权限账号，真正的权限边界在服务器端。
+  - **仅在已有终端中执行**：绝不新建 SSH 连接，单机 `exec` 与 MCP 的 `run_command` 即使不传 `--terminal` / `terminal: true` 也会在已打开的终端中可见执行（适合需要 YubiKey 等硬件密钥确认、或堡垒机不许另开连接的主机）；批量执行会跳过这类主机，CLI 与 MCP 传文件也会拒绝。
 - Termlet 没有运行时，`termlet` 默认在后台启动它（不打开窗口，10 分钟没有请求后退出）。
 - 在设置的"AI 与自动化"中取消"Termlet 没有打开时也能使用"后，只在 Termlet 打开时可用；没有打开时返回 `app_not_running`（退出码 7）并提示先打开 Termlet。
 - 设置页上，开着访问时总开关下写明已经允许了几台主机使用；一台都没有时提示去编辑主机勾选。
@@ -2029,12 +2032,12 @@ termlet exec <主机> --input ./nginx.conf "sudo tee /etc/nginx/nginx.conf >/dev
 
 ### `exec --terminal`
 
-- 普通 `exec` 每次新建连接，堡垒机后面的服务器用不了。
-- 加 `--terminal` 后，命令写进 Termlet 中最新打开的这台主机的终端执行，你看得见。
+- 普通 `exec` 每次新建连接，堡垒机后面或需要硬件密钥确认的主机不适合反复新建连接。
+- 加 `--terminal`（或将主机的访问方式设为“仅在已有终端中执行”，此时普通 `exec` / `run_command` 也会自动走这里、`list_hosts` 与 `termlet ls` 中标出 `terminalOnly: true`）后，命令写进 Termlet 中最新打开的这台主机的终端执行，你看得见。
 - 命令继承终端的当前目录与环境，返回输出与退出码。
-- 需要服务器上有 bash 或 sh。
+- 同时支持 POSIX shell（bash、sh、zsh 等）与 PowerShell（Windows PowerShell 5.1 与 PowerShell 7+）：POSIX shell 在子进程中执行，PowerShell 在当前会话内执行（目录切换、环境变量与提权状态会保留）。
 - 终端正在运行程序（含全屏程序、传输文件）时返回 `terminal_busy`，没有打开的终端时返回 `terminal_not_open`。
-- 设置了"AI 工具与脚本使用单独的凭据"的主机不能用 `--terminal`（终端是你本人的身份，会绕过单独的凭据），请改用普通 `exec`。
+- 选择了“使用单独的凭据”的主机不能用 `--terminal`（终端是你本人的身份，会绕过单独的凭据），请改用普通 `exec`。
 
 ### 危险命令
 

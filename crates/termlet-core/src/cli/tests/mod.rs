@@ -66,7 +66,7 @@ impl Desktop {
         *self.approve.lock().unwrap() = Some(approve);
     }
 
-    fn set_terminal(
+    pub(super) fn set_terminal(
         &self,
         f: impl Fn(&TerminalRequest) -> Result<TerminalOutput, TerminalError> + Send + Sync + 'static,
     ) {
@@ -235,7 +235,7 @@ impl Fixture {
                     username: "u".into(),
                     cli: CliAccess {
                         allowed,
-                        credential: None,
+                        ..Default::default()
                     },
                     ..Default::default()
                 },
@@ -283,7 +283,7 @@ pub(super) fn exec_ok(response: Response) -> ExecResponse {
     }
 }
 
-fn terminal_ok(output: &str, exit_code: i32) -> Result<TerminalOutput, TerminalError> {
+pub(super) fn terminal_ok(output: &str, exit_code: i32) -> Result<TerminalOutput, TerminalError> {
     Ok(TerminalOutput {
         exit_code,
         output: output.into(),
@@ -817,7 +817,7 @@ fn locked_vault() {
                 port: f.dead_port,
                 cli: CliAccess {
                     allowed: true,
-                    credential: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
@@ -853,7 +853,7 @@ fn list_hosts() {
                 address: "10.0.0.8".into(),
                 cli: CliAccess {
                     allowed: true,
-                    credential: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
@@ -887,6 +887,7 @@ fn list_hosts() {
             port: 2222,
             username: "readonly".into(),
             protocol: "SSH".into(),
+            terminal_only: false,
         }
     );
     assert_eq!(all[0].port, 22);
@@ -1138,7 +1139,7 @@ fn cli_plan_uses_dedicated_credential_without_totp() {
                 },
                 cli: CliAccess {
                     allowed: true,
-                    credential: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
@@ -1357,4 +1358,136 @@ fn old_clients_negotiate_version_one() {
     .unwrap();
     assert_eq!(client.welcome().protocol, 1);
     assert!(!client.supports_batch());
+}
+
+// 设为“仅在已有终端中执行”的主机：
+// - ListHosts 标出 terminalOnly = true；
+// - 普通 exec（不传 --terminal）自动在已有终端中执行、绝不新建连接，审计记为 Terminal，保险库未解锁也照常执行；
+// - 没有打开的终端时报 terminal_not_open，带 stdin / upload / download / 全为该主机的批量均拒绝且不新建连接
+#[test]
+fn terminal_only_host_never_opens_new_ssh_connections() {
+    let f = Fixture::new();
+    let yubi = f
+        .store
+        .create(
+            Host {
+                name: "yubi".into(),
+                address: "127.0.0.1".into(),
+                port: f.dead_port,
+                username: "ops".into(),
+                cli: CliAccess {
+                    allowed: true,
+                    terminal_only: true,
+                    credential: None,
+                },
+                ..Default::default()
+            },
+            None,
+            Position::Last,
+        )
+        .unwrap();
+    f.add_dead_host("plain", true);
+
+    let Response::Hosts(hosts) = f.call(Request::ListHosts {
+        query: String::new(),
+    }) else {
+        panic!("expected Hosts");
+    };
+    let yubi_summary = hosts.iter().find(|h| h.id == yubi.as_str()).unwrap();
+    let plain_summary = hosts.iter().find(|h| h.name == "plain").unwrap();
+    assert!(yubi_summary.terminal_only);
+    assert!(!plain_summary.terminal_only);
+
+    // 1. 不带 --terminal 也走已有终端（无打开终端时返回 terminal_not_open，绝不连 dead_port）
+    let (code, _) = err(f.exec("yubi", "uptime"));
+    assert_eq!(code, "terminal_not_open");
+    assert_eq!(f.entries()[0].action, AuditAction::Terminal);
+
+    // 2. 有打开终端时：普通 exec 自动路由到终端，返回 terminal = true，审计为 Terminal
+    f.desktop
+        .set_terminal(|req| terminal_ok(&format!("term:{}\n", req.command), 0));
+    let response = exec_ok(f.exec("yubi", "whoami"));
+    assert_eq!(response.stdout, "term:whoami\n");
+    assert!(response.terminal);
+    assert_eq!(f.entries()[0].action, AuditAction::Terminal);
+    assert_eq!(f.entries()[0].status, AuditStatus::Ok);
+
+    // 3. 带 stdin 时明确拒绝
+    let (code, msg) = err(f.call(Request::Exec(ExecRequest {
+        host: "yubi".into(),
+        command: "cat".into(),
+        stdin: "hello".into(),
+        ..Default::default()
+    })));
+    assert_eq!(code, "bad_request");
+    assert!(msg.contains("仅在已有终端中执行"), "{msg}");
+
+    // 4. upload / download 明确拒绝（不新建连接）
+    let tmp = tempfile::NamedTempFile::new().unwrap();
+    let local = tmp.path().display().to_string();
+    for request in [
+        Request::Upload(TransferRequest {
+            host: "yubi".into(),
+            local: local.clone(),
+            remote: "/tmp/a".into(),
+            caller: Vec::new(),
+        }),
+        Request::Download(TransferRequest {
+            host: "yubi".into(),
+            local,
+            remote: "/tmp/a".into(),
+            caller: Vec::new(),
+        }),
+    ] {
+        let (code, msg) = err(f.call(request));
+        assert_eq!(code, "bad_request");
+        assert!(msg.contains("仅在已有终端中执行"), "{msg}");
+    }
+
+    // 5. 批量：混合时跳过 yubi；仅选中 yubi 时返回 bad_request
+    let Response::Resolved(res) = f.call(Request::ResolveHosts(all_hosts())) else {
+        panic!("expected Resolved");
+    };
+    assert_eq!(res.hosts.len(), 1);
+    assert_eq!(res.hosts[0].name, "plain");
+    assert_eq!(res.skipped.len(), 1);
+    assert_eq!(res.skipped[0].name, "yubi");
+    let (code, msg) = err(f.call(batch_request(
+        termlet_proto::Selector {
+            hosts: vec!["yubi".into()],
+            ..Default::default()
+        },
+        "uptime",
+        false,
+    )));
+    assert_eq!(code, "bad_request");
+    assert!(msg.contains("yubi"), "{msg}");
+
+    // 6. 保险库未设置/未解锁时，terminal_only 主机的普通 exec 仍可在已有终端执行
+    let locked = Fixture::with(
+        store_with(Box::new(MemoryKeyStore::unavailable())),
+        APPROVAL_TIMEOUT,
+    );
+    locked
+        .store
+        .create(
+            Host {
+                name: "yubi-locked".into(),
+                address: "127.0.0.1".into(),
+                port: locked.dead_port,
+                cli: CliAccess {
+                    allowed: true,
+                    terminal_only: true,
+                    credential: None,
+                },
+                ..Default::default()
+            },
+            None,
+            Position::Last,
+        )
+        .unwrap();
+    locked.desktop.set_terminal(|_| terminal_ok("ok\n", 0));
+    let response = exec_ok(locked.exec("yubi-locked", "uptime"));
+    assert_eq!(response.stdout, "ok\n");
+    assert!(response.terminal);
 }

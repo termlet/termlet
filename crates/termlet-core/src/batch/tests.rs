@@ -38,7 +38,7 @@ fn host(store: &Store, name: &str, port: u16, allowed: bool, group: Option<&str>
                 tags: tags.iter().map(|t| t.to_string()).collect(),
                 cli: CliAccess {
                     allowed,
-                    credential: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
@@ -176,7 +176,7 @@ fn cli_selection_hides_hosts_not_allowed() {
                 address: "10.0.0.1".into(),
                 cli: CliAccess {
                     allowed: true,
-                    credential: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
@@ -276,7 +276,7 @@ fn telnet_and_serial_hosts_are_skipped() {
                 address: "10.0.0.1".into(),
                 cli: CliAccess {
                     allowed: true,
-                    credential: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
@@ -438,7 +438,7 @@ fn server_hosts() -> Option<(Arc<Store>, Vec<Record<Host>>)> {
                     username: crate::testkit::SSH_USER.into(),
                     cli: CliAccess {
                         allowed: true,
-                        credential: None,
+                        ..Default::default()
                     },
                     ..Default::default()
                 },
@@ -620,4 +620,52 @@ fn transfers_on_the_test_server() {
         stop,
     );
     assert!(results.iter().all(|r| r.status == BatchStatus::Ok));
+}
+
+// 设为“仅在已有终端中执行”的主机：命令行与 MCP 的批量执行跳过它（整批全是时报错，绝不新建连接），
+// 桌面端用户自己发起的批量执行（Access::User）照常包含它
+#[test]
+fn terminal_only_hosts_are_skipped_in_cli_batches() {
+    let store = memory_store();
+    host(&store, "normal", 22, true, None, &["prod"]);
+    let yubi = store
+        .create(
+            Host {
+                name: "yubikey-prod".into(),
+                address: "10.0.0.9".into(),
+                username: "ops".into(),
+                tags: vec!["prod".into()],
+                cli: CliAccess {
+                    allowed: true,
+                    terminal_only: true,
+                    credential: None,
+                },
+                ..Default::default()
+            },
+            None,
+            Position::Last,
+        )
+        .unwrap();
+    let all = Selector {
+        all: true,
+        ..Default::default()
+    };
+    let r = resolve(&store, &all, Access::Cli, Lang::Zh).unwrap();
+    assert_eq!(names(&r.run), ["normal"]);
+    assert_eq!(r.skipped.len(), 1);
+    assert_eq!(r.skipped[0].0.id, yubi);
+    assert_eq!(r.skipped[0].1.code, ErrorCode::BadRequest.as_str());
+    assert!(r.skipped[0].1.message.contains("仅在已有终端中执行"));
+
+    // 整批全是 terminal_only：直接报错（bad_request）并列出主机名
+    let only = select(&["yubikey-prod"], &[], &[], &[]);
+    let err = resolve(&store, &only, Access::Cli, Lang::En).unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    assert!(err.message.contains("yubikey-prod"), "{}", err.message);
+    assert!(err.message.contains("open terminal"), "{}", err.message);
+
+    // 桌面端用户自己的批量执行不受 CLI 的 terminal_only 限制
+    let user = resolve(&store, &all, Access::User, Lang::Zh).unwrap();
+    assert_eq!(names(&user.run), ["normal", "yubikey-prod"]);
+    assert!(user.skipped.is_empty());
 }

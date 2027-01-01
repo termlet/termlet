@@ -668,6 +668,14 @@ impl TerminalView {
         self.engine.prompt_state()
     }
 
+    /// 光标所在行的文字（去掉行尾空白）；会话已结束时为 `None`。
+    pub fn cursor_line(&self) -> Option<String> {
+        if self.closed.is_some() {
+            return None;
+        }
+        self.engine.cursor_line()
+    }
+
     /// 屏幕上显示的文字（自动换行的多行拼成一行，各行以换行分隔）。
     pub fn screen_text(&self) -> String {
         self.engine.screen_text()

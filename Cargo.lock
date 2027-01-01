@@ -8491,8 +8491,10 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "termlet-core",
+ "termlet-io",
  "termlet-mcp",
  "termlet-proto",
+ "tokio",
  "unicode-width",
  "windows-sys 0.61.2",
 ]

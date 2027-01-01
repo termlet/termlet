@@ -142,6 +142,9 @@ pub struct HostSummary {
     pub username: String,
     /// 协议（目前只有 `SSH`）
     pub protocol: String,
+    /// 仅在已打开的终端中执行（不新建 SSH 连接）；为假时不输出，保持与旧版一致
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal_only: bool,
 }
 
 /// `exec` 的请求。
@@ -183,6 +186,10 @@ pub struct ExecResponse {
     /// 这次连接登录用的证书中快过期的（见 [`ExpiringCertificate`]）；没有时（较早版本的应用不发送）为空，不输出
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expiring_certificates: Vec<ExpiringCertificate>,
+    /// 实际是在已打开的终端中执行的（`--terminal` 或主机设为“仅在已有终端中执行”）：两路输出合在一起；
+    /// 否则不输出，保持与旧版一致
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal: bool,
 }
 
 /// 登录用的 OpenSSH 证书快过期（剩下不到一小时）：命令行工具每次新建连接，过期后就连不上了，结果中提醒调用方。
@@ -328,14 +335,26 @@ mod tests {
             assert_eq!(serde_json::from_str::<Request>(&json).unwrap(), request);
         }
         let responses = [
-            Response::Hosts(vec![HostSummary {
-                id: "h_1".into(),
-                name: "web".into(),
-                host: "10.0.0.5".into(),
-                port: 22,
-                username: "deploy".into(),
-                protocol: "SSH".into(),
-            }]),
+            Response::Hosts(vec![
+                HostSummary {
+                    id: "h_1".into(),
+                    name: "web".into(),
+                    host: "10.0.0.5".into(),
+                    port: 22,
+                    username: "deploy".into(),
+                    protocol: "SSH".into(),
+                    terminal_only: false,
+                },
+                HostSummary {
+                    id: "h_2".into(),
+                    name: "yubi".into(),
+                    host: "10.0.0.6".into(),
+                    port: 22,
+                    username: "ops".into(),
+                    protocol: "SSH".into(),
+                    terminal_only: true,
+                },
+            ]),
             Response::Ok,
             Response::Error(ErrorBody::new(ErrorCode::CommandBlocked, "power")),
             Response::BatchStarted("h_1".into()),
@@ -368,12 +387,40 @@ mod tests {
             duration_ms: 12,
             approval_wait_ms: None,
             expiring_certificates: Vec::new(),
+            terminal: false,
         })
         .unwrap();
         assert_eq!(
             exec,
             serde_json::json!({"exitCode": 3, "stdout": "hi\n", "stderr": "", "truncated": false, "durationMs": 12})
         );
+        // 在已打开的终端中执行时带 terminal: true；普通 exec 与旧版完全一致、不输出该字段
+        let in_term = serde_json::to_value(ExecResponse {
+            terminal: true,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(in_term["terminal"], true);
+        // HostSummary：terminalOnly 为假时不输出，为真时输出；旧版不带该字段可正常反序列化
+        let plain_host = serde_json::to_value(HostSummary {
+            id: "h_1".into(),
+            name: "web".into(),
+            host: "10.0.0.5".into(),
+            port: 22,
+            username: "deploy".into(),
+            protocol: "SSH".into(),
+            terminal_only: false,
+        })
+        .unwrap();
+        assert!(plain_host.get("terminalOnly").is_none());
+        let old_host: HostSummary = serde_json::from_value(plain_host).unwrap();
+        assert!(!old_host.terminal_only);
+        let term_host = serde_json::to_value(HostSummary {
+            terminal_only: true,
+            ..old_host
+        })
+        .unwrap();
+        assert_eq!(term_host["terminalOnly"], true);
         // 等用户批准过的另有等待的时长；较早版本的应用不发送
         let approved = ExecResponse {
             approval_wait_ms: Some(31_000),

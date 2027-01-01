@@ -270,6 +270,20 @@ impl Ctx<'_> {
         }
     }
 
+    /// 传输等需要新建 SSH 连接的操作：设为“仅在已有终端中执行”的主机明确拒绝，绝不偷偷新建连接。
+    fn require_new_connection(&self, host: &Host) -> Result<(), CliError> {
+        if host.cli.terminal_only {
+            return Err(CliError::new(
+                ErrorCode::BadRequest,
+                self.tr(
+                    "这台主机设为“仅在已有终端中执行”，不允许新建 SSH 连接；CLI 与 MCP 暂不支持通过已有终端传输文件",
+                    "this host is set to run only in an open terminal and doesn't allow new SSH connections; CLI and MCP file transfers aren't supported over an existing terminal",
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     // ---------------------------------------------------------------- 列出主机
 
     fn list_hosts(&self, query: &str) -> Response {
@@ -323,7 +337,7 @@ impl Ctx<'_> {
                 call.entry.exit_code = Some(response.exit_code);
                 tracing::info!(
                     host = %call.entry.host_id,
-                    terminal = request.terminal,
+                    terminal = response.terminal,
                     exit_code = response.exit_code,
                     truncated = response.truncated,
                     "命令行执行完成"
@@ -345,8 +359,12 @@ impl Ctx<'_> {
         request: &ExecRequest,
     ) -> Result<(ExecResponse, AuditStatus), Failure> {
         let record = self.access(call)?;
+        let via_terminal = request.terminal || record.doc.cli.terminal_only;
+        if via_terminal {
+            call.entry.action = AuditAction::Terminal;
+        }
         // 终端以桌面端登录的用户（可能已经 sudo -i）运行，会绕过 CLI 专用账号这道服务器端的权限边界
-        if request.terminal && record.doc.cli.credential.is_some() {
+        if via_terminal && record.doc.cli.credential.is_some() {
             return Err(CliError::new(
                 ErrorCode::BadRequest,
                 self.tr(
@@ -356,23 +374,27 @@ impl Ctx<'_> {
             )
             .into());
         }
-        if request.terminal && !request.stdin.is_empty() {
-            return Err(CliError::new(
-                ErrorCode::BadRequest,
+        if via_terminal && !request.stdin.is_empty() {
+            let message = if request.terminal {
                 self.tr(
                     "--terminal 不能带标准输入（--script、--input）",
                     "--terminal can't take standard input (--script, --input)",
-                ),
-            )
-            .into());
+                )
+            } else {
+                self.tr(
+                    "这台主机设为“仅在已有终端中执行”，不能带标准输入（--script、--input）",
+                    "this host is set to run only in an open terminal, so it can't take standard input (--script, --input)",
+                )
+            };
+            return Err(CliError::new(ErrorCode::BadRequest, message).into());
         }
-        if !request.terminal {
+        if !via_terminal {
             self.check_vault()?;
         }
         let checked = checked_text(&request.command, &request.stdin, request.stdin_script);
         let status = self.check_rules(call, &record, &checked).await?;
         // 在终端中执行用的是终端的连接：快过期的证书在连接时已在终端里提醒过
-        let (exit_code, stdout, stderr, truncated, expiring_certificates) = if request.terminal {
+        let (exit_code, stdout, stderr, truncated, expiring_certificates) = if via_terminal {
             let output = self.run_in_terminal(&record, &request.command).await?;
             (
                 output.exit_code,
@@ -410,6 +432,7 @@ impl Ctx<'_> {
                 duration_ms: call.elapsed_ms(),
                 approval_wait_ms: call.approval_wait_ms(),
                 expiring_certificates,
+                terminal: via_terminal,
             },
             status,
         ))
@@ -654,6 +677,7 @@ impl Ctx<'_> {
             .into());
         }
         let record = self.access(call)?;
+        self.require_new_connection(&record.doc)?;
         self.check_vault()?;
         let mut cancel = self.cancel.clone();
         let (connection, refused) = connect::connect(
@@ -1108,6 +1132,7 @@ fn host_summary(store: &Store, record: &Record<Host>) -> HostSummary {
         port: record.doc.effective_port(),
         username: cli_username(store, record),
         protocol: "SSH".into(),
+        terminal_only: record.doc.cli.terminal_only,
     }
 }
 

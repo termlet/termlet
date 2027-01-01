@@ -671,6 +671,17 @@ impl TerminalEngine {
             .unwrap_or(PromptState::Unknown)
     }
 
+    /// 光标所在行的文字（去掉行尾空白）；引擎线程已结束时为 `None`。
+    pub fn cursor_line(&self) -> Option<String> {
+        self.call(|worker| {
+            let line = worker.kernel.cursor_point().line;
+            let columns = worker.kernel.columns();
+            let mut text = String::new();
+            worker.kernel.push_text(line, 0..columns, &mut text, None);
+            text.trim_end().to_string()
+        })
+    }
+
     /// 退出断线前的程序留下的终端模式（重连到新的 shell 时），见 `RESET_MODES`。
     pub fn reset_modes(&self) {
         self.inject(RESET_MODES);

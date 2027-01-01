@@ -11,7 +11,8 @@ use super::*;
 use crate::audit::{AuditAction, AuditSource, AuditStatus};
 use crate::cli::tests::{Approve, Fixture, store_with};
 use crate::cli::{APPROVAL_TIMEOUT, TokenView};
-use crate::model::HttpScope;
+use crate::model::{CliAccess, Host, HttpScope};
+use crate::store::Position;
 use crate::testkit::{block_on, wait_until};
 use crate::vault::MemoryKeyStore;
 
@@ -1787,4 +1788,91 @@ fn lan_transfer_links_over_scp() {
         !listing.contains("termlet-part") && !listing.contains("cut.bin"),
         "{listing}"
     );
+}
+
+// MCP over HTTP：terminal_only 主机即使调用 run_command 未传 terminal: true，仍自动走已有终端且结果标为 --- output ---；
+// 局域网客户端对其调用 upload_file / download_file 也直接拒绝，不新建 SSH 连接
+#[test]
+fn http_mcp_respects_terminal_only_host() {
+    let env = Env::new();
+    env.f
+        .store
+        .create(
+            Host {
+                name: "yubi".into(),
+                address: "127.0.0.1".into(),
+                port: env.f.dead_port,
+                username: "ops".into(),
+                cli: CliAccess {
+                    allowed: true,
+                    terminal_only: true,
+                    credential: None,
+                },
+                ..Default::default()
+            },
+            None,
+            Position::Last,
+        )
+        .unwrap();
+    env.f
+        .desktop
+        .set_terminal(|req| crate::cli::tests::terminal_ok(&format!("ran {}\n", req.command), 0));
+
+    // list_hosts 带 terminalOnly: true
+    let (_, _, text) = env.modern(
+        1,
+        "tools/call",
+        json!({ "name": "list_hosts", "arguments": {} }),
+    );
+    let list_res = &events(&text)[0]["result"];
+    assert_eq!(list_res["isError"], false);
+    assert_eq!(
+        list_res["structuredContent"]["hosts"][0]["terminalOnly"],
+        true
+    );
+
+    // run_command 不传 terminal，仍走终端并标为 --- output ---
+    let (_, _, text) = env.modern(
+        2,
+        "tools/call",
+        json!({ "name": "run_command", "arguments": { "host": "yubi", "command": "uptime" } }),
+    );
+    let run_res = &events(&text)[0]["result"];
+    assert_eq!(run_res["isError"], false);
+    let body = run_res["content"][0]["text"].as_str().unwrap();
+    assert!(body.contains("--- output ---\nran uptime\n"), "{body}");
+
+    // 局域网客户端申请上传/下载链接：明确拒绝，不连 dead_port
+    if fake_lan_sources() {
+        let f = lan_fixture();
+        f.store
+            .create(
+                Host {
+                    name: "yubi-lan".into(),
+                    address: "127.0.0.1".into(),
+                    port: f.dead_port,
+                    username: "ops".into(),
+                    cli: CliAccess {
+                        allowed: true,
+                        terminal_only: true,
+                        credential: None,
+                    },
+                    ..Default::default()
+                },
+                None,
+                Position::Last,
+            )
+            .unwrap();
+        let port = listen_lan(&f);
+        for tool in ["upload_file", "download_file"] {
+            let res = lan_tool(
+                &f,
+                port,
+                tool,
+                json!({ "host": "yubi-lan", "remote_path": "/tmp/a.txt" }),
+            );
+            assert_eq!(res["isError"], true, "{tool}: {res}");
+            assert_eq!(res["structuredContent"]["error"], "bad_request");
+        }
+    }
 }

@@ -40,7 +40,7 @@ termlet download web-1 /var/log/nginx/access.log .
 
 标准输出被管道或程序捕获时（你调用时通常就是这种情况），输出 **JSON**；在终端中直接运行时输出可读文本。JSON 字段名与错误码固定为英文。
 
-`termlet ls`：
+`termlet ls`（若主机设为“仅在已有终端中执行”，多一个 `"terminalOnly": true`）：
 
 ```json
 [{"id": "h_1a2b", "name": "web-1", "host": "10.0.0.5", "port": 22, "username": "deploy", "protocol": "SSH"}]
@@ -95,17 +95,18 @@ termlet exec web-1 "export NODE_ENV=production && cd /srv/app && npm run migrate
 
 ### 在已打开的终端中执行（`--terminal`）
 
-经堡垒机（JumpServer 等）登录的服务器，往往不允许新建连接（`exec` 每次都新建连接），或者需要的环境只在用户已登录的那个终端里（`sudo -i` 之后、`kubectl exec` 进入的容器等）。这时加 `--terminal`，命令会写进用户在 Termlet 中**已打开**的这台主机的终端（最新打开的那个）执行，用户看得见：
+经堡垒机（JumpServer 等）或 YubiKey 等硬件密钥登录的服务器，往往不适合新建连接（普通 `exec` 每次都新建连接），或者需要的环境只在用户已登录的那个终端里（`sudo -i` 之后、`kubectl exec` 进入的容器等）。这时加 `--terminal`（或用户已将该主机设为“仅在已有终端中执行”，`termlet ls` 中带 `"terminalOnly": true`，此时普通 `termlet exec` 也会自动走这里，绝不新建连接），命令会写进用户在 Termlet 中**已打开**的这台主机的终端（最新打开的那个）执行，用户看得见：
 
 ```bash
 termlet exec --terminal web-1 "kubectl get pods -n prod"
 ```
 
-- 与普通 `exec` 不同，命令**继承终端的状态**：在终端的当前目录、当前用户与已导出的环境变量下执行；但命令在子进程中运行，其中的 `cd`、`export` 不会改变终端本身。
-- 远程需要 bash 或 sh；标准输入为空（不会卡在交互提示上），标准错误并入标准输出（JSON 中 `stderr` 为空）。
+- 与普通 `exec` 不同，命令**继承终端的状态**：在终端的当前目录、当前用户与已导出的环境变量下执行；POSIX shell 中命令在子进程运行（其中的 `cd`、`export` 不改变终端本身），PowerShell 中在当前会话点源执行（目录切换、环境变量与会话变量会保留）。
+- 同时支持 **POSIX shell**（bash、sh、zsh 等）与 **PowerShell**（Windows PowerShell 5.1 与 PowerShell 7+）；标准错误并入标准输出（JSON 中 `stderr` 为空，带 `"terminal": true`）。
+- 设为 `"terminalOnly": true` 的主机不支持批量执行（会被跳过）与 CLI 传文件（`upload` / `download` 返回 `bad_request`）。
 - 终端正在运行程序或全屏程序（`vim`、`top`）时返回 `terminal_busy`；没有打开的终端时返回 `terminal_not_open`。不要替用户打开或关闭程序，请用户回到 shell 提示符后重试。
-- 用户为这台主机设置了 CLI 专用凭据（服务器上的低权限账号）时不能使用 `--terminal`，返回 `bad_request`（退出码 1）：终端以用户本人的身份运行，会绕过这道权限限制。去掉 `--terminal` 改用普通 `exec`；普通 `exec` 也不行时，请用户自己在终端中执行。
-- 只在用户明确要求、或普通 `exec` 连不上（堡垒机）时使用；能用普通 `exec` 时优先用它，不打扰用户的终端。
+- 用户为这台主机选择了“使用单独的凭据”（服务器上的低权限账号）时不能使用 `--terminal`，返回 `bad_request`（退出码 1）：终端以用户本人的身份运行，会绕过这道权限限制。去掉 `--terminal` 改用普通 `exec`；普通 `exec` 也不行时，请用户自己在终端中执行。
+- 除非主机标了 `"terminalOnly": true`、用户明确要求、或普通 `exec` 连不上（堡垒机），能用普通 `exec` 时优先用它，不打扰用户的终端。
 
 ### 输出上限 1MB
 

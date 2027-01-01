@@ -178,6 +178,7 @@ impl Ctx<'_> {
         upload: bool,
     ) -> Result<LinkPlan, Failure> {
         let record = self.access(call)?;
+        self.require_new_connection(&record.doc)?;
         self.check_vault()?;
         let mut cancel = self.cancel.clone();
         let (connection, refused) = connect::connect(
@@ -229,6 +230,7 @@ impl Ctx<'_> {
         progress: &AtomicU64,
     ) -> Result<TransferResponse, Failure> {
         let record = self.access(call)?;
+        self.require_new_connection(&record.doc)?;
         self.check_vault()?;
         let mut cancel = self.cancel.clone();
         let (connection, refused) = connect::connect(
@@ -271,6 +273,7 @@ impl Ctx<'_> {
         progress: &AtomicU64,
     ) -> Result<u64, Failure> {
         let record = self.access(call)?;
+        self.require_new_connection(&record.doc)?;
         self.check_vault()?;
         let mut cancel = self.cancel.clone();
         let (connection, refused) = connect::connect(

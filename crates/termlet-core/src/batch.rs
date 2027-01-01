@@ -50,7 +50,7 @@ impl Access {
 #[derive(Clone, Debug, Default)]
 pub struct Resolved {
     pub run: Vec<Record<Host>>,
-    /// 跳过的主机与原因（`host_not_allowed`，不是 SSH 主机）；命令行与 MCP 中总是空的
+    /// 跳过的主机与原因：界面上是非 SSH 主机，命令行与 MCP 中是设为“仅在已有终端中执行”的主机
     pub skipped: Vec<(Record<Host>, ErrorBody)>,
 }
 
@@ -207,37 +207,59 @@ pub fn resolve(
     });
     let mut resolved = Resolved::default();
     for host in picked {
-        match skip_reason(&host.doc, lang) {
+        match skip_reason(&host.doc, access, lang) {
             Some(reason) => resolved.skipped.push((host.clone(), reason)),
             None => resolved.run.push(host.clone()),
         }
     }
     if resolved.run.is_empty() {
-        return Err(SelectError::new(
-            ErrorCode::HostNotAllowed,
-            resolved
-                .skipped
-                .iter()
-                .map(|(h, _)| h.doc.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", "),
-        ));
+        let names = resolved
+            .skipped
+            .iter()
+            .map(|(h, _)| h.doc.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if access == Access::Cli {
+            return Err(SelectError::new(
+                ErrorCode::BadRequest,
+                match lang {
+                    Lang::Zh => format!(
+                        "{names}：已设为“仅在已有终端中执行”，不支持批量执行（批量执行会新建 SSH 连接），请逐台使用 exec 或 run_command"
+                    ),
+                    Lang::En => format!(
+                        "{names}: set to run only in an open terminal and can't run in a batch (batches open a new SSH connection); use exec or run_command per host instead"
+                    ),
+                },
+            ));
+        }
+        return Err(SelectError::new(ErrorCode::HostNotAllowed, names));
     }
     Ok(resolved)
 }
 
-/// 不能执行的原因：不是 SSH 主机（命令行与 MCP 看不见这些主机，只有界面上会遇到）。
-fn skip_reason(host: &Host, lang: Lang) -> Option<ErrorBody> {
-    (!host.is_ssh()).then(|| {
-        ErrorBody::new(
+/// 不能执行的原因：界面上是非 SSH 主机；命令行与 MCP 中是设为“仅在已有终端中执行”的主机（绝不新建连接）。
+fn skip_reason(host: &Host, access: Access, lang: Lang) -> Option<ErrorBody> {
+    if !host.is_ssh() {
+        return Some(ErrorBody::new(
             ErrorCode::HostNotAllowed,
             tr(
                 lang,
                 "不是 SSH 主机（Telnet、串口不能批量执行）",
                 "not an SSH host (Telnet and serial hosts can't run batches)",
             ),
-        )
-    })
+        ));
+    }
+    if access == Access::Cli && host.cli.terminal_only {
+        return Some(ErrorBody::new(
+            ErrorCode::BadRequest,
+            tr(
+                lang,
+                "这台主机设为“仅在已有终端中执行”，不支持批量执行（批量执行会新建 SSH 连接）",
+                "this host is set to run only in an open terminal and can't run in a batch (batches open a new SSH connection)",
+            ),
+        ));
+    }
+    None
 }
 
 /// 按名称或路径（`生产/web`，从最外层写起，也可以只写最后几级）找分组；同名的都算。

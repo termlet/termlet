@@ -385,6 +385,10 @@ fn cmd_ls(out: &mut Output<'_>, query: String) -> i32 {
         Ok(other) => return unexpected(out, other),
         Err(code) => return code,
     };
+    print_hosts(out, &hosts)
+}
+
+fn print_hosts(out: &mut Output<'_>, hosts: &[termlet_proto::HostSummary]) -> i32 {
     if out.json {
         return out.print_json(&hosts);
     }
@@ -400,13 +404,18 @@ fn cmd_ls(out: &mut Output<'_>, query: String) -> i32 {
             .map(str::to_string)
             .collect::<Vec<_>>(),
     ];
-    for h in &hosts {
+    for h in hosts {
+        let protocol = if h.terminal_only {
+            messages::PROTOCOL_TERMINAL_ONLY.fill(lang, &[&h.protocol])
+        } else {
+            h.protocol.clone()
+        };
         rows.push(vec![
             h.id.clone(),
             h.name.clone(),
             format!("{}:{}", h.host, h.port),
             h.username.clone(),
-            h.protocol.clone(),
+            protocol,
         ]);
     }
     let _ = out.stdout.write_all(table(&rows).as_bytes());
@@ -755,5 +764,44 @@ mod tests {
         ] {
             assert!(!names.contains(&forbidden), "termlet 不应依赖 {forbidden}");
         }
+    }
+
+    #[test]
+    fn ls_marks_terminal_only_hosts() {
+        let hosts = vec![
+            termlet_proto::HostSummary {
+                id: "h_1".into(),
+                name: "web".into(),
+                host: "10.0.0.1".into(),
+                port: 22,
+                username: "ops".into(),
+                protocol: "SSH".into(),
+                terminal_only: false,
+            },
+            termlet_proto::HostSummary {
+                id: "h_2".into(),
+                name: "yubi".into(),
+                host: "10.0.0.2".into(),
+                port: 22,
+                username: "admin".into(),
+                protocol: "SSH".into(),
+                terminal_only: true,
+            },
+        ];
+        let mut zh = output::tests::Captured::new();
+        assert_eq!(print_hosts(&mut zh.output(false, Lang::Zh), &hosts), 0);
+        assert!(zh.stdout().contains("SSH（仅终端）"), "{}", zh.stdout());
+        let mut en = output::tests::Captured::new();
+        assert_eq!(print_hosts(&mut en.output(false, Lang::En), &hosts), 0);
+        assert!(
+            en.stdout().contains("SSH (terminal only)"),
+            "{}",
+            en.stdout()
+        );
+        let mut json = output::tests::Captured::new();
+        assert_eq!(print_hosts(&mut json.output(true, Lang::En), &hosts), 0);
+        let parsed: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert!(parsed[0].get("terminalOnly").is_none());
+        assert_eq!(parsed[1]["terminalOnly"], true);
     }
 }

@@ -380,6 +380,10 @@ pub struct UsbId {
 pub struct CliAccess {
     /// 允许命令行访问（默认不允许）
     pub allowed: bool,
+    /// 仅在已打开的终端中执行：不新建 SSH 连接，单机 `exec` / MCP `run_command` 始终走已打开的终端，
+    /// 拒绝 CLI / MCP 批量执行与文件传输；与 `credential`（专用凭据）互斥
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal_only: bool,
     /// CLI 使用单独的凭据（推荐服务器上的低权限账号）；`None` 表示用主机自己的
     pub credential: Option<CliCredential>,
 }
@@ -538,6 +542,10 @@ impl Host {
             if !valid(&usb.vid) || !valid(&usb.pid) || !valid(&usb.serial_number) {
                 return Err(Invalid::new("serial.usb", "invalid"));
             }
+        }
+        // 仅在已有终端中执行与 CLI 专用凭据互斥（前者不新建连接、更严格，优先保留）
+        if self.cli.terminal_only {
+            self.cli.credential = None;
         }
         if let Some(credential) = &mut self.cli.credential {
             trimmed(&mut credential.username, "cli.username", 128)?;
@@ -876,6 +884,7 @@ mod tests {
             },
             cli: CliAccess {
                 allowed: true,
+                terminal_only: true,
                 credential: Some(CliCredential::default()),
             },
             ..Default::default()
@@ -1034,5 +1043,46 @@ mod tests {
         .unwrap();
         assert_eq!(old.serial.flow_control, FlowControl::None);
         assert_eq!(old.serial.data_bits, 8);
+    }
+
+    // CliAccess::terminal_only：默认不序列化；开启时与专用凭据互斥（normalize 清掉后者）；旧数据照常读成 false
+    #[test]
+    fn cli_terminal_only_serde_and_mutually_exclusive_with_credential() {
+        let plain = Host {
+            address: "10.0.0.1".into(),
+            cli: CliAccess {
+                allowed: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&plain).unwrap();
+        assert!(json["cli"].get("terminalOnly").is_none());
+        let old: Host =
+            serde_json::from_str(r#"{"address":"10.0.0.1","cli":{"allowed":true}}"#).unwrap();
+        assert!(!old.cli.terminal_only);
+
+        let mut both = Host {
+            address: "10.0.0.1".into(),
+            cli: CliAccess {
+                allowed: true,
+                terminal_only: true,
+                credential: Some(CliCredential {
+                    username: "ro".into(),
+                    auth: CliAuth::Agent,
+                }),
+            },
+            ..Default::default()
+        };
+        both.normalize().unwrap();
+        assert!(both.cli.terminal_only);
+        assert!(
+            both.cli.credential.is_none(),
+            "仅在已有终端中执行与专用凭据互斥"
+        );
+        let json = serde_json::to_value(&both).unwrap();
+        assert_eq!(json["cli"]["terminalOnly"], true);
+        let back: Host = serde_json::from_value(json).unwrap();
+        assert!(back.cli.terminal_only);
     }
 }

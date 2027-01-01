@@ -72,8 +72,8 @@ compose.compare:
   ja: 実行して比較
   ko: 실행 후 비교
 compose.compare_hint:
-  zh-CN: 在各终端中执行（需要 bash / sh），结果在“批量执行”Tab 中按输出分组对比
-  en: Run in each terminal (needs bash / sh); the results open in a Batch run tab, grouped by output
-  zh-TW: 在各終端機中執行（需要 bash / sh），結果在「批次執行」分頁中依輸出分組比對
-  ja: 各ターミナルで実行し（bash / sh が必要）、結果は「一括実行」タブに出力ごとにまとめて表示します
-  ko: 각 터미널에서 실행하고(bash / sh 필요) 결과는 '일괄 실행' 탭에 출력별로 묶어 표시합니다
+  zh-CN: 在各终端中执行（支持 bash / sh / PowerShell），结果分组对比
+  en: Run in each terminal (bash / sh / PowerShell); results open in a Batch run tab, grouped by output
+  zh-TW: 在各終端機中執行（支援 bash / sh / PowerShell），結果分組比對
+  ja: 各ターミナルで実行し（bash / sh / PowerShell 対応）、結果を出力ごとにまとめて比較します
+  ko: 각 터미널에서 실행하고(bash / sh / PowerShell 지원) 결과를 출력별로 묶어 비교합니다

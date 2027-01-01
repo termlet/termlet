@@ -392,6 +392,8 @@ pub struct TerminalPanel {
     sample_watchers: Rc<Cell<usize>>,
     /// 连接后识别出的系统（见 [`Self::detect_os`]）：快速连接只记在这里，保存的主机另写进主机
     detected_os: Option<RemoteOs>,
+    /// 上一次在终端中执行（`termrun`）识别出的 shell 类型，用于优先探测、减少切换重探；换传输或关闭会话时清空
+    detected_shell: Option<termlet_core::termrun::ShellKind>,
     _os_probe: Option<Task<()>>,
     /// 连上后执行一次的命令（主机工具“在新 Tab 中执行”）：代替登录后命令，重连后不再执行
     run_once: Option<String>,
@@ -691,6 +693,7 @@ impl TerminalPanel {
                 sample_watchers: Rc::default(),
                 proxy: None,
                 detected_os: None,
+                detected_shell: None,
                 _os_probe: None,
                 run_once: None,
                 run_done: Default::default(),
@@ -1990,9 +1993,11 @@ impl TerminalPanel {
 
     /// 把会话接到终端视图上：第一次时创建视图，重连时接到原来的视图（旧的传输随之关闭）。
     fn attach(&mut self, io: TerminalIo, window: &mut Window, cx: &mut Context<Self>) {
+        self.transport = Some(io.input.clone());
         if let Some(view) = &self.view {
             // 换了传输（强制重连、重新启动）：进行中的那次执行写的是旧的传输，按“已关闭”结束
             self.run_closed = None;
+            self.detected_shell = None;
             view.update(cx, |view, cx| view.attach(io, cx));
             self.auto_record(window, cx);
             return;
@@ -2353,6 +2358,30 @@ impl TerminalPanel {
         cx.background_spawn(async move { task.await.map_err(RunError::Terminal) })
     }
 
+    /// 为 [`termlet_core::termrun::TermRun`] 推断应优先探测哪种 shell：
+    /// 1. 光标所在行像 PowerShell 提示符（如 `PS C:\...>`）时直接优先 PowerShell；
+    /// 2. 否则沿用本终端上次成功识别并缓存的类型；
+    /// 3. 首次未知且主机系统已识别为 Windows 时优先 PowerShell；
+    /// 4. 其余先探 POSIX（不匹配时 `TermRun` 仍会自动回退）。
+    fn shell_hint(&self, cx: &App) -> Option<termlet_core::termrun::ShellKind> {
+        use termlet_core::termrun::{ShellKind, looks_like_powershell_prompt};
+        if let Some(line) = self
+            .view
+            .as_ref()
+            .and_then(|view| view.read(cx).cursor_line())
+            && looks_like_powershell_prompt(&line)
+        {
+            return Some(ShellKind::PowerShell);
+        }
+        if let Some(kind) = self.detected_shell {
+            return Some(kind);
+        }
+        if self.remote_os() == Some(RemoteOs::Windows) {
+            return Some(ShellKind::PowerShell);
+        }
+        None
+    }
+
     /// 在这个终端中执行一条命令（见 [`termlet_core::termrun`]；撰写栏、`termlet exec --terminal`）：输出最多 `limit`
     /// 字节，`canceled` 完成时向终端发送 Ctrl+C。没有连接、全屏程序中、正在传输文件、已有一次执行时返回“忙”。
     pub fn run_in_terminal(
@@ -2373,11 +2402,13 @@ impl TerminalPanel {
         {
             return Task::ready(Err(TerminalError::Busy));
         }
-        tracing::debug!(session = %self.name, limit, "在终端中执行一条命令");
-        let run = TermRun::new(limit);
+        let hint = self.shell_hint(cx);
+        tracing::debug!(session = %self.name, limit, ?hint, "在终端中执行一条命令");
+        let run = TermRun::with_hint(limit, hint);
         self.tap.set_run(Some(run.clone()));
         let (closed_tx, closed_rx) = async_channel::bounded::<()>(1);
         self.run_closed = Some(closed_tx);
+        let run_for_shell = run.clone();
         let job = run.execute(
             move |bytes| {
                 transport.write(bytes);
@@ -2392,10 +2423,15 @@ impl TerminalPanel {
         );
         cx.spawn(async move |this, cx| {
             let result = job.await;
+            let detected = run_for_shell.shell();
             let _ = this.update(cx, |this, _| {
+                if let Some(shell) = detected {
+                    this.detected_shell = Some(shell);
+                }
                 match &result {
                     Ok(output) => tracing::debug!(
                         session = %this.name,
+                        ?detected,
                         exit_code = ?output.exit_code,
                         bytes = output.output.len(),
                         "在终端中执行完成"
@@ -3085,6 +3121,7 @@ impl TerminalPanel {
         self.last_monitor = None;
         self._startup = None;
         self.run_closed = None;
+        self.detected_shell = None;
         self.password_prompt = false;
         // 串口强制重连：旧的会话结束了，端口已释放，现在重新打开
         if std::mem::take(&mut self.reopen_after_close) {
@@ -5667,6 +5704,117 @@ mod tests {
         cx.simulate_window_visibility_change(w2, WindowVisibility::Visible);
         cx.run_until_parked();
         assert!(cx.update(|cx| panel.read(cx).pings_now() && panel.read(cx).samples_now()));
+
+        cx.update(|cx| panel.read(cx).end_session(cx));
+    }
+
+    // shell_hint 按光标行提示符 > 上次缓存 > 已识别 Windows 系统推断；在 Windows 上用真实 PowerShell 终端跑通 run_in_terminal
+    #[gpui_kit::test]
+    fn shell_hint_and_run_in_terminal_support_powershell(cx: &mut gpui_kit::TestAppContext) {
+        use termlet_core::termrun::ShellKind;
+
+        cx.executor().allow_parking();
+        let handle = crate::testkit::open_workspace(cx);
+        let panel = cx
+            .update_window(handle, |_, window, cx| {
+                let workspace = Workspace::in_window(window, cx).expect("主窗口");
+                workspace.update(cx, |w, cx| {
+                    let profile = termlet_core::localshell::Profile::custom(
+                        &termlet_core::model::LocalShell {
+                            id: "custom-ps-test".into(),
+                            name: "PowerShell".into(),
+                            command: if cfg!(windows) {
+                                "powershell.exe -NoLogo -NoProfile".into()
+                            } else {
+                                "/bin/sh".into()
+                            },
+                            dir: String::new(),
+                            env: Default::default(),
+                        },
+                    );
+                    w.open_terminal("PS".into(), Session::Local { profile }, window, cx);
+                });
+                workspace.read(cx).live_terminals().pop().expect("终端")
+            })
+            .unwrap();
+        poll_until(cx, "本地终端启动", |cx| {
+            cx.update(|cx| panel.read(cx).view.is_some())
+        });
+
+        // 缓存与已识别 OS 提示（非 PowerShell 提示符时走 detected_shell / detected_os）
+        #[cfg(not(windows))]
+        {
+            assert_eq!(cx.update(|cx| panel.read(cx).shell_hint(cx)), None);
+            cx.update(|cx| {
+                panel.update(cx, |p, _| p.detected_os = Some(RemoteOs::Windows));
+            });
+            assert_eq!(
+                cx.update(|cx| panel.read(cx).shell_hint(cx)),
+                Some(ShellKind::PowerShell)
+            );
+            cx.update(|cx| {
+                panel.update(cx, |p, _| p.detected_shell = Some(ShellKind::Posix));
+            });
+            assert_eq!(
+                cx.update(|cx| panel.read(cx).shell_hint(cx)),
+                Some(ShellKind::Posix)
+            );
+        }
+
+        // Windows 上等真实 PowerShell 提示符出现，验证 cursor_line 命中 PowerShell 并通过 TerminalPanel::run_in_terminal 执行
+        #[cfg(windows)]
+        {
+            poll_until(cx, "PowerShell 提示符就绪", |cx| {
+                cx.update(|cx| {
+                    panel
+                        .read(cx)
+                        .view
+                        .as_ref()
+                        .and_then(|v| v.read(cx).cursor_line())
+                        .is_some_and(|line| {
+                            termlet_core::termrun::looks_like_powershell_prompt(&line)
+                        })
+                })
+            });
+            assert_eq!(
+                cx.update(|cx| panel.read(cx).shell_hint(cx)),
+                Some(ShellKind::PowerShell)
+            );
+            let done = Arc::new(std::sync::Mutex::new(None));
+            let done_for_task = done.clone();
+            cx.update(|cx| {
+                let task = panel.update(cx, |p, cx| {
+                    p.run_in_terminal(
+                        "Write-Output 'desktop_ps_ok'".into(),
+                        65536,
+                        std::future::pending(),
+                        cx,
+                    )
+                });
+                cx.spawn(async move |_| {
+                    *done_for_task.lock().unwrap() = Some(task.await);
+                })
+                .detach();
+            });
+            poll_until(cx, "桌面端 PowerShell 执行完成", |_| {
+                done.lock().unwrap().is_some()
+            });
+            let output = done
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .expect("桌面端 PowerShell 执行应成功");
+            assert_eq!(output.exit_code, 0);
+            assert!(
+                output.output.contains("desktop_ps_ok"),
+                "输出应含命令结果：{output:?}"
+            );
+            assert_eq!(
+                cx.update(|cx| panel.read(cx).detected_shell),
+                Some(ShellKind::PowerShell)
+            );
+        }
 
         cx.update(|cx| panel.read(cx).end_session(cx));
     }

@@ -43,6 +43,7 @@ impl Fake {
                     port: 22,
                     username: "deploy".into(),
                     protocol: "SSH".into(),
+                    terminal_only: false,
                 }]),
                 Request::Exec(_) => Response::Exec(ExecResponse {
                     exit_code: 0,
@@ -52,6 +53,7 @@ impl Fake {
                     duration_ms: 20,
                     approval_wait_ms: None,
                     expiring_certificates: Vec::new(),
+                    terminal: false,
                 }),
                 _ => Response::Ok,
             })

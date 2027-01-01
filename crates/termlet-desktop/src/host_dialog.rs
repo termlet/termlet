@@ -303,6 +303,35 @@ enum JumpChoice {
     Via(HostId),
 }
 
+/// AI 工具与脚本访问这台主机的方式（勾选“允许 AI 工具与脚本使用这台主机”后可见）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CliMode {
+    /// 新建 SSH 连接，使用主机的登录凭据
+    Default,
+    /// 新建 SSH 连接，使用单独的低权限凭据
+    Separate,
+    /// 仅在已打开的终端中执行，绝不新建 SSH 连接
+    TerminalOnly,
+}
+
+impl CliMode {
+    const ALL: [Self; 3] = [Self::Default, Self::Separate, Self::TerminalOnly];
+
+    fn from_access(cli: &CliAccess) -> Self {
+        if cli.terminal_only {
+            Self::TerminalOnly
+        } else if cli.credential.is_some() {
+            Self::Separate
+        } else {
+            Self::Default
+        }
+    }
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|&m| m == self).unwrap_or(0)
+    }
+}
+
 /// 测试连接的结果最高多少（rem）：更长时在框内滚动。
 const TEST_RESULT_MAX_HEIGHT: f32 = 7.5;
 
@@ -395,7 +424,7 @@ struct HostForm {
     /// 检测到的串口；`None` 为还没有检测
     ports: Option<Vec<PortInfo>>,
     cli_allowed: bool,
-    cli_separate: bool,
+    cli_mode: CliMode,
     cli_username: Entity<InputState>,
     cli_password_auth: bool,
     cli_password: Entity<InputState>,
@@ -809,7 +838,7 @@ impl HostForm {
             flow_control,
             ports: None,
             cli_allowed: h.cli.allowed,
-            cli_separate: cli_credential.is_some(),
+            cli_mode: CliMode::from_access(&h.cli),
             cli_username,
             cli_password_auth,
             cli_password,
@@ -1239,10 +1268,11 @@ impl HostForm {
         host.terminal.tmux = self.tmux;
         host.terminal.record = self.record;
 
-        // 命令行工具：没有允许时不动专用凭据（关掉后再打开还在）
+        // 命令行工具：没有允许时不动已选方式与专用凭据（关掉后再打开还在）
         host.cli.allowed = self.cli_allowed;
         if self.cli_allowed {
-            if self.cli_separate {
+            host.cli.terminal_only = self.cli_mode == CliMode::TerminalOnly;
+            if self.cli_mode == CliMode::Separate {
                 let auth = if self.cli_password_auth {
                     secrets.cli_password = secret_edit(&secret(&self.cli_password));
                     secrets.cli_private_key = clear_if(self.saved.cli_private_key);
@@ -1284,6 +1314,7 @@ impl HostForm {
         } else {
             host.cli = CliAccess {
                 allowed: false,
+                terminal_only: self.original.cli.terminal_only,
                 credential: self.original.cli.credential.clone(),
             };
         }
@@ -1692,10 +1723,10 @@ impl HostForm {
                     }
             }
             Page::Other => {
-                // “AI 与自动化”一节：与新建主机的默认不同、或设了单独的凭据时才算
+                // “AI 与自动化”一节：与新建主机的默认不同、或选了非默认访问方式时才算
                 let cli = self.protocol == Protocol::Ssh
                     && (self.cli_allowed != CliAccess::default().allowed
-                        || (self.cli_allowed && self.cli_separate));
+                        || (self.cli_allowed && self.cli_mode != CliMode::Default));
                 self.favorite
                     || cli
                     || !self.tags.read(cx).value().trim().is_empty()
@@ -2512,7 +2543,7 @@ impl HostForm {
         })
     }
 
-    /// “其他”页最后的“AI 与自动化”一节（SSH）：允许 AI 工具与脚本使用这台主机，以及它们单独的凭据。
+    /// “其他”页最后的“AI 与自动化”一节（SSH）：允许 AI 工具与脚本使用这台主机，以及它们的访问方式。
     fn cli_fields(&mut self, form: Form, cx: &mut Context<Self>) -> Form {
         let mut form = form.child(self.checkbox(
             "host-cli",
@@ -2523,16 +2554,32 @@ impl HostForm {
             cx,
         ));
         if self.cli_allowed {
-            form = form.child(self.checkbox(
-                "host-cli-separate",
-                t!("host.cli.separate"),
-                t!("host.cli.separate_hint"),
-                self.cli_separate,
-                |this| &mut this.cli_separate,
-                cx,
-            ));
+            let mode = crate::radio::vertical("host-cli-mode")
+                .children(crate::radio::indexed([
+                    t!("host.cli.mode_default"),
+                    t!("host.cli.mode_separate"),
+                    t!("host.cli.mode_terminal_only"),
+                ]))
+                .selected_index(Some(self.cli_mode.index()))
+                .on_change(cx.listener(|this, ix: &usize, _, cx| {
+                    if let Some(&mode) = CliMode::ALL.get(*ix) {
+                        this.cli_mode = mode;
+                        cx.notify();
+                    }
+                }));
+            let hint = match self.cli_mode {
+                CliMode::Default => t!("host.cli.mode_default_hint"),
+                CliMode::Separate => t!("host.cli.separate_hint"),
+                CliMode::TerminalOnly => t!("host.cli.mode_terminal_only_hint"),
+            };
+            form = form.child(
+                field()
+                    .label(t!("host.cli.mode"))
+                    .description(prose(hint))
+                    .child(mode),
+            );
         }
-        if self.cli_allowed && self.cli_separate {
+        if self.cli_allowed && self.cli_mode == CliMode::Separate {
             let radio = RadioGroup::horizontal("host-cli-auth")
                 .children(crate::radio::indexed([
                     t!("host.auth.password"),
@@ -3379,14 +3426,75 @@ mod tests {
             window.click("host-cli", cx);
             window.render_frame(cx);
             assert!(lit(window), "允许 AI 工具与脚本使用");
-            window.click("host-cli-separate", cx);
+            window.scroll("host-page", ScrollDelta::Lines(point(0., -20.)), cx);
+            window.render_frame(cx);
+            window.within("host-cli-mode").click(1usize, cx);
             window.render_frame(cx);
             assert!(lit(window), "设了单独的凭据");
+            window.within("host-cli-mode").click(2usize, cx);
+            window.render_frame(cx);
+            assert!(lit(window), "仅在已有终端中执行");
+            window.scroll("host-page", ScrollDelta::Lines(point(0., 20.)), cx);
+            window.render_frame(cx);
             window.click("host-cli", cx);
             window.render_frame(cx);
             assert!(!lit(window), "不允许");
         })
         .unwrap();
+    }
+
+    // 主机对话框可以保存“仅在已有终端中执行”，重新打开编辑时选中对应单选项，且清掉之前保存的 CLI 专用凭据
+    #[gpui_kit::test]
+    fn cli_mode_terminal_only_persists_and_clears_separate_credential(cx: &mut TestAppContext) {
+        use termlet_core::model::{CliAccess, CliAuth, CliCredential, Host};
+        use termlet_core::store::Position;
+
+        use crate::app_state::AppState;
+
+        let handle = open_workspace(cx);
+        let host_id = cx.update(|cx| {
+            AppState::store(cx)
+                .create(
+                    Host {
+                        name: "yubikey".into(),
+                        address: "10.0.0.9".into(),
+                        username: "ops".into(),
+                        cli: CliAccess {
+                            allowed: true,
+                            terminal_only: false,
+                            credential: Some(CliCredential {
+                                username: "ro".into(),
+                                auth: CliAuth::Password,
+                            }),
+                        },
+                        ..Default::default()
+                    },
+                    None,
+                    Position::Last,
+                )
+                .unwrap()
+        });
+        cx.update_window(handle, |_, window, cx| {
+            super::open_edit(host_id.clone(), window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("host-pages-3", cx);
+            window.render_frame(cx);
+            window.scroll("host-page", ScrollDelta::Lines(point(0., -20.)), cx);
+            window.render_frame(cx);
+            window.within("host-cli-mode").click(2usize, cx);
+            window.render_frame(cx);
+            window.click("host-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let saved = cx.update(|cx| AppState::store(cx).get::<Host>(&host_id).unwrap().doc);
+        assert!(saved.cli.allowed);
+        assert!(saved.cli.terminal_only);
+        assert!(saved.cli.credential.is_none());
     }
 
     // 私钥是一个下拉：密钥库中有密钥时默认选第一把；选“粘贴私钥内容”后出现内容与证书，选“私钥文件”后出现路径

@@ -647,18 +647,48 @@ host.cli.allow_hint:
   zh-TW: 可透過 termlet 指令或 MCP 執行指令、傳檔案，都會記錄。
   ja: termlet コマンドや MCP を通じてコマンドの実行やファイル転送ができ、すべて記録されます。
   ko: termlet 명령이나 MCP로 명령 실행과 파일 전송을 할 수 있으며 모두 기록됩니다.
-host.cli.separate:
-  zh-CN: AI 工具与脚本使用单独的凭据
-  en: Use a separate credential for AI tools and scripts
-  zh-TW: AI 工具與指令碼使用單獨的認證資訊
-  ja: AI ツールとスクリプトには別の認証情報を使用
-  ko: AI 도구와 스크립트에 별도의 자격 증명 사용
+host.cli.mode:
+  zh-CN: 访问方式
+  en: Access mode
+  zh-TW: 存取方式
+  ja: アクセス方法
+  ko: 액세스 방식
+host.cli.mode_default:
+  zh-CN: 默认（新建 SSH 连接，使用主机凭据）
+  en: Default (new SSH connection with host credential)
+  zh-TW: 預設（新建 SSH 連線，使用主機認證資訊）
+  ja: デフォルト（ホストの認証情報で新規 SSH 接続）
+  ko: 기본값(호스트 자격 증명으로 새 SSH 연결)
+host.cli.mode_default_hint:
+  zh-CN: 每次新建 SSH 连接，使用主机的登录凭据，不打扰已打开的终端。
+  en: Opens a new SSH connection using the host's login credential without disturbing open terminals.
+  zh-TW: 每次新建 SSH 連線，使用主機的登入認證資訊，不打擾已開啟的終端機。
+  ja: ホストのログイン認証情報で毎回新しい SSH 接続を開き、開いているターミナルを妨げません。
+  ko: 호스트의 로그인 자격 증명으로 매번 새 SSH 연결을 열어 열려 있는 터미널을 방해하지 않습니다.
+host.cli.mode_separate:
+  zh-CN: 使用单独的凭据
+  en: Use a separate credential
+  zh-TW: 使用單獨的認證資訊
+  ja: 別の認証情報を使用
+  ko: 별도의 자격 증명 사용
 host.cli.separate_hint:
   zh-CN: 推荐使用服务器上的低权限账号，真正限制 AI 工具能做什么的是服务器端的权限。
   en: A low-privilege server account is recommended. Server-side permissions are what really limit AI tools.
   zh-TW: 建議使用伺服器上的低權限帳號，真正限制 AI 工具能做什麼的是伺服器端的權限。
   ja: サーバー上の権限の低いアカウントをおすすめします。AI ツールにできることを実際に制限するのはサーバー側の権限です。
   ko: 서버의 권한이 낮은 계정을 사용하는 것이 좋습니다. AI 도구가 할 수 있는 일을 실제로 제한하는 것은 서버 측 권한입니다.
+host.cli.mode_terminal_only:
+  zh-CN: 仅在已有终端中执行
+  en: Existing terminal only
+  zh-TW: 僅在已開啟的終端機中執行
+  ja: 開いているターミナルでのみ実行
+  ko: 열려 있는 터미널에서만 실행
+host.cli.mode_terminal_only_hint:
+  zh-CN: 不新建 SSH 连接，命令在已有终端可见执行；不支持批量执行与传文件。
+  en: Never opens a new SSH connection; commands run visibly in an open terminal. Batch runs and file transfers are disabled.
+  zh-TW: 不新建 SSH 連線，指令在已開啟的終端機中可見執行；不支援批次執行與傳檔案。
+  ja: 新しい SSH 接続を開かず、開いているターミナルで見える形で実行します。一括実行とファイル転送は利用できません。
+  ko: 새 SSH 연결을 열지 않고 열려 있는 터미널에서 보이게 실행합니다. 일괄 실행과 파일 전송은 사용할 수 없습니다.
 host.cli.username_placeholder:
   zh-CN: 留空则使用主机的用户名
   en: Defaults to the host's user name
