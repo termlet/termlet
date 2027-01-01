@@ -8483,7 +8483,7 @@ dependencies = [
 
 [[package]]
 name = "termlet-cli"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "libc",
  "serde",
@@ -8501,7 +8501,7 @@ dependencies = [
 
 [[package]]
 name = "termlet-core"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -8568,7 +8568,7 @@ dependencies = [
 
 [[package]]
 name = "termlet-desktop"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "async-channel",
  "embed-resource",
@@ -8592,14 +8592,14 @@ dependencies = [
 
 [[package]]
 name = "termlet-io"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "async-channel",
 ]
 
 [[package]]
 name = "termlet-mcp"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -8608,7 +8608,7 @@ dependencies = [
 
 [[package]]
 name = "termlet-proto"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "dirs 7.0.0",
  "libc",
@@ -8622,7 +8622,7 @@ dependencies = [
 
 [[package]]
 name = "termlet-terminal"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "alacritty_terminal",
  "async-channel",

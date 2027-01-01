@@ -4,7 +4,7 @@
 
 This file lists the changes you will notice in each version, newest first. Versions follow [Semantic Versioning](https://semver.org/): before 1.0, a minor version bump (0.x) may bring incompatible changes, which are noted in that version. Each version's heading gives the version number and release date (changes not yet released go into a section marked "unreleased" at the top, which gets its date on release), and its changes are grouped into Added, Changed, Fixed and Security (empty groups are left out; the first version is summarized by area instead). Any change to the anonymous usage statistics collected is noted in the version that makes it. For downloading and installing, see [Installation](README.en.md#installation) in the README.
 
-## 0.3.13 (unreleased)
+## 0.3.13 (2027-01-01)
 
 ### Added
 
@@ -14,7 +14,6 @@ This file lists the changes you will notice in each version, newest first. Versi
 ### Changed
 
 - `termlet exec --terminal`, MCP `run_command` (`terminal: true` or "Existing terminal only" hosts), and the Compose bar's "Run & compare" now natively support PowerShell sessions (Windows PowerShell 5.1 and PowerShell 7+, issue #24): shell probing uses prompt/cache/OS hints to avoid noise, uses ConPTY-safe dynamic sentinels and UTF-8 Base64 dot-sourcing in the current session to preserve working directory, environment variables, and elevation, and accurately reports `$LASTEXITCODE`, `$?`, and thrown exception exit codes.
-
 - Refined the visual hierarchy and interaction states across all 12 Settings pages: soft canvas background with rounded grouped cards and horizontal label-and-control rows, consistent switches, compact segmented controls, "This computer only" badges, and input unit suffixes; the left navigation marks unsaved pages with a blue dot, the bottom save bar distinguishes idle and dirty states, page headers offer "Reset this page" when applicable, and Colors & Highlights includes a "User guide" link.
 - Also pause terminal status-bar latency probes, host resource sampling, and recording-clock refreshes while the window is unfocused in the background or covered by other windows (a popped-out Host Overview still samples when visible), and skip unnecessary redraws when the visible status-bar readout and sparkline are unchanged and no overview panel is open, further reducing background wakeups and graphics memory spikes (issue #23).
 - Updated the bundled Microsoft ConPTY on Windows to `1.25.261218001` (Windows Terminal v1.25.3521.0).
