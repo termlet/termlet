@@ -18,7 +18,7 @@ This file lists the changes you will notice in each version, newest first. Versi
 
 ### Fixed
 
-- When confirming "Overwrite" for a mixed batch upload on desktop, overwrite authorization now applies only to the conflicting files listed in the confirmation dialog while the remaining files keep overwrite disabled, preventing newly created remote files from being overwritten during confirmation; retrying a single-file upload that initially allowed overwrite also no longer skips publishing when an older equal-size same-second target exists.
+- When confirming "Overwrite" for a mixed batch upload on desktop, overwrite authorization now applies only to the conflicting files listed in the confirmation dialog while the remaining files keep overwrite disabled, preventing newly created remote files from being overwritten during confirmation; retrying a file or directory upload that initially allowed overwrite also no longer skips unpublished files when an older equal-size same-second target exists.
 - SCP-mode uploads now use a fresh random temporary filename on every attempt and explicitly reject an existing remote directory target on commit, preventing leftover hard links from modifying archived files or moving temporary files into a directory.
 - Usage-statistics check tasks queued right before turning off anonymous usage statistics now abort after disabling instead of sending a request or recreating the local state file.
 - Bracketed IPv6 host addresses consistently (such as `[::1]:2222` instead of `::1:2222`) across SSH and proxy connection errors, authentication prompts, the Host Fingerprints page, the Deploy Public Key dialog, and CLI host-key errors.

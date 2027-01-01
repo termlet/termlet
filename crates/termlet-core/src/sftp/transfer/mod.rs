@@ -330,9 +330,8 @@ pub(crate) struct TransferInner {
     clearing: bool,
     /// 上一次运行因远程已存在同名项（没有同意覆盖）而失败，还没写入任何内容：继续前重新检查
     pub conflict: bool,
-    /// 用户在冲突后明确点击了“覆盖”：本次（含后续中途断线自动重连）不得把尚未由本任务写入的等长同时间远端旧文件当成已完成而跳过
-    pub replace_confirmed: bool,
-    /// 目录上传中本任务已成功提交的远端路径（仅 `is_dir` 使用）：断线重连时据此区分本任务已完成项与外部新建的冲突项
+    /// 目录上传中本任务已成功提交的远端路径（仅 `is_dir` 使用）：续传或重连时只跳过本任务已成功提交过的子文件，
+    /// 避免把尚未提交的等长同秒旧目标或外部新建文件误判为已完成
     uploaded: HashSet<String>,
     /// 已从列表中移除（清除、超出保留条数、自动清除），不能再继续
     removed: bool,
@@ -406,7 +405,6 @@ impl Transfer {
                 part: None,
                 clearing: false,
                 conflict: false,
-                replace_confirmed: false,
                 uploaded: HashSet::new(),
                 removed: false,
                 orphan: false,
@@ -501,20 +499,13 @@ impl Transfer {
     }
 
     /// 上传一个文件时遵循的策略：`(overwrite, skip_same)`。
-    /// - 仅目录传输（`self.is_dir`）的续传按大小与修改时间跳过已完成文件；单文件任务从未提交成功，重试时绝不跳过；
-    /// - 未授权覆盖时，目录续传仅跳过本任务自己在 earlier run 已提交的文件，绝不跳过外部新建的同名文件；
-    /// - 冲突后刚确认覆盖（`replace_confirmed`）时，目录续传仅跳过确认后本任务自己已提交的文件，不把旧目标按等长同时间误跳过；
-    /// - 初始就允许覆盖的普通目录续传照旧按大小与修改时间跳过已完成文件。
+    /// 仅当目录传输正在续传且本任务在先前执行中已经成功提交过该路径时，才允许按大小与修改时间跳过：
+    /// - 单文件任务从未提交成功，重试时绝不跳过；
+    /// - 目录上传（无论初始允许覆盖、未授权覆盖还是冲突后再确认覆盖）对尚未成功提交的子文件绝不按元数据误跳过，
+    ///   对本任务已成功交付的子文件照常保留续传跳过优化。
     pub(crate) fn upload_policy(&self, remote: &str, resume: bool) -> (bool, bool) {
         let s = self.lock();
-        let already = s.uploaded.contains(remote);
-        let skip_same = self.is_dir
-            && resume
-            && if s.overwrite {
-                !s.replace_confirmed || already
-            } else {
-                already
-            };
+        let skip_same = self.is_dir && resume && s.uploaded.contains(remote);
         (s.overwrite, skip_same)
     }
 
@@ -636,9 +627,6 @@ impl Transfer {
             return Err(Rejection::NotResumable.into());
         }
         if overwrite && self.direction == Direction::Upload {
-            if s.conflict {
-                s.replace_confirmed = true;
-            }
             s.overwrite = true;
         }
         s.phase = Phase::Queued;

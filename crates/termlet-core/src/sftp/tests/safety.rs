@@ -1682,3 +1682,42 @@ fn split_overwrite_preserves_unconfirmed_concurrent_file() {
         m.close_all().await;
     });
 }
+
+// 复核补充（P2）：初始已同意覆盖的目录上传，若子文件首次提交失败，重试时即使远端旧目标等长同秒也不得跳过，必须发布新内容
+#[test]
+fn initial_overwrite_directory_retry_must_publish() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("tree");
+        std::fs::create_dir(&dir).unwrap();
+        fs.mkdir("/tree");
+        let path = dir.join("same.txt");
+        std::fs::write(&path, b"AAA").unwrap();
+        fs.put("/tree/same.txt", b"BBB");
+        let stamp = crate::sftp::transfer::upload::local_mtime(&std::fs::metadata(&path).unwrap());
+        fs.set_mtime("/tree/same.txt", stamp as u32);
+        fs.fail_rename(
+            Some(StatusCode::PermissionDenied),
+            Some(StatusCode::Failure),
+        );
+
+        let id = m.upload(&s, up(&dir, true)).await.unwrap()[0].id.clone();
+        let first = wait_finished(&m, &id).await;
+        assert_eq!(first.state, TransferState::Failed);
+        assert_eq!(fs.read("/tree/same.txt").unwrap(), b"BBB");
+
+        fs.fail_rename(None, None);
+        m.resume(&id, ResumeOptions::default()).unwrap();
+        let second = wait_finished(&m, &id).await;
+        assert_eq!(second.state, TransferState::Done);
+        let content = fs.read("/tree/same.txt").unwrap();
+        m.close_all().await;
+        assert_eq!(
+            content, b"AAA",
+            "目录子文件重试完成后目标内容必须替换为新文件"
+        );
+    });
+}
