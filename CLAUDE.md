@@ -36,6 +36,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/post-input.ps1 -Proc
                                                    # 两个脚本按进程名找时取第一个有窗口的：用户开着自己的 Termlet、或同时开着几个测试实例时，改用 -Pid <进程号>
                                                    # （代替 -Process），免得截错、投错窗口；Git Bash 中直接 `程序 &` 启动的，进程号是 `cat /proc/$!/winpid`
 cargo test -p termlet-terminal --release throughput -- --ignored --nocapture   # 终端解析吞吐
+node scripts/metrics.mjs deps                      # 对比 Cargo.lock 依赖规模与多版本重复（vs 上一个标签）
+node scripts/metrics.mjs size --tag v0.3.12        # 对比发版安装包体积与依赖变化（也支持 --dir <发版目录> 或 --bins）
+node scripts/metrics.mjs perf --save-baseline      # 跑终端发布基准并与本机基线对比（超阈值提醒）
 TERMLET_TEST_SSH=127.0.0.1:2222 cargo test -p termlet-core --release --lib sftp::tests::bench -- --ignored --nocapture --test-threads 1
                                                    # SFTP / SCP / 命令行传输的吞吐（同一文件连续传 5 次，打印每次的 MB/s；TERMLET_BENCH_MB 等见 bench.rs）
 node scripts/release.mjs conpty --beside-tests -- -p termlet-core --lib && TERMLET_TEST_CONPTY=1 cargo test -p termlet-core --lib localpty

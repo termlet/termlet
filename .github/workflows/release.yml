@@ -461,6 +461,11 @@ jobs:
             --digest "windows-x64=$DIGEST_WINDOWS_X64" --digest "windows-arm64=$DIGEST_WINDOWS_ARM64" \
             --digest "linux-x64=$DIGEST_LINUX_X64" --digest "linux-arm64=$DIGEST_LINUX_ARM64" \
             --digest "macos-arm64=$DIGEST_MACOS_ARM64" --digest "macos-x64=$DIGEST_MACOS_X64"
+      - name: 体积与依赖对比
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/metrics.mjs size --dir "$RUNNER_TEMP/release" --summary
       - name: 签名
         env:
           UPDATE_KEY_JSON: ${{ secrets.TERMLET_UPDATE_KEY_JSON }}
