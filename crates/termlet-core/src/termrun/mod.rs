@@ -620,7 +620,7 @@ mod tests {
             }
         );
         let input = shell.input();
-        assert!(input.starts_with("\x15 printf"), "{input:?}");
+        assert!(input.starts_with("\x15 if :; then printf"), "{input:?}");
         assert!(input.contains(r"echo \042it\047s 100\045\042"), "{input:?}");
 
         // 输出截断

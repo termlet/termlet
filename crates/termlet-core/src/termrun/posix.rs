@@ -45,9 +45,11 @@ pub(super) fn parse_end(rest: &[u8]) -> EndMatch {
     EndMatch::Complete(code)
 }
 
-/// 探测行：先清掉输入行中可能残留的内容（Ctrl+U），再以空格开头避免进历史。
+/// 探测行：先清掉输入行中可能残留的内容（Ctrl+U），再以空格开头避免进历史；
+/// 用 POSIX 标准 `if :; then ...; fi` 包一层：POSIX shell 零开销执行，而 PowerShell 5.1 / 7+
+/// 在解析期立即报 `ParserError` 触发快速回退，避免触发慢速模块自动扫描或误执行 PATH 里的 `printf.exe`。
 pub(super) fn probe_line(nonce: &str) -> String {
-    format!("\x15 printf '\\033]6973;P;{nonce};%d\\007' $((1+1))\r")
+    format!("\x15 if :; then printf '\\033]6973;P;{nonce};%d\\007' $((1+1)); fi\r")
 }
 
 /// 执行行；`command` 是按终端的编码编码后的字节。
