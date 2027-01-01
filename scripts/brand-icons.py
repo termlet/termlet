@@ -75,7 +75,7 @@ ICONS = {
     # 主机工具与命令行审批框
     'claude': ('Claude', '审批框：Claude Code'),
     'docker': ('Docker', '主机工具：Docker 页'),
-    'googlegemini': ('GoogleGemini', '审批框：Gemini CLI'),
+    'googlegemini': ('GoogleGemini', '审批框：Antigravity'),
 }
 
 # 不写许可时按 Simple Icons 整体的 CC0；下面这些另有许可、可以收（在 LICENSE 中写明来源与许可）

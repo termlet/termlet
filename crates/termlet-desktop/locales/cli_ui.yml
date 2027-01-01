@@ -300,11 +300,11 @@ cli_ui.skill.readers:
   ja: ここを読み込むツールを検出しました：%{names}
   ko: "여기를 읽는 도구를 찾았습니다: %{names}"
 cli_ui.skill.readers_none:
-  zh-CN: Codex、Gemini CLI、Cursor 等读取这里
-  en: Read by Codex, Gemini CLI, Cursor and others
-  zh-TW: Codex、Gemini CLI、Cursor 等讀取這裡
-  ja: Codex、Gemini CLI、Cursor などがここを読み込みます
-  ko: Codex, Gemini CLI, Cursor 등이 여기를 읽습니다
+  zh-CN: Codex、Antigravity、Cursor 等读取这里
+  en: Read by Codex, Antigravity, Cursor and others
+  zh-TW: Codex、Antigravity、Cursor 等讀取這裡
+  ja: Codex、Antigravity、Cursor などがここを読み込みます
+  ko: Codex, Antigravity, Cursor 등이 여기를 읽습니다
 cli_ui.skill.not_detected:
   zh-CN: 这台电脑上还没有 %{tool}，也可以先安装
   en: "%{tool} isn't on this computer yet; you can still install"
@@ -509,18 +509,18 @@ cli_ui.mcp.where_vscode_note:
   zh-TW: 加到 ~/.copilot/mcp-config.json：
   ja: ~/.copilot/mcp-config.json に追加します：
   ko: "~/.copilot/mcp-config.json에 추가하세요:"
-cli_ui.mcp.where_gemini_note:
-  zh-CN: 在终端中运行（-s user 让所有项目都能用）：
-  en: "Run this in a terminal (-s user makes it available to every project):"
-  zh-TW: 在終端機中執行（-s user 讓所有專案都能用）：
-  ja: ターミナルで実行します（-s user ですべてのプロジェクトで使用可能）：
-  ko: "터미널에서 실행하세요(-s user로 모든 프로젝트에서 사용 가능):"
-cli_ui.mcp.where_gemini_file_note:
-  zh-CN: 或加到 ~/.gemini/settings.json：
-  en: "Or add it to ~/.gemini/settings.json:"
-  zh-TW: 或加到 ~/.gemini/settings.json：
-  ja: または、~/.gemini/settings.json に追加します：
-  ko: "또는 ~/.gemini/settings.json에 추가하세요:"
+cli_ui.mcp.where_antigravity_note:
+  zh-CN: 在终端中运行（写入全局配置，所有项目都能用）：
+  en: "Run this in a terminal (writes to the global config for every project):"
+  zh-TW: 在終端機中執行（寫入全域設定，所有專案都能用）：
+  ja: ターミナルで実行します（グローバル設定に書き込まれ、すべてのプロジェクトで使用可能）：
+  ko: "터미널에서 실행하세요(전역 구성에 기록되어 모든 프로젝트에서 사용 가능):"
+cli_ui.mcp.where_antigravity_file_note:
+  zh-CN: 或加到 ~/.gemini/config/mcp_config.json：
+  en: "Or add it to ~/.gemini/config/mcp_config.json:"
+  zh-TW: 或加到 ~/.gemini/config/mcp_config.json：
+  ja: または、~/.gemini/config/mcp_config.json に追加します：
+  ko: "또는 ~/.gemini/config/mcp_config.json에 추가하세요:"
 cli_ui.mcp.where_other_note:
   zh-CN: 多数 AI 工具认这种写法；逐项填写时命令填 command，参数填 mcp：
   en: "Most AI tools accept this format. If a tool asks for each field, the command is command and the argument is mcp:"

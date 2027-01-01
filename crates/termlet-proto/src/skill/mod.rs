@@ -1,5 +1,5 @@
 //! `termlet` 命令的 Agent Skill（SKILL.md）：随应用与命令行工具一起发布，可安装到通用目录 `~/.agents/skills`
-//! （Agent Skills 约定，Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode、Qwen Code、Kimi、Pi 等都读取）、
+//! （Agent Skills 约定，Codex、Antigravity、Cursor、GitHub Copilot、OpenCode、Qwen Code、Kimi、Pi 等都读取）、
 //! Claude Code 与 WorkBuddy 的 skills 目录（`<skills 目录>/termlet/SKILL.md`）。
 //!
 //! 是否已安装按文件内容与内置版本逐字比较：相同为已安装，不同为有更新，不存在为未安装。
@@ -126,31 +126,39 @@ pub fn status_of(path: &Path) -> Status {
     }
 }
 
-/// 读取通用目录的 AI 工具与判断它已安装的配置目录（相对用户主目录）。
-const GENERIC_READERS: &[(&str, &[&str])] = &[
-    ("Codex", &[".codex"]),
-    ("Gemini CLI", &[".gemini"]),
-    ("Cursor", &[".cursor"]),
-    ("GitHub Copilot", &[".copilot"]),
-    ("OpenCode", &[".config", "opencode"]),
-    ("Qwen Code", &[".qwen"]),
-    ("Kimi", &[".kimi"]),
-    ("Pi", &[".pi", "agent"]),
+/// 读取通用目录的 AI 工具与判断它已安装的配置目录（相对用户主目录，任一存在即视为已安装）。
+const GENERIC_READERS: &[(&str, &[&[&str]])] = &[
+    ("Codex", &[&[".codex"]]),
+    (
+        "Antigravity",
+        &[
+            &[".gemini", "antigravity"],
+            &[".gemini", "antigravity-cli"],
+            &[".gemini", "config"],
+        ],
+    ),
+    ("Cursor", &[&[".cursor"]]),
+    ("GitHub Copilot", &[&[".copilot"]]),
+    ("OpenCode", &[&[".config", "opencode"]]),
+    ("Qwen Code", &[&[".qwen"]]),
+    ("Kimi", &[&[".kimi"]]),
+    ("Pi", &[&[".pi", "agent"]]),
 ];
 
 /// 这台电脑上检测到的、会读取通用目录的 AI 工具（Codex 按 `CODEX_HOME` 判断）。
 fn readers(home: &Path, getenv: Getenv<'_>) -> Vec<String> {
     GENERIC_READERS
         .iter()
-        .filter(|(name, parts)| {
-            let dir = if *name == "Codex" {
-                config_dir(home, Agent::Codex, getenv)
-            } else {
+        .filter(|(name, candidates)| {
+            if *name == "Codex" {
+                return config_dir(home, Agent::Codex, getenv).exists();
+            }
+            candidates.iter().any(|parts| {
                 parts
                     .iter()
                     .fold(home.to_path_buf(), |p, part| p.join(part))
-            };
-            dir.exists()
+                    .exists()
+            })
         })
         .map(|(name, _)| name.to_string())
         .collect()
@@ -321,6 +329,7 @@ mod tests {
         for parts in [
             &[".claude"][..],
             &[".codex"],
+            &[".gemini"],
             &[".cursor"],
             &[".config", "opencode"],
             &[".pi", "agent"],
@@ -332,7 +341,14 @@ mod tests {
         }
         let list = targets(home, &no_env);
         assert!(list[0].detected);
+        // 仅有空的 ~/.gemini 不误判为 Antigravity；有其子目录（antigravity / antigravity-cli / config）时才计入
         assert_eq!(list[0].readers, ["Codex", "Cursor", "OpenCode", "Pi"]);
+        std::fs::create_dir_all(home.join(".gemini").join("antigravity-cli")).unwrap();
+        let list = targets(home, &no_env);
+        assert_eq!(
+            list[0].readers,
+            ["Codex", "Antigravity", "Cursor", "OpenCode", "Pi"]
+        );
         assert!(
             list[1].detected && !list[2].detected,
             "应检测到 Claude Code、未检测到 WorkBuddy"

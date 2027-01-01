@@ -1,5 +1,5 @@
 //! MCP 服务（`termlet mcp`）在 AI 工具中的配置：设置的「AI 与自动化」页按 AI 工具（Claude Code、Codex、Cursor、
-//! VS Code、Gemini CLI、Claude Desktop，以及通用的 JSON）给出配置片段。协议的分发与工具在 `termlet-mcp` 中，
+//! VS Code、Antigravity、Claude Desktop，以及通用的 JSON）给出配置片段。协议的分发与工具在 `termlet-mcp` 中，
 //! 两种传输共用：stdio 在命令行工具中（`termlet-cli` 的 `mcp` 模块），HTTP 由应用监听（`termlet-core` 的 `cli::http`）。
 
 /// 配置中的服务名（AI 工具中显示为 `termlet`，Claude Code 的工具名因此是 `mcp__termlet__…`）。
@@ -55,7 +55,7 @@ pub enum AiTool {
     Cursor,
     /// VS Code 的 GitHub Copilot（用户级的 `~/.copilot/mcp-config.json`）
     VsCode,
-    GeminiCli,
+    Antigravity,
     ClaudeDesktop,
     /// 其他 AI 工具：多数认的 `mcpServers` 写法
     Other,
@@ -94,7 +94,7 @@ impl AiTool {
         AiTool::Codex,
         AiTool::Cursor,
         AiTool::VsCode,
-        AiTool::GeminiCli,
+        AiTool::Antigravity,
         AiTool::ClaudeDesktop,
         AiTool::Other,
     ];
@@ -106,7 +106,7 @@ impl AiTool {
             AiTool::Codex => "codex",
             AiTool::Cursor => "cursor",
             AiTool::VsCode => "vscode",
-            AiTool::GeminiCli => "gemini-cli",
+            AiTool::Antigravity => "antigravity",
             AiTool::ClaudeDesktop => "claude-desktop",
             AiTool::Other => "other",
         }
@@ -119,7 +119,7 @@ impl AiTool {
             AiTool::Codex => "Codex",
             AiTool::Cursor => "Cursor",
             AiTool::VsCode => "VS Code (GitHub Copilot)",
-            AiTool::GeminiCli => "Gemini CLI",
+            AiTool::Antigravity => "Antigravity",
             AiTool::ClaudeDesktop => "Claude Desktop",
             AiTool::Other => return None,
         })
@@ -134,7 +134,7 @@ impl AiTool {
         }
     }
 
-    /// 标准输入输出。有 `mcp add` 命令的（Claude Code、Codex、Gemini CLI）另给配置文件的写法：Codex 推荐配置文件
+    /// 标准输入输出。有 `mcp add` 命令的（Claude Code、Codex、Antigravity）另给配置文件的写法：Codex 推荐配置文件
     /// （命令不能放宽超时），另两个推荐命令。Claude Code 的 `.mcp.json` 与 VS Code 写明 `"type": "stdio"`，VS Code
     /// 另写 `"tools": ["*"]`（文档的写法）。
     fn stdio(self, command: &str, windows: bool) -> Vec<Snippet> {
@@ -172,11 +172,9 @@ impl AiTool {
                 ("args", args()),
                 ("tools", serde_json::json!(["*"])),
             ]))],
-            // 不加 -s user 时写进当前项目
-            AiTool::GeminiCli => vec![
-                run(format!(
-                    "gemini mcp add -s user {SERVER_NAME} {word} {SUBCOMMAND}"
-                )),
+            // 默认写入全局的 ~/.gemini/config/mcp_config.json
+            AiTool::Antigravity => vec![
+                run(format!("agy mcp add {SERVER_NAME} -- {word} {SUBCOMMAND}")),
                 file(plain()),
             ],
             AiTool::Cursor | AiTool::ClaudeDesktop | AiTool::Other => vec![file(plain())],
@@ -184,14 +182,13 @@ impl AiTool {
     }
 
     /// HTTP：令牌放在 `Authorization: Bearer` 请求头中。带令牌的配置只写到用户级的文件（不进项目、不会被提交）：
-    /// Claude Code 只给 `--scope user` 的命令，Gemini CLI 的命令带 `-s user`。各家的写法：
+    /// Claude Code 只给 `--scope user` 的命令，Antigravity 的 `agy mcp add` 默认写进全局配置。各家的写法：
     ///
     /// - Claude Code：`claude mcp add --transport http … --header`；
     /// - Codex：`url` 与 `http_headers`（`codex mcp add` 只能从环境变量读令牌，不给命令）；
     /// - Cursor：`url` 与 `headers`，不写类型；
     /// - VS Code（Copilot）：`"type": "http"`，另写 `"tools": ["*"]`；
-    /// - Gemini CLI：`gemini mcp add --transport http -H`，配置文件写 `"type": "http"` 与 `url`（与命令写入的相同；
-    ///   旧写法 `httpUrl` 已标为弃用）；
+    /// - Antigravity：`agy mcp add --type http -H`，配置文件写 `serverUrl` 与 `headers`，不写类型；
     /// - 通用的 JSON：`"type": "http"`、`url`、`headers`；
     /// - Claude Desktop 没有：它的自定义连接器从 Anthropic 的服务器发起连接，连不到这台电脑上的地址。
     fn http(self, url: &str, token: &str, windows: bool) -> Vec<Snippet> {
@@ -225,11 +222,14 @@ impl AiTool {
                 ("headers", headers()),
                 ("tools", serde_json::json!(["*"])),
             ]))],
-            AiTool::GeminiCli => vec![
+            AiTool::Antigravity => vec![
                 run(format!(
-                    "gemini mcp add -s user --transport http -H {header} {SERVER_NAME} {address}"
+                    "agy mcp add --type http -H {header} {SERVER_NAME} {address}"
                 )),
-                file(typed()),
+                file(json_entry(&[
+                    ("serverUrl", url.into()),
+                    ("headers", headers()),
+                ])),
             ],
             AiTool::ClaudeDesktop => Vec::new(),
             AiTool::Other => vec![file(typed())],
@@ -370,7 +370,7 @@ mod tests {
         let local = stdio(WIN);
         assert_eq!(forms(AiTool::ClaudeCode, local), [Command, File]);
         assert_eq!(forms(AiTool::Codex, local), [File, Command]);
-        assert_eq!(forms(AiTool::GeminiCli, local), [Command, File]);
+        assert_eq!(forms(AiTool::Antigravity, local), [Command, File]);
         for tool in [
             AiTool::Cursor,
             AiTool::VsCode,
@@ -383,7 +383,7 @@ mod tests {
         let remote = http(TOKEN);
         assert_eq!(forms(AiTool::ClaudeCode, remote), [Command]);
         assert_eq!(forms(AiTool::Codex, remote), [File]);
-        assert_eq!(forms(AiTool::GeminiCli, remote), [Command, File]);
+        assert_eq!(forms(AiTool::Antigravity, remote), [Command, File]);
         assert!(forms(AiTool::ClaudeDesktop, remote).is_empty());
         for tool in [AiTool::Cursor, AiTool::VsCode, AiTool::Other] {
             assert_eq!(forms(tool, remote), [File], "{tool:?}");
@@ -400,7 +400,7 @@ mod tests {
         );
     }
 
-    // HTTP 的命令：Claude Code 写进用户级（--scope user），Gemini CLI 带 -s user；请求头按系统加引号
+    // HTTP 的命令：Claude Code 写进用户级（--scope user），Antigravity 写进全局配置；请求头按系统加引号
     #[test]
     fn http_commands() {
         assert_eq!(
@@ -416,29 +416,36 @@ mod tests {
             )
         );
         assert_eq!(
-            snippet(AiTool::GeminiCli, SnippetForm::Command, http(TOKEN), true),
-            format!(
-                "gemini mcp add -s user --transport http -H \"Authorization: Bearer {TOKEN}\" termlet {URL}"
-            )
+            snippet(AiTool::Antigravity, SnippetForm::Command, http(TOKEN), true),
+            format!("agy mcp add --type http -H \"Authorization: Bearer {TOKEN}\" termlet {URL}")
+        );
+        assert_eq!(
+            snippet(
+                AiTool::Antigravity,
+                SnippetForm::Command,
+                http(TOKEN),
+                false
+            ),
+            format!("agy mcp add --type http -H 'Authorization: Bearer {TOKEN}' termlet {URL}")
         );
     }
 
-    // HTTP 的 JSON：地址、Bearer 令牌（含要转义的字符）原样读回；各家的类型字段
+    // HTTP 的 JSON：地址、Bearer 令牌（含要转义的字符）原样读回；各家的地址与类型字段
     #[test]
     fn http_json() {
         for token in [TOKEN, MASKED, ODD_TOKEN] {
-            for (tool, kind) in [
-                (AiTool::Cursor, None),
-                (AiTool::VsCode, Some("http")),
-                (AiTool::GeminiCli, Some("http")),
-                (AiTool::Other, Some("http")),
+            for (tool, url_key, kind) in [
+                (AiTool::Cursor, "url", None),
+                (AiTool::VsCode, "url", Some("http")),
+                (AiTool::Antigravity, "serverUrl", None),
+                (AiTool::Other, "url", Some("http")),
             ] {
                 let text = snippet(tool, SnippetForm::File, http(token), cfg!(windows));
                 let value: serde_json::Value =
                     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{tool:?}：{e}\n{text}"));
                 assert_eq!(value.as_object().unwrap().len(), 1, "{text}");
                 let entry = &value["mcpServers"]["termlet"];
-                assert_eq!(entry["url"], URL);
+                assert_eq!(entry[url_key], URL, "{tool:?}");
                 assert_eq!(
                     entry["headers"],
                     serde_json::json!({ "Authorization": format!("Bearer {token}") })
@@ -584,19 +591,19 @@ mod tests {
         }
     }
 
-    // Gemini CLI：命令写进用户级（-s user），参数直接跟在命令后面；配置文件是 settings.json 的 mcpServers
+    // Antigravity：命令写进全局的 ~/.gemini/config/mcp_config.json；配置文件是其中的 mcpServers
     #[test]
-    fn gemini_cli_command_and_json() {
+    fn antigravity_command_and_json() {
         assert_eq!(
-            text(AiTool::GeminiCli, SnippetForm::Command, WIN, true),
-            format!("gemini mcp add -s user termlet {WIN} mcp")
+            text(AiTool::Antigravity, SnippetForm::Command, WIN, true),
+            format!("agy mcp add termlet -- {WIN} mcp")
         );
         assert_eq!(
-            text(AiTool::GeminiCli, SnippetForm::Command, MAC, false),
-            r"gemini mcp add -s user termlet '/Users/o'\''neil/Termlet.app/Contents/MacOS/bin/termlet' mcp"
+            text(AiTool::Antigravity, SnippetForm::Command, MAC, false),
+            r"agy mcp add termlet -- '/Users/o'\''neil/Termlet.app/Contents/MacOS/bin/termlet' mcp"
         );
         for path in [WIN, SPACED, MAC, ODD] {
-            let entry = &json(AiTool::GeminiCli, path)["mcpServers"]["termlet"];
+            let entry = &json(AiTool::Antigravity, path)["mcpServers"]["termlet"];
             assert_eq!(entry["command"], path);
             assert_eq!(entry["args"], serde_json::json!(["mcp"]));
         }

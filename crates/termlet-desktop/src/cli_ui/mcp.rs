@@ -131,8 +131,10 @@ fn where_text(tool: AiTool, form: SnippetForm, access: Access) -> SharedString {
         (Access::Stdio, AiTool::Codex, SnippetForm::Command) => {
             t!("cli_ui.mcp.where_codex_command_note")
         }
-        (_, AiTool::GeminiCli, SnippetForm::File) => t!("cli_ui.mcp.where_gemini_file_note"),
-        (_, AiTool::GeminiCli, SnippetForm::Command) => t!("cli_ui.mcp.where_gemini_note"),
+        (_, AiTool::Antigravity, SnippetForm::File) => {
+            t!("cli_ui.mcp.where_antigravity_file_note")
+        }
+        (_, AiTool::Antigravity, SnippetForm::Command) => t!("cli_ui.mcp.where_antigravity_note"),
         (Access::Stdio, AiTool::ClaudeCode, SnippetForm::File) => {
             t!("cli_ui.mcp.where_claude_code_file_note")
         }

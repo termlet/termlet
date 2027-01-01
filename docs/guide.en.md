@@ -1829,7 +1829,7 @@ termlet version
 ### Agent Skill
 
 - Under Settings → AI & automation → Connect AI tools, switch to "Agent Skill" and install it with one click to:
-  - the shared folder (`~/.agents/skills`, read by Codex, Gemini CLI, Cursor, GitHub Copilot, Pi and others);
+  - the shared folder (`~/.agents/skills`, read by Codex, Antigravity, Cursor, GitHub Copilot, Pi and others);
   - Claude Code (`~/.claude/skills`);
   - or WorkBuddy.
 - Or install it from the command line: `termlet skill install --agent agents` installs into the shared folder (`--agent codex` and `--agent pi` do the same).
@@ -1843,9 +1843,9 @@ termlet version
   - **HTTP**: Termlet listens on this computer and the AI tool connects with an address and a token. It only works while Termlet is running; see [MCP over HTTP](#mcp-over-http).
 - Which to choose: standard input and output usually, with no port or token to look after. Use HTTP when the AI tool only supports HTTP MCP servers, when it runs on a server and connects back to this computer through SSH port forwarding, or when it's on another computer on your LAN. Claude Desktop can only use standard input and output.
 - Both transports have the same tools, checks, approval and audit. You only need one of them in an AI tool (both are named `termlet`).
-- Copy every AI tool's configuration from the settings page: under Settings → AI & automation → Connect AI tools, switch to "MCP server" and pick the AI tool (Claude Code, Codex, Cursor, VS Code (GitHub Copilot), Gemini CLI, Claude Desktop, or generic JSON for other tools) and the transport to get the configuration and where it goes, and copy it with one click.
+- Copy every AI tool's configuration from the settings page: under Settings → AI & automation → Connect AI tools, switch to "MCP server" and pick the AI tool (Claude Code, Codex, Cursor, VS Code (GitHub Copilot), Antigravity, Claude Desktop, or generic JSON for other tools) and the transport to get the configuration and where it goes, and copy it with one click.
   - For standard input and output, the command is the full path of termlet on this computer; for HTTP, the address and token are filled in (the preview masks the token; what you copy contains it).
-  - For Claude Code, Codex and Gemini CLI there's both an `mcp add` command and the configuration file (for Codex over HTTP, only the configuration file).
+  - For Claude Code, Codex and Antigravity there's both an `mcp add` command and the configuration file (for Codex over HTTP, only the configuration file).
 - Where the configuration goes (the settings page gives one line per snippet; the details are here):
   - If the configuration file already has an `mcpServers` section, add just the `termlet` entry to it instead of overwriting the file.
   - Claude Code: `--scope user` makes it available to every project; a standard input and output configuration can also go into `.mcp.json` at the root of a project, for that project only.
@@ -1853,7 +1853,7 @@ termlet version
   - Cursor: `~/.cursor/mcp.json` applies to every project; a standard input and output configuration can also go into `.cursor/mcp.json` in a project, for that project only.
   - VS Code (GitHub Copilot): `~/.copilot/mcp-config.json` (or `mcp-config.json` in `COPILOT_HOME` if it's set). If you still use the old `.vscode/mcp.json`, or the old configuration opened by "MCP: Open User Configuration" in the command palette, rename the top-level `mcpServers` to `servers`.
   - Codex: `~/.codex/config.toml` (or `config.toml` in `CODEX_HOME` if it's set); for the timeout and per-call confirmation, see the Codex item below.
-  - Gemini CLI: `-s user` makes it available to every project, and without it the server is added to the current project only; it can also go into `~/.gemini/settings.json`.
+  - Antigravity: `agy mcp add` writes to the global `~/.gemini/config/mcp_config.json` (shared by Antigravity App, CLI and IDE); you can also edit that file directly, or put a standard input and output configuration into `.agents/mcp_config.json` in a workspace.
   - Other tools: most accept the generic JSON. If a tool asks for each field, the command is the value of `command` and the argument is `mcp`. Field names for HTTP differ between tools (the address may be called `serverUrl` or `httpUrl`, and the type may be `streamableHttp`): follow their documentation and keep the address and the `Authorization` value.
   - Configurations with a token (HTTP) go into user-level configuration only; see [MCP over HTTP](#mcp-over-http).
 - You only need one of MCP and the Agent Skill (MCP needs no terminal, so tools like Claude Desktop that can't run commands can use it too).
@@ -2044,7 +2044,7 @@ termlet exec <host> --input ./nginx.conf "sudo tee /etc/nginx/nginx.conf >/dev/n
 - 15 built-in rules (`rm -rf /`, `mkfs`, `shutdown` and more, each of which can be turned off) plus your own regular expressions.
 - Multi-line scripts are checked line by line (lines inside multi-line strings and heredocs are checked too and may be flagged by mistake).
 - The settings page can test a command against the rules as you type.
-- On a match, Termlet asks you in a dialog by default (with the logo of Claude Code or Gemini CLI before the title when one of them is making the request, and a countdown of the seconds left). Rejecting or leaving it for 60 seconds returns exit code 4.
+- On a match, Termlet asks you in a dialog by default (with the logo of Claude Code or Antigravity before the title when one of them is making the request, and a countdown of the seconds left). Rejecting or leaving it for 60 seconds returns exit code 4.
 - When you approve a command, its duration covers only running it, and the time spent waiting for you is reported separately: in JSON, `durationMs` is how long it ran and `approvalWaitMs` how long it waited for approval; MCP results and the audit log show them separately too.
 - With no Termlet window open, or with the handling set to "Block it", it returns exit code 4 right away.
 - This prevents mistakes; it can be bypassed and is not a security boundary.

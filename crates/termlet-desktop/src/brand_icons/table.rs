@@ -30,7 +30,7 @@ pub enum Brand {
     GitForWindows,
     /// GNU Bash（shell：bash）
     GnuBash,
-    /// Google Gemini（审批框：Gemini CLI）
+    /// Google Gemini（审批框：Antigravity）
     GoogleGemini,
     /// Kali Linux（系统）
     KaliLinux,

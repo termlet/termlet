@@ -404,7 +404,7 @@ mod tests {
         assert!(
             target_note(&target(Agent::Generic, false, &[], false))
                 .unwrap()
-                .contains("Gemini CLI")
+                .contains("Antigravity")
         );
         assert_eq!(
             target_note(&target(Agent::ClaudeCode, true, &[], false)),

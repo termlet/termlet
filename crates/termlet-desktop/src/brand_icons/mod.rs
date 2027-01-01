@@ -92,10 +92,11 @@ const PROGRAM_LOGOS: &[(&str, &str)] = &[
     ("powershell", "powershell"),
 ];
 
-/// 命令行审批框中发起请求的程序（进程名）→ 标志的标识：Claude Code、Gemini CLI、Codex（OpenAI）。
+/// 命令行审批框中发起请求的程序（进程名）→ 标志的标识：Claude Code、Antigravity、Codex（OpenAI）。
 const CALLER_LOGOS: &[(&str, &str)] = &[
     ("claude", "claude"),
-    ("gemini", "googlegemini"),
+    ("agy", "googlegemini"),
+    ("antigravity", "googlegemini"),
     ("codex", "openai"),
 ];
 
@@ -367,10 +368,14 @@ mod tests {
             for_caller("bash.exe < node.exe < claude.exe < WindowsTerminal.exe"),
             Some(Brand::Claude)
         );
-        assert_eq!(for_caller("sh < gemini < zsh"), Some(Brand::GoogleGemini));
+        assert_eq!(for_caller("sh < agy < zsh"), Some(Brand::GoogleGemini));
+        assert_eq!(
+            for_caller("bash < Antigravity.exe"),
+            Some(Brand::GoogleGemini)
+        );
         assert_eq!(for_caller("bash < Claude.EXE"), Some(Brand::Claude));
         // 由近到远取第一个
-        assert_eq!(for_caller("gemini < claude"), Some(Brand::GoogleGemini));
+        assert_eq!(for_caller("agy < claude"), Some(Brand::GoogleGemini));
         for none in [
             "",
             "bash < node < Code.exe",

@@ -663,7 +663,7 @@ fn ask_approval(request: ApprovalRequest, cx: &mut App) {
     );
     // 批量执行：列出这一批的主机（多时只列前面几台）
     let hosts = (!request.hosts.is_empty()).then(|| batch_hosts_line(&request.hosts));
-    // 发起请求的是认识的 AI 编程工具（Claude Code、Gemini CLI）时，标题前配上它的标志；别的 MCP 调用（如 Codex：
+    // 发起请求的是认识的 AI 编程工具（Claude Code、Antigravity）时，标题前配上它的标志；别的 MCP 调用（如 Codex：
     // OpenAI 的标志没有收录）配上通用的 AI 图标
     let caller_brand = crate::brand_icons::for_caller(&request.caller);
     let from_mcp = termlet_core::audit::mcp_client(&request.caller).is_some();
@@ -863,7 +863,9 @@ fn client_display_name(client: &str) -> &str {
         ("codex-mcp-client", "Codex"),
         ("cursor-vscode", "Cursor"),
         ("Visual Studio Code", "VS Code"),
-        ("gemini-cli-mcp-client", "Gemini CLI"),
+        ("antigravity", "Antigravity"),
+        ("antigravity-cli", "Antigravity"),
+        ("agy", "Antigravity"),
     ];
     NAMES
         .iter()

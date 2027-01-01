@@ -1829,7 +1829,7 @@ termlet version
 ### Agent Skill
 
 - 在设置的"AI 与自动化"的"接入 AI 工具"中切到"Agent Skill"，一键安装到：
-  - 通用目录（`~/.agents/skills`，Codex、Gemini CLI、Cursor、GitHub Copilot、Pi 等读取）；
+  - 通用目录（`~/.agents/skills`，Codex、Antigravity、Cursor、GitHub Copilot、Pi 等读取）；
   - Claude Code（`~/.claude/skills`）；
   - 或 WorkBuddy。
 - 也可以用命令行安装：`termlet skill install --agent agents` 装到通用目录（`--agent codex`、`--agent pi` 同样装到这里）。
@@ -1843,9 +1843,9 @@ termlet version
   - **HTTP**：Termlet 在本机监听，AI 工具按地址与令牌连接，只在 Termlet 运行时可用，见 [MCP 的 HTTP 接入](#mcp-的-http-接入)。
 - 怎么选：一般用标准输入输出，不用管端口与令牌。AI 工具只支持 HTTP 的 MCP 服务、AI 工具运行在服务器上要经 SSH 端口转发连回这台电脑，或者在局域网中的另一台电脑上时，用 HTTP。Claude Desktop 只能用标准输入输出。
 - 两种接入的工具、检查、批准与审计完全相同，同一个 AI 工具中配一种即可（两种的服务名都是 `termlet`）。
-- 各 AI 工具的配置都从设置页复制：在设置的“AI 与自动化”的“接入 AI 工具”中切到“MCP 服务”，选 AI 工具（Claude Code、Codex、Cursor、VS Code（GitHub Copilot）、Gemini CLI、Claude Desktop，或其他工具通用的 JSON）与接入类型，给出配置片段与写到哪里，可一键复制。
+- 各 AI 工具的配置都从设置页复制：在设置的“AI 与自动化”的“接入 AI 工具”中切到“MCP 服务”，选 AI 工具（Claude Code、Codex、Cursor、VS Code（GitHub Copilot）、Antigravity、Claude Desktop，或其他工具通用的 JSON）与接入类型，给出配置片段与写到哪里，可一键复制。
   - 标准输入输出的片段中，命令写这台电脑上 termlet 的完整路径；HTTP 的片段中写好地址与令牌（预览中令牌打码，复制出来的是原文）。
-  - Claude Code、Codex、Gemini CLI 既给 `mcp add` 命令，也给配置文件的写法（Codex 的 HTTP 只给配置文件的写法）。
+  - Claude Code、Codex、Antigravity 既给 `mcp add` 命令，也给配置文件的写法（Codex 的 HTTP 只给配置文件的写法）。
 - 配置写到哪里（设置页上每份片段只写一句，细节在这里）：
   - 配置文件中已经有 `mcpServers` 时，只把其中的 `termlet` 一项加进去，不要覆盖整个文件。
   - Claude Code：`--scope user` 让所有项目都能用；标准输入输出的配置也可以写进项目根目录的 `.mcp.json`，只对那个项目有效。
@@ -1853,7 +1853,7 @@ termlet version
   - Cursor：`~/.cursor/mcp.json` 对所有项目有效；标准输入输出的配置也可以写进项目中的 `.cursor/mcp.json`，只对那个项目有效。
   - VS Code（GitHub Copilot）：`~/.copilot/mcp-config.json`（设置了 `COPILOT_HOME` 时是其中的 `mcp-config.json`）。还在用旧的 `.vscode/mcp.json`，或命令面板中“MCP: Open User Configuration”打开的旧配置时，把最外层的 `mcpServers` 改为 `servers`。
   - Codex：`~/.codex/config.toml`（设置了 `CODEX_HOME` 时是其中的 `config.toml`），超时与逐次确认见下面 Codex 的一条。
-  - Gemini CLI：`-s user` 让所有项目都能用，不加时只加到当前项目；也可以写进 `~/.gemini/settings.json`。
+  - Antigravity：`agy mcp add` 会写入全局的 `~/.gemini/config/mcp_config.json`（Antigravity App、CLI 与 IDE 共用）；也可以直接编辑该文件，或将标准输入输出的配置写进项目的 `.agents/mcp_config.json`。
   - 其他工具：多数认通用 JSON 的写法；要逐项填写的，命令填 `command` 的值，参数填 `mcp`。HTTP 的字段名各家不同（地址可能叫 `serverUrl`、`httpUrl`，类型可能写 `streamableHttp`），照它们的文档填，保留地址与 `Authorization` 的值。
   - 带令牌的 HTTP 配置只放用户级的配置，见 [MCP 的 HTTP 接入](#mcp-的-http-接入)。
 - 与 Agent Skill 装一种即可（MCP 不需要终端，Claude Desktop 这类不能运行命令的工具也能用）。
@@ -2044,7 +2044,7 @@ termlet exec <主机> --input ./nginx.conf "sudo tee /etc/nginx/nginx.conf >/dev
 - 内置 15 条规则（`rm -rf /`、`mkfs`、`shutdown` 等，可逐条停用）加自定义正则。
 - 多行脚本逐行检查（多行字符串、heredoc 的正文也按行检查，可能误报）。
 - 设置页中可以输入命令即时测试。
-- 命中时默认在 Termlet 中弹窗请你批准（发起请求的是 Claude Code 或 Gemini CLI 时，标题前配上它的标志，弹窗中倒数剩下的秒数）；拒绝或 60 秒未处理返回退出码 4。
+- 命中时默认在 Termlet 中弹窗请你批准（发起请求的是 Claude Code 或 Antigravity 时，标题前配上它的标志，弹窗中倒数剩下的秒数）；拒绝或 60 秒未处理返回退出码 4。
 - 经你批准后执行的，用时只算执行，等你批准的时间另外给出：JSON 中 `durationMs` 是执行的用时，`approvalWaitMs` 是等待批准的时长，MCP 的结果与审计日志中也分开写。
 - 没有打开的 Termlet 窗口，或改为"直接拦截"时，直接返回退出码 4。
 - 只用于防误操作，可被绕过，不是安全边界。
