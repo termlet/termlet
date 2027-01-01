@@ -960,13 +960,19 @@ mod tests {
             let reader = std::thread::spawn(move || {
                 let mut saw_prompt = false;
                 let mut boot = Vec::new();
+                let mut dsr_tail = Vec::new();
                 while let Ok(ev) = output_rx.recv_blocking() {
                     match ev {
                         IoEvent::Output(bytes) => {
                             // ConPTY / PSReadLine 启动时会发 DSR（ESC [ 6 n）查光标位置，终端引擎平时会自动回复；
-                            // 测试中无终端引擎，直接回复 ESC [ 1 ; 1 R
-                            if bytes.windows(4).any(|w| w == b"\x1b[6n") {
+                            // 测试中无终端引擎，跨分片扫描并直接回复 ESC [ 1 ; 1 R
+                            dsr_tail.extend_from_slice(&bytes);
+                            if dsr_tail.windows(4).any(|w| w == b"\x1b[6n") {
                                 input_for_dsr.write(b"\x1b[1;1R");
+                            }
+                            if dsr_tail.len() > 3 {
+                                let drop_len = dsr_tail.len() - 3;
+                                dsr_tail.drain(..drop_len);
                             }
                             if !saw_prompt {
                                 boot.extend_from_slice(&bytes);
@@ -986,7 +992,7 @@ mod tests {
                 }
             });
             prompt_rx
-                .recv_timeout(Duration::from_secs(15))
+                .recv_timeout(Duration::from_secs(30))
                 .unwrap_or_else(|_| {
                     let raw = String::from_utf8_lossy(&boot_log.lock().unwrap()).into_owned();
                     panic!("{label} 启动后未出现提示符，收到：{raw:?}")

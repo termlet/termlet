@@ -1636,19 +1636,28 @@ fn cli_and_mcp_real_powershell_terminal_e2e() {
     let active_run: Arc<Mutex<Option<Arc<TermRun>>>> = Arc::default();
     let active_reader = active_run.clone();
     let (prompt_tx, prompt_rx) = mpsc::channel::<()>();
+    let boot_log: Arc<Mutex<Vec<u8>>> = Arc::default();
+    let boot_for_reader = boot_log.clone();
     let output_rx = io.output;
     let reader = std::thread::spawn(move || {
         let mut saw_prompt = false;
         let mut boot = Vec::new();
+        let mut dsr_tail = Vec::new();
         while let Ok(ev) = output_rx.recv_blocking() {
             match ev {
                 IoEvent::Output(bytes) => {
-                    if bytes.windows(4).any(|w| w == b"\x1b[6n") {
+                    dsr_tail.extend_from_slice(&bytes);
+                    if dsr_tail.windows(4).any(|w| w == b"\x1b[6n") {
                         input_for_dsr.write(b"\x1b[1;1R");
+                    }
+                    if dsr_tail.len() > 3 {
+                        let drop_len = dsr_tail.len() - 3;
+                        dsr_tail.drain(..drop_len);
                     }
                     if !saw_prompt {
                         boot.extend_from_slice(&bytes);
-                        let text = String::from_utf8_lossy(&boot);
+                        *boot_for_reader.lock().unwrap() = boot.clone();
+                        let text = strip_conpty_vt(&boot);
                         if text.contains("PS ") && text.contains('>') {
                             saw_prompt = true;
                             let _ = prompt_tx.send(());
@@ -1663,8 +1672,11 @@ fn cli_and_mcp_real_powershell_terminal_e2e() {
         }
     });
     prompt_rx
-        .recv_timeout(Duration::from_secs(15))
-        .expect("powershell.exe 未出现提示符");
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or_else(|e| {
+            let raw = String::from_utf8_lossy(&boot_log.lock().unwrap()).into_owned();
+            panic!("powershell.exe 未出现提示符 ({e:?})，收到：{raw:?}")
+        });
     std::thread::sleep(Duration::from_millis(300));
 
     let config = CliConfig::new(DataDir::at(&data_dir), store.clone(), audit.clone());
@@ -1780,4 +1792,63 @@ fn cli_and_mcp_real_powershell_terminal_e2e() {
     pty_input.close();
     let _ = bridge.join();
     let _ = reader.join();
+}
+
+#[cfg(windows)]
+fn strip_conpty_vt(raw: &[u8]) -> String {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == 0x1b && i + 1 < raw.len() {
+            match raw[i + 1] {
+                b'[' => {
+                    let params_start = i + 2;
+                    let mut j = params_start;
+                    while j < raw.len() && !(0x40..=0x7e).contains(&raw[j]) {
+                        j += 1;
+                    }
+                    if j < raw.len() {
+                        match raw[j] {
+                            b'C' => {
+                                let n = std::str::from_utf8(&raw[params_start..j])
+                                    .ok()
+                                    .and_then(|s| s.parse::<usize>().ok())
+                                    .unwrap_or(1)
+                                    .min(64);
+                                out.extend(std::iter::repeat_n(b' ', n));
+                            }
+                            b'H' | b'f' => out.push(b'\n'),
+                            _ => {}
+                        }
+                        i = j + 1;
+                        continue;
+                    }
+                    break;
+                }
+                b']' => {
+                    let mut j = i + 2;
+                    while j < raw.len() {
+                        if raw[j] == 0x07 {
+                            j += 1;
+                            break;
+                        }
+                        if raw[j] == 0x1b && j + 1 < raw.len() && raw[j + 1] == b'\\' {
+                            j += 2;
+                            break;
+                        }
+                        j += 1;
+                    }
+                    i = j;
+                    continue;
+                }
+                _ => {
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+        out.push(raw[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
