@@ -1,7 +1,7 @@
 //! 更新日志拉取与解析：用于更新弹窗展示「当前版本 < v <= 目标版本」之间的改动。
 //!
 //! 双源容错（与更新清单的下载站 + GitHub 策略一致）：
-//! 1. 主源：官网 `https://termlet.dev/changelog.json`（Cloudflare 静态边节点，单文件含中英文全版本）；
+//! 1. 主源：官网 `https://termlet.dev/changelog.json`（官网静态资源，单文件含中英文全版本）；
 //! 2. 备源：GitHub `https://raw.githubusercontent.com/termlet/termlet/v<目标版本>/CHANGELOG.md`
 //!    （英文用 `CHANGELOG.en.md`；无 GitHub API 60 次/小时未认证限流，且可兜底官网刚发版重建尚未完成或主源不通的情况）。
 

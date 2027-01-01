@@ -173,7 +173,7 @@ Termlet 的宗旨是“功能都在，用时随手可得，不用时绝不打扰
 ### 在本机发布（后备）
 
 - CI 不可用、或者轮换密钥要用离线备用的密钥签名时，可以在本机 `fetch`、`sign --key`、`publish` 发布。
-- 默认用登录的 Cloudflare 命令行 `cf` 上传，见 `scripts/release.mjs` 开头的说明。
+- 发布脚本所需的凭据与环境变量见 `scripts/release.mjs` 开头的说明。
 
 ### release.mjs 的命令
 
@@ -185,7 +185,7 @@ node scripts/release.mjs conpty [--arch x64|arm64] --into <目录>   # 单独取
 node scripts/release.mjs manifest --file <包> [--file <包>]...   # 给 Linux、macOS 的包写版本描述文件 latest-linux.yml / latest-linux-arm64.yml（依次列出 tar.gz、deb、rpm、AppImage）、latest-mac.yml / latest-mac-x64.yml（CI 打包后调用）
 node scripts/release.mjs fetch --tag v<版本>        # 本机发布（后备）：下载 CI 为这个标签构建的产物（各平台、各架构的包与清单）到 target/dist/v<版本>（要先 gh auth login）
 node scripts/release.mjs sign --key <密钥文件> [--dir <目录>]   # 给 latest*.yml 签名并生成 SHA256SUMS
-node scripts/release.mjs publish [--dir <目录>] [--dry-run]   # 发布签过名的文件：传到下载站 dl.termlet.dev（R2）、清 CDN 缓存并取回核对，在本仓库建这个版本的 GitHub Release，调用部署钩子让官网重建
+node scripts/release.mjs publish [--dir <目录>] [--dry-run]   # 发布签过名的文件：传到下载站 dl.termlet.dev、清 CDN 缓存并取回核对，在本仓库建这个版本的 GitHub Release，调用部署钩子让官网重建
 node scripts/release.mjs sign-config --key <密钥文件> [--days 90] <update.json>   # 给远程配置签名，带有效期（平时由 remote-config.yml 做）
 node scripts/release.mjs publish-config [--dry-run] <update.json>   # 把签过名的远程配置传到下载站
 node scripts/release.mjs newkey --out <仓库外的目录>   # 轮换更新签名的密钥（步骤见 crates/termlet-core/src/update/keys.rs）

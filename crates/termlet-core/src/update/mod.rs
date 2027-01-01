@@ -62,7 +62,7 @@ use crate::remote_config::{RemoteConfigSource, trusted_feeds};
 use http::Fetched;
 use manifest::Manifest;
 
-/// 内置更新源（按顺序尝试）：自己的下载站（Cloudflare R2，`scripts/release.mjs publish` 上传），GitHub Releases
+/// 内置更新源（按顺序尝试）：自己的下载站（`scripts/release.mjs publish` 上传），GitHub Releases
 /// 备用（下载站不通时，或海外）。新加的地址同时加进 [`TRUSTED_FEED_PREFIXES`]。
 pub const BUILTIN_FEEDS: &[&str] = &[
     "https://dl.termlet.dev",
@@ -77,8 +77,8 @@ pub const TRUSTED_FEED_PREFIXES: &[&str] = &[
 pub const DOWNLOAD_PAGE: &str = "https://termlet.dev/download/";
 /// 英文的下载页。
 pub const DOWNLOAD_PAGE_EN: &str = "https://termlet.dev/en/download/";
-/// 这些主机上的更新源取版本描述文件时不加防缓存的参数：下载站的防火墙只放行不带参数的请求（带参数的绕过 CDN
-/// 缓存，每次都读 R2），版本描述文件在 CDN 上只缓存 60 秒，发布时也会清掉。
+/// 这些主机上的更新源取版本描述文件时不加防缓存的参数：下载站的防火墙只放行不带参数的请求（带参数的会绕过 CDN
+/// 缓存直接回源），版本描述文件在 CDN 上只缓存 60 秒，发布时也会清掉。
 const NO_CACHE_BUSTING_HOSTS: &[&str] = &["dl.termlet.dev"];
 /// 两次自动检查的最小间隔（同一次运行中；手动检查不受限制）。
 pub const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);

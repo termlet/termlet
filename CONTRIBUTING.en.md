@@ -177,7 +177,7 @@ Building, signing and publishing all happen on GitHub Actions; see the comments 
 ### Releasing locally (fallback)
 
 - If CI is unavailable, or a key rotation needs the offline backup key, `fetch`, `sign --key` and `publish` also work locally.
-- They upload with the signed-in Cloudflare `cf` command-line tool by default; see the comments at the top of `scripts/release.mjs`.
+- See the comments at the top of `scripts/release.mjs` for upload credentials and environment variables.
 
 ### release.mjs commands
 
@@ -189,7 +189,7 @@ node scripts/release.mjs conpty [--arch x64|arm64] --into <folder>   # fetch the
 node scripts/release.mjs manifest --file <package> [--file <package>]...   # write the version file latest-linux.yml / latest-linux-arm64.yml (listing the tar.gz, deb, rpm and AppImage) or latest-mac.yml / latest-mac-x64.yml (called by CI after packaging)
 node scripts/release.mjs fetch --tag v<version>     # local release (fallback): download what CI built for this tag (packages and version files of every platform and architecture) into target/dist/v<version> (gh auth login first)
 node scripts/release.mjs sign --key <signing key file> [--dir <folder>]   # sign the latest*.yml files and create SHA256SUMS
-node scripts/release.mjs publish [--dir <folder>] [--dry-run]   # publish the signed files: upload to the download site dl.termlet.dev (R2), purge the CDN cache and check them back, create this version's GitHub Release in this repository, and call the deploy hook to rebuild the website
+node scripts/release.mjs publish [--dir <folder>] [--dry-run]   # publish the signed files: upload to the download site dl.termlet.dev, purge the CDN cache and check them back, create this version's GitHub Release in this repository, and call the deploy hook to rebuild the website
 node scripts/release.mjs sign-config --key <signing key file> [--days 90] <update.json>   # sign the remote config, with an expiry (normally done by remote-config.yml)
 node scripts/release.mjs publish-config [--dry-run] <update.json>   # upload the signed remote config to the download site
 node scripts/release.mjs newkey --out <folder outside the repo>   # rotate the update signing key (steps in crates/termlet-core/src/update/keys.rs)
