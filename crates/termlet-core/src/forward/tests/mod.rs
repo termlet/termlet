@@ -674,12 +674,14 @@ fn dynamic_forward() {
 
         let (code, _) = socks5_connect(&proxy, "127.0.0.1", free_port()).await;
         assert_eq!(code, 4, "目标端口没有服务时应回复主机不可达");
-        let status = env.status(&id);
-        assert_eq!(status.state, ForwardState::Running);
-        assert!(matches!(
-            status.last_error,
-            Some(TargetError::Unreachable { .. })
-        ));
+        wait_until_async("记录目标不可达", || {
+            matches!(
+                env.status(&id).last_error,
+                Some(TargetError::Unreachable { .. })
+            )
+        })
+        .await;
+        assert_eq!(env.status(&id).state, ForwardState::Running);
 
         let mut http = TcpStream::connect(&proxy).await.unwrap();
         http.write_all(b"GET / HTTP/1.1\r\n\r\n").await.unwrap();

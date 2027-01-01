@@ -1607,13 +1607,19 @@ mod tests {
         engine.cursor_point().column
     }
 
-    /// 没有 shell 集成：等终端空闲后逐键输入，远端逐键回显；等回显都解析完。
+    /// 没有 shell 集成：等提示符落到网格并空闲后逐键输入，远端逐键回显；等回显都解析完。
     fn type_line(engine: &TerminalEngine, tx: &async_channel::Sender<IoEvent>, line: &str) {
+        // 先确认前一段提示符输出（"$ "）已在后台线程解析完再计 PROMPT_IDLE，避免晚到的解析刷新 last_output
+        eventually(|| tx.is_empty() && cursor_column(engine) == 2 && !engine.pending_command());
         std::thread::sleep(PROMPT_IDLE + Duration::from_millis(50));
         let start = cursor_column(engine);
-        for c in line.chars() {
+        for (idx, c) in line.chars().enumerate() {
             let key = c.to_string();
             engine.user_input(key.as_bytes());
+            if idx == 0 {
+                // 让首个按键先经命令通道记下输入起点，再送入回显，避免输出通道抢先刷新 last_output
+                let _ = engine.pending_command();
+            }
             send(tx, &key);
         }
         eventually(|| cursor_column(engine) == start + line.chars().count());
@@ -1634,10 +1640,12 @@ mod tests {
         type_line(&engine, &tx, " secret");
         assert_eq!(engine.input_line().as_deref(), Some(" secret"));
         engine.user_input(b"\r");
+        assert!(engine.pending_command(), "按了回车，等回显");
         // 回显与切换到备用屏幕在同一段：切换之前读出
         send(&tx, "\r\n$ ");
         type_line(&engine, &tx, "vim a.txt");
         engine.user_input(b"\r");
+        assert!(engine.pending_command(), "切换备用屏幕前应先记下待读命令");
         send(&tx, "\r\n\x1b[?1049h\x1b[H\x1b[2J~\r\n~");
         let events = shell_events(&engine, |e| matches!(e, ShellEvent::CommandEntered(_)));
         assert_eq!(entered(&events), vec!["vim a.txt"]);

@@ -634,8 +634,33 @@ mod tests {
     #[gpui_kit::test]
     fn wheel_scrolls_the_tab_bar_sideways(cx: &mut TestAppContext) {
         let (handle, workspace) = open(cx, false);
-        let ids = open_terminals(cx, handle, &workspace, 10);
-        // 窗口缩到最小尺寸：Tab 名称较短的系统上（Linux 的本地 shell）10 个也一定放不下
+        // 不启动真实本地 shell：固定短标题、零后台进程，避免 shell 异步改标题导致 Tab 宽度在滚轮断言期间漂移
+        let ids: Vec<PanelId> = cx
+            .update_window(handle, |_, window, cx| {
+                workspace.update(cx, |w, cx| {
+                    for i in 0..10 {
+                        w.open_quick(
+                            termlet_core::quick::QuickTarget {
+                                username: "u".into(),
+                                host: format!("h{i:02}"),
+                                port: 22,
+                            },
+                            window,
+                            cx,
+                        );
+                    }
+                });
+                let terminals = workspace.read(cx).live_terminals();
+                for panel in &terminals {
+                    panel.update(cx, |p, _| p.cancel_connect());
+                }
+                terminals
+                    .iter()
+                    .map(|p| PanelId::from(p.entity_id()))
+                    .collect()
+            })
+            .unwrap();
+        // 窗口缩到最小尺寸：10 个 Tab（每项约 95px）一定超出 Tab 栏可见宽度
         cx.simulate_window_resize(
             handle,
             gpui_kit::size(gpui_kit::px(720.), gpui_kit::px(480.)),
@@ -672,22 +697,19 @@ mod tests {
             .unwrap();
             cx.run_until_parked();
         };
-        // 布局会晚一些才定下：标题栏的工具栏按量出的宽度收起按钮，本地 shell 在后台线程上设置窗口标题、改变 Tab 的宽度，
-        // Tab 栏能滚动的范围随之变化。先等最后一个 Tab 的位置连续几次不变再量（最多约 2 秒）
+        // 等标题栏工具栏按量出的宽度收起按钮、布局连续几帧不再变化后再测
         let mut stable = 0;
         let mut last_x = x(cx);
-        for _ in 0..100 {
-            std::thread::sleep(std::time::Duration::from_millis(20));
+        for _ in 0..30 {
             cx.run_until_parked();
             let now = x(cx);
             stable = if now == last_x { stable + 1 } else { 0 };
             last_x = now;
-            if stable >= 5 {
+            if stable >= 3 {
                 break;
             }
         }
-        // 最后打开的 Tab 已滚进视野；滚轮向上往左滚，Tab 右移；向下往右滚，Tab 左移。只比方向、不要求滚回原处：
-        // Linux 的 CI 上滚动之后 Tab 栏能滚的范围偶尔还会变（几十像素），滚回来停的位置跟着变
+        // 最后打开的 Tab 已滚进视野；滚轮向上往左滚，Tab 右移；向下往右滚，Tab 左移
         let end = x(cx);
         wheel(cx, 3.);
         let moved = x(cx);

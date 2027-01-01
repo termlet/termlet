@@ -1066,6 +1066,12 @@ impl TerminalPanel {
         }
     }
 
+    /// 取消后台连接或本地 shell 启动（测试 Tab 布局与滚动时不需要真实进程，避免标题异步变化干扰像素断言）。
+    #[cfg(test)]
+    pub(crate) fn cancel_connect(&mut self) {
+        self._connect = None;
+    }
+
     /// 本地终端或 WSL：关闭时结束的是其中运行的程序，而不是断开连接。
     pub fn is_local_session(&self) -> bool {
         !self.session.is_ssh()
