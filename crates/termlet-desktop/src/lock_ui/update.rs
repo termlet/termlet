@@ -2,13 +2,13 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::popover::Popover;
+use gpui_kit::component::popover::{Popover, PopoverState};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    prelude::FluentBuilder as _, rems,
+    prelude::FluentBuilder as _, px, rems,
 };
 use termlet_core::update::{UpdateErrorKind, UpdateState, UpdateStatus};
 
@@ -101,13 +101,16 @@ pub(crate) fn open_download_page(cx: &mut App) {
     cx.open_url(&page);
 }
 
-/// 标题栏的更新提示（参照 VS Code、Tabby：一个小提示，点开看详情）：
-/// - 有新版本（只提示的平台）：“新版本 X 可用”，点击打开下载页上这种包所在的一节；
-/// - 下载中：下载图标与小进度条，悬停显示版本、百分比与大小，点击弹出详情（进度、大小、速度、剩余时间）；
-/// - 已下载：“新版本 X 已下载，点击重启安装”，点击后“重启并安装”（先经主会话的确认）。
+/// 窗口宽度窄于该值（按当前根字号折算，100% 缩放约 832px、150% 约 1248px）时，标题栏更新胶囊自动收成纯图标圆钮，
+/// 把文字留给悬停提示，避免挤压工具栏按钮。
+const COMPACT_WIDTH_REMS: f32 = 52.0;
+
+/// 标题栏的更新提示（紧凑语义胶囊 + 点击弹出更新卡片）：
+/// - 有新版本（只提示的平台）：柔蓝胶囊 `vX.Y.Z`，点击弹出更新卡片（更新日志 + 前往下载）；
+/// - 下载中：柔蓝胶囊（图标 + 小进度条 + 百分比），点击弹出下载详情（进度、大小、速度、剩余时间）；
+/// - 已下载：柔绿胶囊 `更新 X.Y.Z`，点击弹出更新卡片（说明 + 更新日志 + 重启并安装，避免在标题栏误触重启）。
 ///
-/// 其余时候什么也不显示（见 [`badge_for`]）。`compact` 时只显示图标，文字放在悬停提示中（侧边栏隐藏、标题栏
-/// 拥挤时）。
+/// 其余时候隐藏不占位（见 [`badge_for`]）。`compact` 或窗口偏窄时只显示圆形语义图标钮，完整说明留在悬停提示中。
 pub(crate) struct UpdateBadge {
     compact: bool,
     _observe: Vec<Subscription>,
@@ -132,48 +135,55 @@ impl UpdateBadge {
 }
 
 impl Render for UpdateBadge {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(model) = super::update_model(cx) else {
-            return div().into_any_element();
+            return div().hidden().into_any_element();
         };
         let auto_check = cx
             .try_global::<AppState>()
             .is_none_or(|_| AppState::store(cx).settings().general.auto_check_update);
         let badge = badge_for(&model.read(cx).state().status, auto_check);
-        let compact = self.compact;
-        let theme = cx.theme();
+        let compact =
+            self.compact || window.viewport_size().width < window.rem_size() * COMPACT_WIDTH_REMS;
         match badge {
-            Badge::None => div().into_any_element(),
+            Badge::None => div().hidden().into_any_element(),
             Badge::Downloaded { version } => {
-                let text = t!("lock_ui.update.banner", version = version);
-                let button = Button::new("update-badge")
-                    .ghost()
+                let trigger = Button::new("update-badge")
+                    .success()
+                    .outline()
                     .small()
-                    .icon(Icon::new(IconName::Download).text_color(theme.success))
-                    .on_click(|_, window, cx| super::restart_and_install(window, cx));
-                if compact {
-                    button.tooltip(text).into_any_element()
-                } else {
-                    button.label(text).into_any_element()
-                }
+                    .rounded(px(999.))
+                    .icon(IconName::Download)
+                    .tooltip(t!("lock_ui.update.banner", version = version.clone()))
+                    .when(!compact, |this| {
+                        this.label(t!(
+                            "lock_ui.update.badge_downloaded_short",
+                            version = version.clone()
+                        ))
+                    });
+                Popover::new("update-badge-downloaded-popover")
+                    .anchor(Anchor::TopRight)
+                    .trigger(trigger)
+                    .content(move |_, _, cx| downloaded_panel(&version, cx))
+                    .into_any_element()
             }
             Badge::Available { version } => {
-                let button = Button::new("update-badge-available")
-                    .ghost()
+                let trigger = Button::new("update-badge-available")
+                    .info()
+                    .outline()
                     .small()
-                    .icon(Icon::new(IconName::CircleArrowUp).text_color(theme.info))
+                    .rounded(px(999.))
+                    .icon(IconName::CircleArrowUp)
                     .tooltip(t!(
                         "lock_ui.update.badge_available_hint",
                         version = version.clone()
                     ))
-                    .on_click(|_, _, cx| open_download_page(cx));
-                if compact {
-                    button.into_any_element()
-                } else {
-                    button
-                        .label(t!("lock_ui.update.badge_available", version = version))
-                        .into_any_element()
-                }
+                    .when(!compact, |this| this.label(format!("v{version}")));
+                Popover::new("update-badge-available-popover")
+                    .anchor(Anchor::TopRight)
+                    .trigger(trigger)
+                    .content(move |_, _, cx| available_panel(&version, cx))
+                    .into_any_element()
             }
             Badge::Downloading {
                 version,
@@ -188,17 +198,21 @@ impl Render for UpdateBadge {
                     progress = progress::format_progress(downloaded, total)
                 );
                 let trigger = Button::new("update-badge-downloading")
-                    .ghost()
+                    .info()
+                    .outline()
                     .small()
-                    .icon(Icon::new(IconName::Download).text_color(theme.info))
+                    .rounded(px(999.))
+                    .icon(IconName::Download)
                     .tooltip(detail)
-                    .child(
-                        Progress::new("update-badge-progress")
-                            .value(f32::from(percent))
-                            .w(rems(2.5))
-                            .h_1(),
-                    )
-                    .when(!compact, |this| this.label(format!("{percent}%")));
+                    .when(!compact, |this| {
+                        this.child(
+                            Progress::new("update-badge-progress")
+                                .value(f32::from(percent))
+                                .w(rems(2.5))
+                                .h_1(),
+                        )
+                        .label(format!("{percent}%"))
+                    });
                 Popover::new("update-badge-popover")
                     .anchor(Anchor::TopRight)
                     .trigger(trigger)
@@ -207,6 +221,129 @@ impl Render for UpdateBadge {
             }
         }
     }
+}
+
+/// 已下载更新的弹出卡片：说明 + 更新日志链接 + 重启并安装主按钮。
+fn downloaded_panel(version: &str, cx: &mut Context<PopoverState>) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let accent = theme.success;
+    v_flex()
+        .id("update-panel")
+        .test_support()
+        .w(rems(18.))
+        .gap_2()
+        .text_sm()
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .child(Icon::new(IconName::Download).size_4().text_color(accent))
+                .child(
+                    div()
+                        .font_medium()
+                        .child(t!("lock_ui.update.ready_title", version = version)),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child(prose(t!("lock_ui.update.ready_note"))),
+        )
+        .child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .pt_1()
+                .child(
+                    Button::new("update-panel-changelog")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::ExternalLink)
+                        .label(t!("settings.about.changelog"))
+                        .on_click(cx.listener(|state, _, window, cx| {
+                            state.dismiss(window, cx);
+                            cx.open_url(crate::website::changelog());
+                        })),
+                )
+                .child(
+                    Button::new("update-panel-restart")
+                        .primary()
+                        .small()
+                        .label(t!("lock_ui.update.restart"))
+                        .on_click(cx.listener(|state, _, window, cx| {
+                            state.dismiss(window, cx);
+                            super::restart_and_install(window, cx);
+                        })),
+                ),
+        )
+        .into_any_element()
+}
+
+/// 有新版本（手动下载平台）的弹出卡片：说明 + 更新日志链接 + 前往下载主按钮。
+fn available_panel(version: &str, cx: &mut Context<PopoverState>) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let accent = theme.info;
+    v_flex()
+        .id("update-panel")
+        .test_support()
+        .w(rems(18.))
+        .gap_2()
+        .text_sm()
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    Icon::new(IconName::CircleArrowUp)
+                        .size_4()
+                        .text_color(accent),
+                )
+                .child(
+                    div()
+                        .font_medium()
+                        .child(t!("lock_ui.update.available_title", version = version)),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child(prose(t!("lock_ui.update.available_note"))),
+        )
+        .child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .pt_1()
+                .child(
+                    Button::new("update-panel-changelog")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::ExternalLink)
+                        .label(t!("settings.about.changelog"))
+                        .on_click(cx.listener(|state, _, window, cx| {
+                            state.dismiss(window, cx);
+                            cx.open_url(crate::website::changelog());
+                        })),
+                )
+                .child(
+                    Button::new("update-panel-download")
+                        .primary()
+                        .small()
+                        .icon(IconName::ExternalLink)
+                        .label(t!("lock_ui.update.download"))
+                        .on_click(cx.listener(|state, _, window, cx| {
+                            state.dismiss(window, cx);
+                            open_download_page(cx);
+                        })),
+                ),
+        )
+        .into_any_element()
 }
 
 /// 下载详情（标题栏提示点开后）：版本、进度条、已下载 / 总大小、速度与剩余时间。随更新模型的变化重画。
@@ -224,7 +361,9 @@ fn download_panel(cx: &App) -> AnyElement {
     else {
         return div().into_any_element();
     };
-    let muted = cx.theme().muted_foreground;
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let accent = theme.info;
     let speed = model.meter().speed();
     let eta = model.meter().eta(*total);
     v_flex()
@@ -234,9 +373,15 @@ fn download_panel(cx: &App) -> AnyElement {
         .gap_2()
         .text_sm()
         .child(
-            div()
-                .font_medium()
-                .child(t!("lock_ui.update.panel_title", version = version.clone())),
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .child(Icon::new(IconName::Download).size_4().text_color(accent))
+                .child(
+                    div()
+                        .font_medium()
+                        .child(t!("lock_ui.update.panel_title", version = version.clone())),
+                ),
         )
         .child(Progress::new("update-panel-progress").value(f32::from(*percent)))
         .child(
@@ -295,7 +440,7 @@ pub(super) fn start_preview(model: &gpui_kit::Entity<super::UpdateModel>, cx: &m
     };
     let model = model.downgrade();
     cx.spawn(async move |cx| {
-        let version = "0.2.1".to_string();
+        let version = "0.3.14".to_string();
         let total: u64 = 18 * 1024 * 1024 + 300 * 1024;
         let mut downloaded: u64 = 0;
         loop {
@@ -494,7 +639,7 @@ mod badge_tests {
         "update-badge",
     ];
 
-    // 有新版本（只提示的平台）：“新版本 X 可用”，点击打开下载页上这种包所在的一节；关掉自动检查更新时不主动提示
+    // 有新版本（只提示的平台）：紧凑胶囊点击弹出更新卡片，提供“更新日志”与“前往下载”；关掉自动检查更新时不主动提示
     #[gpui_kit::test]
     fn available_opens_the_download_page(cx: &mut TestAppContext) {
         let handle = open_workspace(cx);
@@ -504,16 +649,51 @@ mod badge_tests {
             "最新时不显示"
         );
         let available = UpdateStatus::Available {
-            version: "0.2.1".into(),
+            version: "0.3.14".into(),
         };
         set(cx, available.clone(), Instant::now());
+        assert!(!shown(cx, handle, "update-panel"), "点开前不显示卡片");
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click("update-badge-available", cx);
         })
         .unwrap();
+        cx.run_until_parked();
+        assert!(
+            shown(cx, handle, "update-panel"),
+            "点击胶囊后应弹出更新卡片"
+        );
+        assert_eq!(cx.opened_url(), None, "点胶囊本身不直接跳转");
+
+        // 点击卡片里的“更新日志”
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("update-panel-changelog", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(
+            cx.opened_url(),
+            Some(crate::website::changelog().to_string())
+        );
+        assert!(!shown(cx, handle, "update-panel"), "点击后应关闭卡片");
+
+        // 再次打开并点击“前往下载”
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("update-badge-available", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("update-panel-download", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
         let expected = cx.update(|cx| crate::install_kind::InstallEnv::system(cx).download_page());
         assert_eq!(cx.opened_url(), Some(expected));
+        assert!(!shown(cx, handle, "update-panel"));
 
         cx.update(|cx| {
             AppState::store(cx)
@@ -539,7 +719,7 @@ mod badge_tests {
             set(
                 cx,
                 UpdateStatus::Downloading {
-                    version: "0.2.1".into(),
+                    version: "0.3.14".into(),
                     percent: (downloaded * 100 / (18 * mb)) as u8,
                     downloaded,
                     total,
@@ -566,19 +746,71 @@ mod badge_tests {
         assert_eq!(eta, Some(Duration::from_secs(5)));
     }
 
-    // 已下载：“新版本 X 已下载，点击重启安装”；回到最新时提示消失
+    // 已下载：默认宽窗显示紧凑胶囊，点开弹出含“重启并安装”和“更新日志”的卡片防误触；窄窗自动收成纯图标圆钮；回到最新时隐藏
     #[gpui_kit::test]
     fn downloaded_offers_to_restart(cx: &mut TestAppContext) {
         let handle = open_workspace(cx);
+        set_language(Language::ZhCn);
         set(
             cx,
             UpdateStatus::Downloaded {
-                version: "0.2.1".into(),
+                version: "0.3.14".into(),
             },
             Instant::now(),
         );
         assert!(shown(cx, handle, "update-badge"));
         assert!(!shown(cx, handle, "update-badge-available"));
+        let normal_width = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.find("update-badge").bounds().size.width
+            })
+            .unwrap();
+        assert!(
+            normal_width > gpui_kit::px(48.) && normal_width < gpui_kit::px(120.),
+            "常规窗口下应显示紧凑胶囊：{normal_width:?}"
+        );
+
+        // 点击胶囊弹出更新卡片（含重启主按钮与更新日志链接）
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("update-badge", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(shown(cx, handle, "update-panel"));
+        assert!(shown(cx, handle, "update-panel-restart"));
+        assert!(shown(cx, handle, "update-panel-changelog"));
+
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("update-panel-changelog", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(
+            cx.opened_url(),
+            Some(crate::website::changelog().to_string())
+        );
+        assert!(!shown(cx, handle, "update-panel"));
+
+        // 缩窄窗口到最小宽度：自动收成纯图标圆形按钮
+        cx.simulate_window_resize(
+            handle,
+            gpui_kit::size(gpui_kit::px(720.), gpui_kit::px(480.)),
+        );
+        cx.run_until_parked();
+        let compact_width = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.find("update-badge").bounds().size.width
+            })
+            .unwrap();
+        assert!(
+            compact_width <= gpui_kit::px(32.),
+            "窄窗口下应自动收成纯图标圆钮：{compact_width:?}"
+        );
+
         set(cx, UpdateStatus::Latest, Instant::now());
         assert!(BADGES.iter().all(|id| !shown(cx, handle, id)));
     }

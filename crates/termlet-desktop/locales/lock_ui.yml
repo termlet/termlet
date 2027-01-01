@@ -419,18 +419,42 @@ lock_ui.update.banner:
   zh-TW: "新版本 %{version} 已下載，按一下以重新啟動並安裝"
   ja: 新しいバージョン %{version} をダウンロードしました。クリックすると再起動してインストールします
   ko: 새 버전 %{version}을(를) 다운로드했습니다. 클릭하면 다시 시작하고 설치합니다
-lock_ui.update.badge_available:
-  zh-CN: "新版本 %{version} 可用"
-  en: "Version %{version} available"
-  zh-TW: "新版本 %{version} 可用"
-  ja: 新しいバージョン %{version} があります
-  ko: 새 버전 %{version} 사용 가능
+lock_ui.update.badge_downloaded_short:
+  zh-CN: "更新 %{version}"
+  en: "Update %{version}"
+  zh-TW: "更新 %{version}"
+  ja: 更新 %{version}
+  ko: 업데이트 %{version}
 lock_ui.update.badge_available_hint:
-  zh-CN: "新版本 %{version} 可用，点击打开下载页"
-  en: "Version %{version} is available. Click to open the download page"
-  zh-TW: "新版本 %{version} 可用，按一下以開啟下載頁面"
-  ja: 新しいバージョン %{version} があります。クリックするとダウンロードページを開きます
-  ko: 새 버전 %{version}을(를) 사용할 수 있습니다. 클릭하면 다운로드 페이지를 엽니다
+  zh-CN: "新版本 %{version} 可用，点击查看更新"
+  en: "Version %{version} is available. Click to view update"
+  zh-TW: "新版本 %{version} 可用，按一下檢視更新"
+  ja: 新しいバージョン %{version} があります。クリックして詳細を表示
+  ko: 새 버전 %{version}을(를) 사용할 수 있습니다. 클릭하여 업데이트 보기
+lock_ui.update.ready_title:
+  zh-CN: "Termlet %{version} 已就绪"
+  en: "Termlet %{version} is ready"
+  zh-TW: "Termlet %{version} 已就緒"
+  ja: Termlet %{version} の準備ができました
+  ko: Termlet %{version} 준비 완료
+lock_ui.update.ready_note:
+  zh-CN: "立即重启安装，不操作也会在下次退出时自动安装。"
+  en: "Restart to install now, or it will install next time you quit."
+  zh-TW: "立即重新啟動並安裝，不操作也會在下次結束時自動安裝。"
+  ja: 今すぐ再起動してインストールできます。そのまま終了時にも自動でインストールされます。
+  ko: 지금 다시 시작해 설치하거나, 다음에 종료할 때 자동으로 설치됩니다.
+lock_ui.update.available_title:
+  zh-CN: "发现新版本 Termlet %{version}"
+  en: "Termlet %{version} is available"
+  zh-TW: "發現新版本 Termlet %{version}"
+  ja: 新しいバージョン Termlet %{version} があります
+  ko: 새 버전 Termlet %{version}이(가) 있습니다
+lock_ui.update.available_note:
+  zh-CN: "当前版本需手动更新，前往下载页获取对应安装包。"
+  en: "This build updates manually. Open the download page to get the new package."
+  zh-TW: "目前版本需手動更新，請前往下載頁面取得對應安裝套件。"
+  ja: このビルドは手動更新です。ダウンロードページから新しいパッケージを入手してください。
+  ko: 이 빌드는 수동 업데이트 방식입니다. 다운로드 페이지에서 새 패키지를 받아 설치하세요.
 lock_ui.update.downloading_detail:
   zh-CN: "正在下载 %{version}，%{percent}%（%{progress}）"
   en: "Downloading %{version}, %{percent}% (%{progress})"

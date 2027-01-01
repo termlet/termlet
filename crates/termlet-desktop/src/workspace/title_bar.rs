@@ -179,6 +179,9 @@ impl Workspace {
                         .gap_1()
                         .pl_1()
                         .occlude()
+                        .when(!shown.is_empty() || more, |this| {
+                            this.child(div().w_px().h_3p5().bg(cx.theme().border).mr_0p5())
+                        })
                         .child(self.update_badge.clone())
                         .child(self.sync_indicator.clone())
                         .child(
