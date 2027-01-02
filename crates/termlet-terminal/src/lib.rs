@@ -1,7 +1,7 @@
 //! 终端：把传输送来的字节交给终端内核解析，并用 GPUI 画出来。
 //!
 //! 这里只认"字节进、字节出"的传输接口（[`io`]），不知道 SSH、PTY 或串口，不依赖 `termlet-core`。
-//! 内核（现在是 alacritty_terminal）只在引擎内部使用（见 [`engine`]）；视图、查找、关键词高亮、shell 集成、
+//! 内核（`libghostty-vt`）只在引擎内部使用（见 [`engine`]）；视图、查找、关键词高亮、shell 集成、
 //! 按键与鼠标编码只认 [`grid`] 与 [`colors`] 中引擎自己的类型。
 
 pub mod clipboard;

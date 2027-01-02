@@ -14,6 +14,13 @@ This file lists the changes you will notice in each version, newest first. Versi
   - **Linux `.tar.gz`**: extracts and verifies ELF architecture, swaps managed files in place (rolling back on error, preserving user files, and refreshing the desktop entry/icons via `install.sh` if previously installed from that directory);
   - All in-place updaters gracefully fall back to revealing the verified package in the system file manager when the target directory is not writable; Linux deb / rpm continue to update via the system package manager.
 
+### Changed
+
+- Replaced the terminal emulation backend (`alacritty_terminal`) with `libghostty-vt 1.1.0` via an in-repo thin C FFI crate (shipping official prebuilt `ghostty-vt.dll` alongside `Termlet.exe` on Windows, and statically linking `libghostty-vt.a` on macOS and Linux with no extra shared libraries):
+  - Nearly 2× higher VT parsing throughput, lower output-to-frame and key-to-echo latency, and ~5× faster viewport snapshot generation;
+  - Native Kitty keyboard protocol stacks and DEC 2031 color-scheme notifications, plus idle incremental scrollback compression that substantially cuts resident memory on long-running sessions;
+  - Removed `alacritty_terminal` and the legacy protocol workaround layer, reducing Rust dependencies.
+
 ## 0.3.14 (2027-01-02)
 
 ### Added

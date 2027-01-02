@@ -2,21 +2,16 @@
 //! OSC 7 / 633;P / 1337 的当前目录、OSC 9 / 777 的通知。
 //!
 //! - [`OscScanner`] 在交给内核之前旁观原始字节，只记下每个标记在这段字节中的位置，不改动字节。
-//!   shell 集成在内核之外（见 `engine::kernel`），这些 OSC 由这里自己解析（alacritty 也不处理它们）；
+//!   shell 集成在内核之外（见 `engine::kernel`），这些 OSC 由这里自己解析；
 //!   序列可以在任意字节处被切开、分到两次输出中。
-//! - 结束符与 vte 相同：BEL，或 ESC（ST 是 `ESC \`，vte 读到 ESC 就结束 OSC）；CAN、SUB 取消序列。
+//! - 结束符：BEL，或 ESC（ST 是 `ESC \`，读到 ESC 即结束 OSC）；CAN、SUB 取消序列。
 //!   载荷超过 [`MAX_PAYLOAD`] 的丢弃，不关心的 OSC（标题、超链接、剪贴板……）不缓存。
-//! - 另外报告切换到备用屏幕的 CSI：没有 shell 集成时，按回车推断的命令要在切换之前读出；以及 kitty 键盘协议的
-//!   请求（`CSI > u`、`CSI < u`、`CSI = u`、`CSI ? u`）与 RIS（`ESC c`），引擎转给内核（见 [`crate::kitty_keyboard`]）；
-//!   深浅色切换通知的请求（`CSI ? 2031 h / l`、`CSI ? 996 n`、`CSI ? 2031 $ p`，见 [`crate::theme_mode`]）。
+//! - 另外报告切换到备用屏幕的 CSI：没有 shell 集成时，按回车推断的命令要在切换之前读出。
 //! - 引擎按标记的位置把一批输出切开分段解析，在 B（输入开始）时记下光标所在的格子，在 C（开始执行）时
 //!   从那里读出命令，见 `engine.rs`。
 
 use std::fmt;
 use std::time::Duration;
-
-use crate::kitty_keyboard::KeyboardRequest;
-use crate::theme_mode::ThemeRequest;
 
 /// 一个 OSC 的载荷最多缓存的字节数：超过时丢弃整个序列（不截断）。命令文本（633;E）更长时退回从网格中读取。
 pub const MAX_PAYLOAD: usize = 16 * 1024;
@@ -102,10 +97,6 @@ pub enum ShellMark {
     /// 进入备用屏幕（`CSI ? 1049 / 1047 / 47 h`，位置在结尾字符之前）：引擎在切换之前读出按回车推断的命令，
     /// 例如 `vim a.txt` 的回显与 vim 切换屏幕在同一段输出中
     EnterAlternateScreen,
-    /// kitty 键盘协议的请求，或 RIS（[`KeyboardRequest::Reset`]），位置在序列之后
-    KeyboardMode(KeyboardRequest),
-    /// 深浅色切换通知的请求，位置在序列之后
-    ThemeMode(ThemeRequest),
 }
 
 /// 命令历史记录的命令：多于一个字符，不以空白开头（与 bash 的 ignorespace 相同：以空格开头的命令不记）。
@@ -200,14 +191,7 @@ impl OscScanner {
                             self.payload.clear();
                             State::Csi
                         }
-                        b'c' => {
-                            found.push(FoundMark {
-                                offset: i,
-                                mark: ShellMark::KeyboardMode(KeyboardRequest::Reset),
-                            });
-                            State::Ground
-                        }
-                        // 与 vte 相同：ESC 之后的 C0 控制字符照常执行，仍在 ESC 状态
+                        // ESC 之后的 C0 控制字符照常执行，仍在 ESC 状态
                         ESC | 0x00..=0x17 | 0x19 | 0x1c..=0x1f => State::Escape,
                         _ => State::Ground,
                     };
@@ -248,19 +232,6 @@ impl OscScanner {
                                 found.push(FoundMark {
                                     offset: i,
                                     mark: ShellMark::EnterAlternateScreen,
-                                });
-                            }
-                            if b == b'u'
-                                && let Some(request) = KeyboardRequest::parse(&self.payload)
-                            {
-                                found.push(FoundMark {
-                                    offset: i + 1,
-                                    mark: ShellMark::KeyboardMode(request),
-                                });
-                            } else if let Some(request) = ThemeRequest::parse(&self.payload, b) {
-                                found.push(FoundMark {
-                                    offset: i + 1,
-                                    mark: ShellMark::ThemeMode(request),
                                 });
                             }
                             self.payload.clear();
@@ -653,64 +624,6 @@ mod tests {
             let (a, b) = out.split_at(cut);
             assert_eq!(marks(&[a, b]).len(), 2, "在 {cut} 处切开");
         }
-    }
-
-    #[test]
-    fn keyboard_requests_are_found_after_the_sequence() {
-        use crate::kitty_keyboard::{KeyboardFlags, SetMode};
-        let out = b"a\x1b[>1u\x1b[?u\x1b[=5;2u\x1b[<u\x1b[u\x1b[>1;2m\x1bcz";
-        let found = scan_all(&[out]);
-        let flags = KeyboardFlags::from_bits;
-        assert_eq!(
-            found.iter().map(|f| f.2.clone()).collect::<Vec<_>>(),
-            vec![
-                ShellMark::KeyboardMode(KeyboardRequest::Push(flags(1))),
-                ShellMark::KeyboardMode(KeyboardRequest::Query),
-                ShellMark::KeyboardMode(KeyboardRequest::Set(flags(5), SetMode::Union)),
-                ShellMark::KeyboardMode(KeyboardRequest::Pop(1)),
-                ShellMark::KeyboardMode(KeyboardRequest::Reset),
-            ]
-        );
-        // 位置在序列之后：前面的字节已含有整个序列
-        assert_eq!(&out[..found[0].1], b"a\x1b[>1u");
-        assert_eq!(&out[found[4].1..], b"z");
-        // CSI 中的控制字符照常执行（与 vte 相同）；中间字节、超长的参数不是请求；切开也能找到
-        assert_eq!(marks(&[b"\x1b[>\n1u"]).len(), 1);
-        assert!(marks(&[b"\x1b[>1$u\x1b[?1049$u"]).is_empty());
-        let long = format!("\x1b[>{}u", "1".repeat(40));
-        assert!(marks(&[long.as_bytes()]).is_empty());
-        for cut in 0..=out.len() {
-            let (a, b) = out.split_at(cut);
-            assert_eq!(marks(&[a, b]).len(), 5, "在 {cut} 处切开");
-        }
-    }
-
-    // 深浅色切换通知的请求：开启、关闭、查询深浅、DECRQM；与切换屏幕写在一起时两个都报告（切换屏幕在结尾字符之前）
-    #[test]
-    fn theme_requests_are_found_after_the_sequence() {
-        let out = b"a\x1b[?2031h\x1b[?996n\x1b[?2031$p\x1b[?2031l\x1b[?6n\x1b[?2004hz";
-        let found = scan_all(&[out]);
-        assert_eq!(
-            found.iter().map(|f| f.2.clone()).collect::<Vec<_>>(),
-            vec![
-                ShellMark::ThemeMode(ThemeRequest::Enable),
-                ShellMark::ThemeMode(ThemeRequest::Query),
-                ShellMark::ThemeMode(ThemeRequest::ModeQuery),
-                ShellMark::ThemeMode(ThemeRequest::Disable),
-            ]
-        );
-        assert_eq!(&out[..found[0].1], b"a\x1b[?2031h");
-        for cut in 0..=out.len() {
-            let (a, b) = out.split_at(cut);
-            assert_eq!(marks(&[a, b]).len(), 4, "在 {cut} 处切开");
-        }
-        assert_eq!(
-            marks(&[b"\x1b[?1049;2031h"]),
-            vec![
-                ShellMark::EnterAlternateScreen,
-                ShellMark::ThemeMode(ThemeRequest::Enable)
-            ]
-        );
     }
 
     #[test]

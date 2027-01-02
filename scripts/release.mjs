@@ -45,19 +45,26 @@
 //       相对链接改成这个标签下的仓库地址。--tag 时另核对标签与 Cargo.toml 的版本一致（release.yml 打包前先用它核对）。
 //       不给 --out 时打印到标准输出。
 //   node scripts/release.mjs build [--arch x64|arm64] [--out <目录>] [--skip-cargo] [--stage <暂存目录>]
-//       cargo build --release（termlet-desktop 与 termlet-cli，--locked），确认程序内置了更新公钥、是这个架构的程序，
-//       准备暂存目录（x64 是 stage，arm64 是 stage-arm64；Termlet.exe 旁边放这个架构的 ConPTY，见 conpty），调用 makensis
-//       打出安装包 termlet-<版本>-win-<架构>.exe，再从同一个暂存目录打便携版 termlet-<版本>-win-<架构>-portable.zip（其中
-//       一个 Termlet 文件夹：Termlet.exe、conpty.dll、OpenConsole.exe、bin\termlet.exe、licenses、许可协议与便携标记
-//       portable.txt，见 packaging/windows/portable.txt），计算哈希并写出这个架构的版本描述文件（x64 是 latest.yml，
-//       arm64 是 latest-arm64.yml；先列安装程序，它是 path；再列便携版，应用只按 -win-<架构>.exe 找安装包，官网从中取
-//       便携版的大小与 SHA-512）。
+//       准备这个架构的 libghostty-vt（见 ghostty-vt），cargo build --release（termlet-desktop 与 termlet-cli，--locked），
+//       确认程序内置了更新公钥、是这个架构的程序，准备暂存目录（x64 是 stage，arm64 是 stage-arm64；Termlet.exe 旁边放
+//       这个架构的 ghostty-vt.dll 与 ConPTY），调用 makensis 打出安装包 termlet-<版本>-win-<架构>.exe，再从同一个暂存目录
+//       打便携版 termlet-<版本>-win-<架构>-portable.zip（其中一个 Termlet 文件夹：Termlet.exe、ghostty-vt.dll、conpty.dll、
+//       OpenConsole.exe、bin\termlet.exe、licenses、许可协议与便携标记 portable.txt，见 packaging/windows/portable.txt），
+//       计算哈希并写出这个架构的版本描述文件（x64 是 latest.yml，arm64 是 latest-arm64.yml；先列安装程序，它是 path；再列
+//       便携版，应用只按 -win-<架构>.exe 找安装包，官网从中取便携版的大小与 SHA-512）。
 //       --arch 默认为本机 Rust 工具链的架构；与工具链不同时加 --target 交叉编译（要装好这个 Rust 目标与 MSVC 对应
 //       架构的生成工具）。输出目录默认为 <cargo 的 target 目录>/dist；makensis 按 MAKENSIS 环境变量、PATH、NSIS 的
 //       默认安装位置、electron-builder 的缓存依次查找。--skip-cargo 用已有的发布构建（例如刚构建过）。
 //       --stage 用现成的暂存目录打包（例如 fetch 下载的、其中的程序签过名的）：不构建、不重新准备暂存目录，
-//       暂存目录中记的版本要与 Cargo.toml 的相同，架构按其中的 Termlet.exe 定（给了 --arch 时要一致），ConPTY 的文件
-//       要与固定的摘要相同；输出目录默认为暂存目录的上一级。
+//       暂存目录中记的版本要与 Cargo.toml 的相同，架构按其中的 Termlet.exe 定（给了 --arch 时要一致），ghostty-vt.dll 与
+//       ConPTY 的文件要与固定的摘要相同；输出目录默认为暂存目录的上一级。
+//   node scripts/release.mjs ghostty-vt [--target <Rust 目标>] [--into <目录> | --beside-tests [-- <cargo test 的参数>]]
+//       为指定 Rust 目标（默认本机工具链主机目标）准备固定版本的 libghostty-vt（见 GHOSTTY_VT，全部校验 SHA-256），
+//       安装到 <cargo 的 target 目录>/ghostty-vt/<版本>/<槽位>（Windows / Linux 用目标三元组，macOS 共用 apple-darwin）：
+//       - Windows x64 / arm64：下载官方预编译 zip，核对归档与 ghostty-vt.lib / ghostty-vt.dll 的 SHA-256 与 PE 架构；
+//         可选 --into <目录> 或 --beside-tests 把 ghostty-vt.dll 放进指定目录或各个测试程序旁边；
+//       - macOS arm64 / x64：下载官方预编译 xcframework.zip，核对归档与通用静态库 libghostty-vt.a 的 SHA-256；
+//       - Linux x64 / arm64：下载官方源码、离线依赖包与固定版本 Zig，离线静态编译 libghostty-vt.a（目标 glibc 2.35）。
 //   node scripts/release.mjs conpty [--arch x64|arm64] (--into <目录> | --beside-tests [-- <cargo test 的参数>])
 //       把这个架构的微软 ConPTY（conpty.dll 与 OpenConsole.exe，见 CONPTY）放进目录：按固定的版本从 nuget.org 下载
 //       NuGet 包（缓存在 <cargo 的 target 目录>/conpty/<版本>，已有就不再下载），核对包与取出的每个文件的 SHA-256、
@@ -255,6 +262,8 @@ const LICENSE_FILES = [
   ['crates/termlet-terminal/assets/fonts/JetBrainsMono-OFL.txt', 'JetBrainsMono-OFL.txt'],
   ['crates/termlet-core/src/termxfer/LICENSE-trzsz-go.txt', 'trzsz-go-MIT.txt'],
   ['crates/termlet-core/src/termxfer/LICENSE-go-zmodem.txt', 'go-zmodem.txt'],
+  // 终端内核 libghostty-vt 及链接进其中的第三方组件许可（全平台）
+  ['packaging/licenses/libghostty-vt.txt', 'libghostty-vt.txt'],
   // 内置终端配色的来源与许可（由 termlet-core 的测试生成并核对）
   ['packaging/licenses/terminal-color-schemes.txt', 'terminal-color-schemes.txt'],
   // SFTP 文件列表的彩色文件图标的来源与许可（由 scripts/file-icons.py 生成）
@@ -262,6 +271,72 @@ const LICENSE_FILES = [
   // 系统与品牌标志（Simple Icons）的来源、许可与商标说明（由 scripts/brand-icons.py 生成）
   ['crates/termlet-desktop/assets/brand-icons/LICENSE', 'simple-icons.txt'],
 ]
+/**
+ * 终端内核 libghostty-vt（MIT，源码在 ghostty-org/ghostty）：全部归档与二进制均固定版本与 SHA-256。
+ * - Windows x64 / arm64：官方预编译 zip（gnu ABI），MSVC 链接导入库 lib/ghostty-vt.lib，运行时在 Termlet.exe 旁边放 bin/ghostty-vt.dll；
+ * - macOS arm64 / x64：官方预编译 xcframework.zip 中的通用静态库 libghostty-vt.a（静态链接，不附带额外 dylib）；
+ * - Linux x64 / arm64：官方源码 + 离线依赖归档 + 固定版本 Zig 静态编译 libghostty-vt.a（目标 glibc 2.35，不附带额外 .so）。
+ * 升级时一起更新这里的版本与全部摘要、crates/termlet-ghostty-sys/build.rs 的 GHOSTTY_VT_VERSION 及 packaging/licenses/libghostty-vt.txt。
+ */
+const GHOSTTY_VT = {
+  version: '1.1.0',
+  baseUrl: 'https://release.files.ghostty.org/libghostty-vt/1.1.0',
+  license: 'packaging/licenses/libghostty-vt.txt',
+  windows: {
+    x64: {
+      target: 'x86_64-pc-windows-msvc',
+      archive: 'ghostty-vt-1.1.0-x86_64-windows-gnu.zip',
+      sha256: '60682358c929102311e06f73581359bbf2f14deeb6aa146ceb56d013755a2d7c',
+      root: 'ghostty-vt-1.1.0-x86_64-windows-gnu',
+      dllSha256: 'ee214517b438c068ef941d7c60cba24b92df00bc61b5810118756c66bac040a1',
+      libSha256: '937450db3857c0aa3adb11d0fc88ac54b9c3ee48b42410c6beb85d728627c493',
+    },
+    arm64: {
+      target: 'aarch64-pc-windows-msvc',
+      archive: 'ghostty-vt-1.1.0-aarch64-windows-gnu.zip',
+      sha256: '23186ef7ae9984d3a490f576694b24f8519144fefc88b4dc56192356e7e04d3e',
+      root: 'ghostty-vt-1.1.0-aarch64-windows-gnu',
+      dllSha256: 'dbea4661eefc3f95b2fc40103a5f85b1d547772c1e46b3ce762e6c01f0a699e9',
+      libSha256: '8d732a71be2c30104ee5e98d75468e0895beb7e24e0d627a6442820773a5f760',
+    },
+  },
+  macos: {
+    archive: 'ghostty-vt-1.1.0.xcframework.zip',
+    sha256: 'b5f38b438b152a9814ecb17b97b8303e61a56533613034f4486af4395def236a',
+    entry: 'ghostty-vt.xcframework/macos-arm64_x86_64/libghostty-vt.a',
+    libSha256: 'b73904a976fb070864d218dded72f265585426824c164e7faa71c90c0873e78f',
+  },
+  linux: {
+    source: {
+      archive: 'libghostty-vt-1.1.0.tar.gz',
+      sha256: 'e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570',
+      dir: 'libghostty-vt-1.1.0',
+    },
+    deps: {
+      archive: 'libghostty-vt-1.1.0-deps.tar.gz',
+      sha256: 'a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8',
+      dir: 'libghostty-vt-1.1.0-deps',
+    },
+    zigVersion: '0.17.1',
+    zig: {
+      x64: {
+        url: 'https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz',
+        sha256: '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a',
+        dir: 'zig-x86_64-linux-0.17.1',
+      },
+      arm64: {
+        url: 'https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz',
+        sha256: 'a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795',
+        dir: 'zig-aarch64-linux-0.17.1',
+      },
+    },
+    targets: {
+      'x86_64-unknown-linux-gnu': 'x86_64-linux-gnu.2.35',
+      'aarch64-unknown-linux-gnu': 'aarch64-linux-gnu.2.35',
+    },
+  },
+}
+const GHOSTTY_VT_DLL = 'ghostty-vt.dll'
 /**
  * 随 Windows 的安装包与便携版附带的微软 ConPTY：NuGet 包 Microsoft.Windows.Console.ConPTY（MIT，源码在
  * microsoft/terminal）中的 conpty.dll 与 OpenConsole.exe，原样放在 Termlet.exe 旁边。portable-pty 先加载程序目录下的
@@ -750,6 +825,8 @@ function writeNotices(dir, target, windows) {
   }
   if (conpty && !readFileSync(join(root, CONPTY_LICENSE[0]), 'utf8').includes(CONPTY.version))
     fail(`${CONPTY_LICENSE[0]} 中没有写 ConPTY 的版本 ${CONPTY.version}：升级 ConPTY 时许可文本要一起换`)
+  if (!readFileSync(join(root, GHOSTTY_VT.license), 'utf8').includes(GHOSTTY_VT.version))
+    fail(`${GHOSTTY_VT.license} 中没有写 libghostty-vt 的版本 ${GHOSTTY_VT.version}：升级 libghostty-vt 时许可文本要一起换`)
   writeRustLicenses(join(dir, 'licenses', RUST_LICENSES), target)
   const fullText = readFileSync(join(root, LICENSE_TEXT), 'utf8').replace(/\r\n/g, '\n').trimEnd()
   for (const name of LICENSE_AGREEMENTS) {
@@ -848,6 +925,263 @@ function windowsArchOf(path) {
 function checkWindowsArch(path, arch) {
   const actual = windowsArchOf(path)
   if (actual !== arch) fail(`${path} 是 ${actual} 的程序，应为 ${arch}`)
+}
+
+/**
+ * dir 中有这个架构的 ghostty-vt.dll，与固定的摘要相同，PE 头也是这个架构的。
+ * 不对时抛出（fetch、collect 要先清理临时目录）
+ */
+function checkGhosttyVtDll(dir, arch) {
+  const spec = GHOSTTY_VT.windows[arch]
+  if (!spec) throw new Error(`不支持的 Windows 架构：${arch}`)
+  const path = join(dir, GHOSTTY_VT_DLL)
+  if (!existsSync(path)) throw new Error(`${dir} 中没有 ${GHOSTTY_VT_DLL}`)
+  const actual = sha(path, 'sha256', 'hex')
+  if (actual !== spec.dllSha256) {
+    throw new Error(
+      `${path} 的 SHA-256 是 ${actual}，与 libghostty-vt ${GHOSTTY_VT.version}（${arch}）的 ${spec.dllSha256} 不同`,
+    )
+  }
+  const machine = readWindowsArch(path)
+  if (machine !== arch) throw new Error(`${path} 是 ${machine} 的程序，应为 ${arch}`)
+}
+
+/** 下载文件到 dest 并核对 SHA-256（已有且摘要一致时不重下；最多重试 3 次） */
+async function downloadChecked(url, expectedSha256, dest, label) {
+  if (existsSync(dest) && sha(dest, 'sha256', 'hex') === expectedSha256) return
+  mkdirSync(dirname(dest), { recursive: true })
+  console.log(`下载 ${label}：${url}`)
+  let body
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(180_000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      body = Buffer.from(await res.arrayBuffer())
+      break
+    } catch (e) {
+      if (attempt === 3) fail(`下载 ${label} 失败：${e.message}`)
+      console.warn(`下载 ${label} 失败（${e.message}），重试`)
+    }
+  }
+  const actual = createHash('sha256').update(body).digest('hex')
+  if (actual !== expectedSha256) {
+    fail(`下载的 ${label} 的 SHA-256 是 ${actual}，应为 ${expectedSha256}`)
+  }
+  writeFileSync(dest, body)
+}
+
+/**
+ * 为指定 Rust 目标准备 libghostty-vt：安装到 <cargoTargetDir>/ghostty-vt/<版本>/<槽位>，返回安装根目录。
+ * 已有且核对通过时直接命中缓存、不访问网络；临时解压与编译目录放在系统临时目录，用完清理，避免撑大 target 缓存。
+ */
+async function ghosttyVtDir(target) {
+  const base = join(cargoTargetDir(), 'ghostty-vt', GHOSTTY_VT.version)
+
+  // Windows（x64 / arm64）：官方预编译 zip，导入库 lib/ghostty-vt.lib + 运行时 bin/ghostty-vt.dll
+  const winEntry = Object.entries(GHOSTTY_VT.windows).find(([, s]) => s.target === target)
+  if (winEntry) {
+    const [arch, spec] = winEntry
+    const prefix = join(base, target)
+    const libPath = join(prefix, 'lib', 'ghostty-vt.lib')
+    const binDir = join(prefix, 'bin')
+    if (
+      existsSync(libPath) &&
+      sha(libPath, 'sha256', 'hex') === spec.libSha256 &&
+      existsSync(join(binDir, GHOSTTY_VT_DLL)) &&
+      sha(join(binDir, GHOSTTY_VT_DLL), 'sha256', 'hex') === spec.dllSha256
+    ) {
+      return prefix
+    }
+    const tmp = mkdtempSync(join(tmpdir(), 'termlet-ghostty-vt-win-'))
+    let error = null
+    try {
+      const zip = join(tmp, spec.archive)
+      await downloadChecked(
+        `${GHOSTTY_VT.baseUrl}/${spec.archive}`,
+        spec.sha256,
+        zip,
+        `libghostty-vt ${GHOSTTY_VT.version}（win-${arch}）`,
+      )
+      const dllEntry = `${spec.root}/bin/${GHOSTTY_VT_DLL}`
+      const libEntry = `${spec.root}/lib/ghostty-vt.lib`
+      extractZip(zip, tmp, [dllEntry, libEntry])
+      rmSync(prefix, { recursive: true, force: true })
+      mkdirSync(join(prefix, 'lib'), { recursive: true })
+      mkdirSync(binDir, { recursive: true })
+      copyFileSync(join(tmp, libEntry), libPath)
+      copyFileSync(join(tmp, dllEntry), join(binDir, GHOSTTY_VT_DLL))
+      const actualLib = sha(libPath, 'sha256', 'hex')
+      if (actualLib !== spec.libSha256) {
+        throw new Error(`ghostty-vt.lib 的 SHA-256 是 ${actualLib}，应为 ${spec.libSha256}`)
+      }
+      checkGhosttyVtDll(binDir, arch)
+    } catch (e) {
+      error = e
+    }
+    rmSync(tmp, { recursive: true, force: true })
+    if (error) fail(`准备 Windows libghostty-vt 失败：${error.message}`)
+    return prefix
+  }
+
+  // macOS（arm64 / x64）：官方 XCFramework 中的通用静态库 libghostty-vt.a，两个架构共用同一份 apple-darwin 目录
+  if (target === 'aarch64-apple-darwin' || target === 'x86_64-apple-darwin') {
+    const spec = GHOSTTY_VT.macos
+    const prefix = join(base, 'apple-darwin')
+    const libPath = join(prefix, 'lib', 'libghostty-vt.a')
+    if (existsSync(libPath) && sha(libPath, 'sha256', 'hex') === spec.libSha256) {
+      return prefix
+    }
+    const tmp = mkdtempSync(join(tmpdir(), 'termlet-ghostty-vt-mac-'))
+    let error = null
+    try {
+      const zip = join(tmp, spec.archive)
+      await downloadChecked(
+        `${GHOSTTY_VT.baseUrl}/${spec.archive}`,
+        spec.sha256,
+        zip,
+        `libghostty-vt ${GHOSTTY_VT.version}（macOS XCFramework）`,
+      )
+      extractZip(zip, tmp, [spec.entry])
+      rmSync(prefix, { recursive: true, force: true })
+      mkdirSync(join(prefix, 'lib'), { recursive: true })
+      copyFileSync(join(tmp, spec.entry), libPath)
+      const actualLib = sha(libPath, 'sha256', 'hex')
+      if (actualLib !== spec.libSha256) {
+        throw new Error(`libghostty-vt.a 的 SHA-256 是 ${actualLib}，应为 ${spec.libSha256}`)
+      }
+    } catch (e) {
+      error = e
+    }
+    rmSync(tmp, { recursive: true, force: true })
+    if (error) fail(`准备 macOS libghostty-vt 失败：${error.message}`)
+    return prefix
+  }
+
+  // Linux（x64 / arm64）：官方源码 + 离线依赖归档 + 固定版本 Zig 静态编译 libghostty-vt.a（目标 glibc 2.35）
+  const zigTarget = GHOSTTY_VT.linux.targets[target]
+  if (zigTarget) {
+    if (process.platform !== 'linux') {
+      fail(`编译 Linux 版 libghostty-vt（${target}）请在 Linux 环境中运行`)
+    }
+    const prefix = join(base, target)
+    const libPath = join(prefix, 'lib', 'libghostty-vt.a')
+    const stampPath = join(prefix, '.stamp')
+    const { source, deps, zigVersion, zig } = GHOSTTY_VT.linux
+    const expectedStamp = [
+      GHOSTTY_VT.version,
+      target,
+      zigTarget,
+      source.sha256,
+      deps.sha256,
+      zigVersion,
+    ].join('\n')
+    if (
+      existsSync(libPath) &&
+      existsSync(stampPath) &&
+      readFileSync(stampPath, 'utf8').trim() === expectedStamp
+    ) {
+      return prefix
+    }
+    const hostLinuxArch = process.arch === 'arm64' ? 'arm64' : 'x64'
+    const zigSpec = zig[hostLinuxArch]
+    if (!zigSpec) fail(`不支持的 Linux 宿主机架构：${process.arch}`)
+
+    const tmp = mkdtempSync(join(tmpdir(), 'termlet-ghostty-vt-linux-'))
+    let error = null
+    try {
+      const srcTgz = join(tmp, source.archive)
+      const depsTgz = join(tmp, deps.archive)
+      await downloadChecked(
+        `${GHOSTTY_VT.baseUrl}/${source.archive}`,
+        source.sha256,
+        srcTgz,
+        `libghostty-vt ${GHOSTTY_VT.version} 源码`,
+      )
+      await downloadChecked(
+        `${GHOSTTY_VT.baseUrl}/${deps.archive}`,
+        deps.sha256,
+        depsTgz,
+        `libghostty-vt ${GHOSTTY_VT.version} 离线依赖`,
+      )
+      let zigBin = process.env.TERMLET_ZIG_BIN
+      if (zigBin) {
+        const ver = execFileSync(zigBin, ['version'], { encoding: 'utf8' }).trim()
+        if (!ver.startsWith('0.17.')) {
+          throw new Error(`TERMLET_ZIG_BIN（${zigBin}）版本是 ${ver}，libghostty-vt ${GHOSTTY_VT.version} 需要 Zig 0.17.x`)
+        }
+      } else {
+        const zigTxz = join(tmp, `${zigSpec.dir}.tar.xz`)
+        await downloadChecked(zigSpec.url, zigSpec.sha256, zigTxz, `Zig ${zigVersion}（linux-${hostLinuxArch}）`)
+        execFileSync('tar', ['-xJf', zigTxz, '-C', tmp], { stdio: 'inherit' })
+        zigBin = join(tmp, zigSpec.dir, 'zig')
+      }
+      execFileSync('tar', ['-xzf', srcTgz, '-C', tmp], { stdio: 'inherit' })
+      execFileSync('tar', ['-xzf', depsTgz, '-C', tmp], { stdio: 'inherit' })
+
+      const srcDir = join(tmp, source.dir)
+      const depsDir = join(tmp, deps.dir)
+      const outDir = join(tmp, 'out')
+      // 按 PACKAGING-LIBGHOSTTY.md 要求使用全新的空 ZIG_GLOBAL_CACHE_DIR，避免 Zig 0.17 --system 读到无关缓存
+      const zigCache = join(tmp, 'zig-cache')
+      mkdirSync(zigCache, { recursive: true })
+      console.log(`正在离线静态编译 libghostty-vt ${GHOSTTY_VT.version}（${zigTarget}）…`)
+      execFileSync(
+        zigBin,
+        [
+          'build',
+          '--prefix',
+          outDir,
+          '--system',
+          depsDir,
+          '-Doptimize=ReleaseFast',
+          '-Dcpu=baseline',
+          '-Dstrip=true',
+          `-Dtarget=${zigTarget}`,
+        ],
+        {
+          cwd: srcDir,
+          env: { ...process.env, ZIG_GLOBAL_CACHE_DIR: zigCache },
+          stdio: 'inherit',
+        },
+      )
+      const built = join(outDir, 'lib', 'libghostty-vt.a')
+      if (!existsSync(built)) throw new Error(`zig build 未生成 ${built}`)
+      rmSync(prefix, { recursive: true, force: true })
+      mkdirSync(join(prefix, 'lib'), { recursive: true })
+      copyFileSync(built, libPath)
+      writeFileSync(stampPath, `${expectedStamp}\n`)
+    } catch (e) {
+      error = e
+    }
+    rmSync(tmp, { recursive: true, force: true })
+    if (error) fail(`编译 Linux libghostty-vt 失败：${error.message}`)
+    return prefix
+  }
+
+  fail(`ghostty-vt 不支持的 Rust 目标：${target}`)
+}
+
+/** ghostty-vt 命令：为 --target（默认本机工具链目标）准备库；Windows 下可选 --into 或 --beside-tests 拷贝 ghostty-vt.dll */
+async function ghosttyVtCommand(values, cargoArgs) {
+  if (values.into && values['beside-tests']) {
+    fail('--into 与 --beside-tests 不能同时使用')
+  }
+  const target = values.target ?? rustHost()
+  const prefix = await ghosttyVtDir(target)
+  console.log(`已就绪 libghostty-vt ${GHOSTTY_VT.version}（${target}）：${prefix}`)
+  if (values.into || values['beside-tests']) {
+    if (!target.includes('-windows-')) {
+      fail(`--into 与 --beside-tests 仅用于 Windows 目标（当前是 ${target}；macOS 与 Linux 为静态链接，不需要拷贝动态库）`)
+    }
+    const dll = join(prefix, 'bin', GHOSTTY_VT_DLL)
+    const dirs = values.into ? [resolve(values.into)] : testExecutableDirs(cargoArgs)
+    for (const into of dirs) {
+      mkdirSync(into, { recursive: true })
+      copyFileSync(dll, join(into, GHOSTTY_VT_DLL))
+    }
+    console.log(`已放入 ${GHOSTTY_VT_DLL}：`)
+    for (const into of dirs) console.log(`  ${into}`)
+  }
 }
 
 /**
@@ -952,6 +1286,7 @@ function testExecutableDirs(cargoArgs) {
 function checkStage(stage, version) {
   const needed = [
     'Termlet.exe',
+    GHOSTTY_VT_DLL,
     ...CONPTY_FILES,
     'bin/termlet.exe',
     'helper.ps1',
@@ -968,6 +1303,7 @@ function checkStage(stage, version) {
   const arch = windowsArchOf(join(stage, 'Termlet.exe'))
   checkWindowsArch(join(stage, 'bin/termlet.exe'), arch)
   try {
+    checkGhosttyVtDll(stage, arch)
     checkConpty(stage, arch)
   } catch (e) {
     fail(e.message)
@@ -1060,6 +1396,7 @@ function buildPortableZip(stage, zip) {
     const dir = join(tmp, PORTABLE_FOLDER)
     mkdirSync(join(dir, 'bin'), { recursive: true })
     copyFileSync(join(stage, 'Termlet.exe'), join(dir, 'Termlet.exe'))
+    copyFileSync(join(stage, GHOSTTY_VT_DLL), join(dir, GHOSTTY_VT_DLL))
     for (const name of CONPTY_FILES) copyFileSync(join(stage, name), join(dir, name))
     copyFileSync(join(stage, 'bin/termlet.exe'), join(dir, 'bin/termlet.exe'))
     cpSync(join(stage, 'licenses'), join(dir, 'licenses'), { recursive: true })
@@ -1120,6 +1457,8 @@ async function build(values) {
     arch ??= hostArch(host)
     const { target: triple } = WINDOWS_ARCHES[arch]
     const cross = triple !== host
+    // 编译前先准备好这个架构的 libghostty-vt（导入库与运行时 DLL）
+    const ghosttyVt = await ghosttyVtDir(triple)
     if (!values['skip-cargo']) {
       // --locked：发布构建不改动 Cargo.lock
       execFileSync(
@@ -1154,6 +1493,7 @@ async function build(values) {
     rmSync(stage, { recursive: true, force: true })
     mkdirSync(join(stage, 'bin'), { recursive: true })
     copyFileSync(app, join(stage, 'Termlet.exe'))
+    copyFileSync(join(ghosttyVt, 'bin', GHOSTTY_VT_DLL), join(stage, GHOSTTY_VT_DLL))
     copyFileSync(cli, join(stage, 'bin/termlet.exe'))
     // 这个架构的 ConPTY 放在 Termlet.exe 旁边（与安装目录、便携版中的位置相同）
     const conpty = await conptyDir(arch)
@@ -1401,16 +1741,18 @@ function checkFetched(dir, values, platforms) {
       throw new Error(`${stage} 的版本 ${staged} 与 ${MANIFEST} 的 ${version} 不一致`)
     const actual = readWindowsArch(join(dir, stage, 'Termlet.exe'))
     if (actual !== arch) throw new Error(`${stage}/Termlet.exe 是 ${actual} 的程序，应为 ${arch}`)
+    checkGhosttyVtDll(join(dir, stage), arch)
     checkConpty(join(dir, stage), arch)
     const tmp = mkdtempSync(join(tmpdir(), 'termlet-portable-check-'))
     try {
       const portable = `termlet-${version}-win-${arch}-portable.zip`
-      const entries = CONPTY_FILES.map((f) => `${PORTABLE_FOLDER}/${f}`)
+      const entries = [GHOSTTY_VT_DLL, ...CONPTY_FILES].map((f) => `${PORTABLE_FOLDER}/${f}`)
       try {
         extractZip(join(dir, portable), tmp, entries)
       } catch {
         throw new Error(`${portable} 中取不出 ${entries.join('、')}`)
       }
+      checkGhosttyVtDll(join(tmp, PORTABLE_FOLDER), arch)
       checkConpty(join(tmp, PORTABLE_FOLDER), arch)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
@@ -2844,6 +3186,11 @@ function selftest() {
   }
   if (!CHANGELOG_HEADING.test('## 0.3.0（2026-11-20）') || !CHANGELOG_HEADING.test('## 0.3.0 (unreleased)'))
     fail('更新日志的版本标题认不出')
+  if (!readFileSync(join(root, GHOSTTY_VT.license), 'utf8').includes(GHOSTTY_VT.version))
+    fail(`${GHOSTTY_VT.license} 中没有写 libghostty-vt 的版本 ${GHOSTTY_VT.version}`)
+  const buildRs = readFileSync(join(root, 'crates/termlet-ghostty-sys/build.rs'), 'utf8')
+  if (!buildRs.includes(`"${GHOSTTY_VT.version}"`))
+    fail(`crates/termlet-ghostty-sys/build.rs 中的版本与 GHOSTTY_VT.version（${GHOSTTY_VT.version}）不一致`)
   console.log(
     `签名实现与样例一致；内置公钥 ${keys.length} 把：${keys.map((k) => keyIdHex(parsePublicKey(k).id)).join('、')}；` +
       `${PACKAGES.length} 种包分属 ${new Set(Object.values(names)).size} 份清单；S3 请求的签名与 AWS 的样例一致`,
@@ -2887,6 +3234,7 @@ const { values, positionals } = parseArgs({
 if (command === 'prepare') prepare(values, positionals[0])
 else if (command === 'notes') notesCommand(values, positionals[0])
 else if (command === 'build') await build(values)
+else if (command === 'ghostty-vt') await ghosttyVtCommand(values, positionals)
 else if (command === 'conpty') await conptyCommand(values, positionals)
 else if (command === 'manifest') {
   if (!values.file?.length) fail('用法：manifest --file <包> [--file <同一平台的其他包>]... [--out <目录>]')
@@ -2911,6 +3259,6 @@ else if (command === 'licenses') {
 else if (command === 'selftest') selftest()
 else
   fail(
-    '用法见脚本开头的注释：prepare、notes、build、conpty、manifest、collect、fetch、sign、sign-config、publish、publish-config、' +
+    '用法见脚本开头的注释：prepare、notes、build、ghostty-vt、conpty、manifest、collect、fetch、sign、sign-config、publish、publish-config、' +
       'newkey、licenses、notices、show、selftest',
   )

@@ -33,6 +33,7 @@ Code comments, documentation and commit messages follow the project's convention
 - Windows: Visual Studio Build Tools (MSVC and the Windows SDK).
 - Linux: `libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev` (Debian / Ubuntu package names); you can also build and test in Docker with `testing/linux/Dockerfile` (see the comments in it).
 - macOS: the Xcode command-line tools. The maintainer has no macOS or Linux machine, so help testing on these platforms is welcome.
+- Terminal backend (`libghostty-vt 1.1.0`): run `node scripts/release.mjs ghostty-vt` once before building the desktop app or terminal crate (requires Node.js; downloads and SHA-256 verifies official prebuilts on Windows/macOS, or compiles a static archive targeting glibc 2.35 offline via pinned Zig on Linux, cached under `target/ghostty-vt/`).
 - Integration tests against real servers need Docker; building the Windows installer also needs Node.js and NSIS 3 (makensis).
 
 ## Project layout
@@ -41,7 +42,8 @@ Code comments, documentation and commit messages follow the project's convention
 crates/termlet-proto/     Protocol between the CLI and the app (requests, responses, error codes, exit codes) and the Agent Skill; the termlet command only depends on it
 crates/termlet-io/        Byte interface of terminal sessions, shared by the core and the terminal
 crates/termlet-core/      Core: data folder, storage, vault, SSH, SFTP, forwarding, Telnet, serial, local terminals, backup, sync… no GPUI dependency
-crates/termlet-terminal/  Terminal engine (alacritty_terminal) and the GPUI terminal view; only knows byte transports
+crates/termlet-ghostty-sys/  Thin C FFI bindings for libghostty-vt 1.1.0
+crates/termlet-terminal/  Terminal engine (libghostty-vt) and the GPUI terminal view; only knows byte transports
 crates/termlet-desktop/   Desktop app (Termlet.exe); strings in locales/*.yml, UI integration tests in tests/
 crates/termlet-cli/       The termlet command
 packaging/                Windows installer (NSIS script, license notice) and the portable marker portable.txt, macOS Info.plist and icon set, Linux desktop entry, icons, install.sh and deb / rpm / AppImage packaging (package.sh, nfpm.yaml, AppRun), bundled license texts, the remote config source, and the icon rendering script
@@ -57,6 +59,7 @@ docs/rust/                Architecture, usage statistics design, and the Traditi
 ## Common commands
 
 ```bash
+node scripts/release.mjs ghostty-vt                # prepare libghostty-vt 1.1.0 for the host target (run once before building desktop/terminal)
 cargo run                                          # start the desktop app (debug builds use the termlet-dev data folder, not your real data)
 TERMLET_DATA_DIR=<temp folder> TERMLET_VAULT_PROVIDER=file TERMLET_UPDATE_URL=off TERMLET_CRASH_URL=off DO_NOT_TRACK=1 cargo run
                                                    # try it with a temporary data folder: credentials kept in a file (nothing left in the

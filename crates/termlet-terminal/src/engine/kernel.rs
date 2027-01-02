@@ -1,24 +1,19 @@
 //! 内核的接口：解析远端的输出，保存网格、回滚、光标与终端模式，回答程序的提问，管理选区。引擎（[`super`]）只经这个
-//! 接口使用内核；现在由 alacritty_terminal 实现（[`super::alacritty`]），以后可以换成 libghostty-vt。
+//! 接口使用内核，由 `libghostty-vt` 实现（[`super::ghostty`]）。
 //!
 //! 哪些属于内核、哪些在内核之外：
 //!
 //! - 内核：VT 解析；网格、回滚、光标、终端模式；程序改过的颜色（OSC 4 / 10 / 11 / 12）；标题与响铃；终端的应答
 //!   （设备属性、光标位置、窗口大小、颜色查询）；同步更新（DEC 2026）的缓冲与超时；选区与选中的文字；超链接（OSC 8）；
 //!   跟着滚动的格子标记；kitty 键盘协议的标志栈；深浅色切换通知（DEC 2031）的开关与查询；程序写剪贴板（OSC 52，
-//!   只写不读，见 [`crate::clipboard`]）。其中 alacritty 没有或做得不对的由 alacritty 后端自己补：格子标记的滚动计数、kitty 键盘协议的标志栈
-//!   （[`crate::kitty_keyboard`]）、2031（[`crate::theme_mode`]）。
-//! - 内核之外（引擎与视图，换内核时不变）：shell 集成（OSC 133 / 633 / 7 / 9 / 777 / 1337）的扫描与命令历史、
+//!   只写不读，见 [`crate::clipboard`]）；空闲回滚增量压缩。
+//! - 内核之外（引擎与视图）：shell 集成（OSC 133 / 633 / 7 / 9 / 777 / 1337）的扫描与命令历史、
 //!   查找、关键词高亮、网址识别、文本提取的逻辑行、按键与鼠标的编码、配色的解析与对比度、绘制、
 //!   会话日志等输出旁路。
-//! - 扫描 shell 集成标记的 [`crate::shell_events::OscScanner`] 顺带找出 kitty 键盘协议的请求、RIS 与 2031 的请求，
-//!   引擎原样转给内核（[`Kernel::keyboard_request`]、[`Kernel::theme_request`]），省得 alacritty 后端为它们再扫一遍；
-//!   换成自己解析这些序列的内核后，后端忽略这两个调用即可。
 //!
 //! 线程：内核只在引擎线程上创建与使用（见 `engine/worker.rs`），界面不碰它：绘制读引擎线程填好的 [`GridSnapshot`]，
-//! 其余调用作为命令发给引擎线程执行。所以内核不需要 `Send`、`Sync`（libghostty-vt 的 Rust 类型都是 `!Send`），
-//! 测试构建中 alacritty 后端特意做成 `!Send`，保证不会退回需要跨线程的写法。内核的方法都不阻塞、不调用界面；
-//! 它发给引擎的通知（[`KernelEvents`]）是线程安全的。
+//! 其余调用作为命令发给引擎线程执行。内核不需要 `Send`、`Sync`（`libghostty-vt` 句柄为单线程 `!Send`）。
+//! 内核的方法都不阻塞、不调用界面；它发给引擎的通知（[`KernelEvents`]）是线程安全的。
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,8 +29,6 @@ use crate::grid::{
     Cell, CellExtra, CursorShape, GridDimensions, GridMark, GridPoint, GridSnapshot, GridText,
     Scroll, ScrollPosition, SelectionKind, Side, TerminalModes,
 };
-use crate::kitty_keyboard::KeyboardRequest;
-use crate::theme_mode::ThemeRequest;
 
 /// 终端内核。行号、坐标的约定见 [`crate::grid`]。读文字的方法见 [`GridText`]（范围是整个回滚与屏幕）。
 pub(crate) trait Kernel: GridText {
@@ -57,6 +50,14 @@ pub(crate) trait Kernel: GridText {
     /// 返回提前解析了的字节数（没有在同步更新中时为 0）。
     fn sync_now(&mut self) -> usize;
 
+    /// 空闲后台维护（例如回滚页增量压缩）的下一次到期时间；不需要时为 `None`。
+    fn idle_deadline(&self) -> Option<Instant> {
+        None
+    }
+
+    /// 空闲后台维护到期时调用；不影响可见画面。
+    fn on_idle(&mut self) {}
+
     /// 换上了新的传输：丢掉解析到一半的序列与同步更新缓冲着的字节，关闭 kitty 键盘协议与深浅色切换通知
     /// （新的 shell 还没有开启它们）。网格、回滚、选区保留。
     fn new_session(&mut self);
@@ -66,12 +67,6 @@ pub(crate) trait Kernel: GridText {
 
     /// 取走解析中产生的、要写回远端的应答（按产生的顺序拼在一起）。
     fn take_replies(&mut self) -> Option<String>;
-
-    /// kitty 键盘协议的请求或 RIS（扫描器在序列之后报告）：按当时所在的屏幕更新标志栈，查询的回答排进应答。
-    fn keyboard_request(&mut self, request: KeyboardRequest);
-
-    /// 深浅色切换通知（DEC 2031）的请求：更新开关，查询的回答排进应答。
-    fn theme_request(&mut self, request: ThemeRequest);
 
     // ------------------------------------------------------------ 设置
 
@@ -100,7 +95,8 @@ pub(crate) trait Kernel: GridText {
     /// 光标所在的格子（网格中的位置，不按宽字符调整）。
     fn cursor_point(&self) -> GridPoint;
 
-    /// 现在的光标形状：程序用 DECSCUSR 设置的优先，否则是默认的。
+    /// 现在的光标形状：程序用 DECSCUSR 设置的优先，否则是默认的（仅测试直接读，渲染从快照中读）。
+    #[cfg(test)]
     fn cursor_shape(&self) -> CursorShape;
 
     /// 现在的光标是否闪烁：程序用 DECSCUSR、DECSET 12 设置的优先，否则按默认样式。

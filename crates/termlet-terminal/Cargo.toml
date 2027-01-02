@@ -1,6 +1,6 @@
 [package]
 name = "termlet-terminal"
-description = "Termlet 终端：终端引擎（内核为 alacritty_terminal）与 GPUI 终端视图"
+description = "Termlet 终端：终端引擎（内核为 libghostty-vt）与 GPUI 终端视图"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 gpui-kit.workspace = true
 termlet-io.workspace = true
-alacritty_terminal.workspace = true
+termlet-ghostty-sys.workspace = true
 regex.workspace = true
 unicode-width.workspace = true
 unicode-properties.workspace = true

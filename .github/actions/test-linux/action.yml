@@ -28,6 +28,11 @@ runs:
         save-cache: ${{ inputs.save-cache }}
         nextest: 'true'
 
+    # 编译产物存放在 target/ghostty-vt/ 下，随 rust-cache 一起复用（仅约数 MB）；命中缓存时零下载、零编译
+    - name: 准备 libghostty-vt（Linux x64 静态库）
+      shell: bash
+      run: node scripts/release.mjs ghostty-vt --target x86_64-unknown-linux-gnu
+
     - name: clippy
       shell: bash
       env:

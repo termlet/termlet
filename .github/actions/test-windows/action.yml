@@ -20,6 +20,11 @@ runs:
         save-cache: ${{ inputs.save-cache }}
         nextest: 'true'
 
+    # 预编译导入库与 DLL 存放在 target/ghostty-vt/ 下，随 rust-cache 复用；build.rs 会把 DLL 同步进 OUT_DIR 供测试加载
+    - name: 准备 libghostty-vt（Windows x64）
+      shell: bash
+      run: node scripts/release.mjs ghostty-vt --target x86_64-pc-windows-msvc
+
     - name: clippy
       shell: bash
       env:

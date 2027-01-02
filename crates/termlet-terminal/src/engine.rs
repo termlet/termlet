@@ -1,7 +1,7 @@
 //! 终端引擎：引擎线程独占内核，把传输送来的字节交给内核解析；界面经引擎的方法读取与操作。
 //!
-//! - 内核（解析、网格、回滚、模式、选区、应答）只经 `kernel::Kernel` 接口使用，现在由 alacritty_terminal
-//!   实现（`engine/alacritty.rs`）；哪些属于内核、哪些在内核之外见 `engine/kernel.rs`。视图拿不到内核的类型：
+//! - 内核（解析、网格、回滚、模式、选区、应答）只经 `kernel::Kernel` 接口使用，由 `libghostty-vt`
+//!   实现（`engine/ghostty.rs`）；哪些属于内核、哪些在内核之外见 `engine/kernel.rs`。视图拿不到内核的类型：
 //!   绘制读可见区的快照（[`TerminalEngine::snapshot`]），查找、选中的文字等要读整个回滚的操作经引擎的方法执行。
 //! - 线程（见 `engine/worker.rs`）：每个终端一个引擎线程，内核在这个线程上创建、只在这里使用（内核不需要 `Send`）。
 //!   界面线程不碰内核：常读的状态（模式、网格大小、光标等）读引擎线程发布的一份；绘制用的快照由引擎线程填好、界面
@@ -16,13 +16,12 @@
 //!   切开分段解析，在 B（输入开始）时给光标所在的格子做标记，在 C（开始执行）时从那里读出命令，见 [`ShellEvent`]。
 //!   没有 shell 集成时按回车推断命令（`TerminalEngine::user_input`）。命令补全提示从 B 处读到光标处，得到正在
 //!   输入的命令（见 [`crate::suggest`]）。
-//! - 终端自己的应答（设备属性、光标位置、窗口大小、颜色查询）由内核按产生的顺序排队，每解析完一段就依次写出。
-//! - 扫描器顺带找出 kitty 键盘协议、深浅色切换通知（DEC 2031）的请求与 RIS，在序列之后转给内核
-//!   （见 [`crate::kitty_keyboard`]、[`crate::theme_mode`]）；视图编码按键时读取当前的标志。
+//! - 终端自己的应答（设备属性、光标位置、窗口大小、颜色查询、kitty 键盘协议查询、DEC 2031 深浅色查询）由内核按产生的顺序排队，
+//!   每解析完一段就依次写出；视图编码按键时读取当前的标志（见 [`crate::kitty_keyboard`]、[`crate::theme_mode`]）。
 //! - 回放录制的会话用不接传输的引擎（[`TerminalEngine::replay`]），输出由调用方按录制的顺序送进来，解析的路径与
 //!   实时的终端相同（见 `engine/replay.rs`）。
 
-mod alacritty;
+mod ghostty;
 pub(crate) mod kernel;
 mod replay;
 mod worker;
@@ -54,8 +53,8 @@ use crate::shell_events::{PromptState, ShellEvent};
 use crate::suggest::PromptInput;
 use crate::text::{LogicalLine, logical_lines};
 
-/// 现在使用的内核。
-type Backend = alacritty::AlacrittyKernel;
+/// 当前使用的终端内核。
+type Backend = ghostty::GhosttyKernel;
 
 /// 一批最多解析的字节数：解析满一批就发布、通知界面重绘（大量输出时画面也持续更新）。
 const MAX_BATCH_BYTES: usize = 1 << 20;
@@ -1224,9 +1223,10 @@ mod tests {
         tx.send_blocking(IoEvent::Output(b"\x1b]11;?\x07\x1b[c".to_vec()))
             .unwrap();
         eventually(|| recorder.0.lock().ends_with(b"c"));
-        assert_eq!(
-            String::from_utf8(recorder.0.lock().clone()).unwrap(),
-            "\x1b]11;rgb:ffff/ffff/ffff\x07\x1b[?6c"
+        let replies = String::from_utf8(recorder.0.lock().clone()).unwrap();
+        assert!(
+            replies.starts_with("\x1b]11;rgb:ffff/ffff/ffff\x07\x1b[?") && replies.ends_with('c'),
+            "{replies:?}"
         );
         recorder.0.lock().clear();
         // 程序改过的颜色优先

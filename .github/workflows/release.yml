@@ -213,8 +213,8 @@ jobs:
           if ($hash -ne $env:NSIS_SHA256) { throw "NSIS 的 SHA-256 不符：$hash" }
           Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
           "MAKENSIS=$env:RUNNER_TEMP\nsis-$env:NSIS_VERSION\makensis.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-      # 发布构建（Cargo.toml 的发布配置）、确认程序内置了更新公钥且是这个架构的、准备暂存目录（ConPTY 校验摘要）、
-      # 打安装包与便携版 zip、写这个架构的清单（latest.yml 或 latest-arm64.yml）
+      # 发布构建（Cargo.toml 的发布配置，自动准备 libghostty-vt）、确认程序内置了更新公钥且是这个架构的、
+      # 准备暂存目录（ghostty-vt.dll 与 ConPTY 校验摘要）、打安装包与便携版 zip、写这个架构的清单
       - name: 构建与打包
         run: node scripts/release.mjs build --arch "$TERMLET_ARCH" --out dist
       # 安装包与便携版均已高压缩，上传产物免二次压缩
@@ -239,6 +239,7 @@ jobs:
         include:
           - arch: x64
             runner: ubuntu-24.04
+            rust-target: x86_64-unknown-linux-gnu
             tool-arch: x86_64
             nfpm-arch: x86_64
             nfpm-sha256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
@@ -246,6 +247,7 @@ jobs:
             appimage-runtime-sha256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
           - arch: arm64
             runner: ubuntu-24.04-arm
+            rust-target: aarch64-unknown-linux-gnu
             tool-arch: aarch64
             nfpm-arch: arm64
             nfpm-sha256: c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
@@ -275,12 +277,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 系统库与 test-linux、testing/linux/Dockerfile 相同；nodejs 用来运行 scripts/release.mjs 写许可文本与清单
+      # 系统库与 test-linux、testing/linux/Dockerfile 相同；nodejs 用来运行 scripts/release.mjs，xz-utils 用来解开 Zig 归档
       - name: 安装系统库
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev nodejs
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev nodejs xz-utils
       # arm64 核心测试（x64 已由 linux-test 测过）；容器已预装 rustc，仅经 setup-rust 安装 cargo-nextest
       - if: matrix.arch == 'arm64'
         uses: ./.github/actions/setup-rust
@@ -298,6 +300,10 @@ jobs:
       - name: 清理测试构建产物（arm64）
         if: matrix.arch == 'arm64'
         run: rm -rf target/debug
+      - name: 准备 libghostty-vt（Linux ${{ matrix.arch }} 静态库）
+        env:
+          RUST_TARGET: ${{ matrix.rust-target }}
+        run: node scripts/release.mjs ghostty-vt --target "$RUST_TARGET"
       - name: 构建
         run: cargo build --release --locked -p termlet-desktop -p termlet-cli
       # appimagetool 本身是 AppImage：容器中没有 FUSE，解开后运行（APPIMAGE_EXTRACT_AND_RUN）
@@ -379,6 +385,10 @@ jobs:
         with:
           target: ${{ matrix.target }}
           cache: 'false'
+      - name: 准备 libghostty-vt（macOS 通用静态库）
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/release.mjs ghostty-vt --target "$TARGET"
       # Cargo.toml 的发布配置（thin LTO、一个代码生成单元）
       - name: 构建
         env:

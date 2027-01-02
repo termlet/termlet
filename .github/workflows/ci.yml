@@ -151,6 +151,9 @@ jobs:
           target: x86_64-apple-darwin
           cache-key: macos
           nextest: 'true'
+      # 官方 XCFramework 含 arm64 + x86_64 通用静态库，Apple 芯片与 Intel 共用 target/ghostty-vt/1.1.0/apple-darwin
+      - name: 准备 libghostty-vt（macOS 通用静态库）
+        run: node scripts/release.mjs ghostty-vt --target aarch64-apple-darwin
       - name: clippy（Apple 芯片）
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: clippy（Intel）

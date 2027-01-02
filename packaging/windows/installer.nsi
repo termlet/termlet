@@ -4,7 +4,7 @@
 ;   makensis /INPUTCHARSET UTF8 /DVERSION=1.0.0 /DVERSION_NUMERIC=1.0.0.0 /DARCH=x64 /DSTAGE=<暂存目录> /DOUTFILE=<安装包> installer.nsi
 ; ARCH 是暂存目录中程序的架构：x64 或 arm64（不给时为 x64）。两种安装包只有安装前的检查不同（安装程序本身都是
 ; 32 位的 NSIS，arm64 的 Windows 经仿真运行它），装到同一个位置、写同样的注册表项，可以互相覆盖升级。
-; 暂存目录中：Termlet.exe、conpty.dll 与 OpenConsole.exe（这个架构的微软 ConPTY，见 release.mjs 的 CONPTY）、bin\termlet.exe、
+; 暂存目录中：Termlet.exe、ghostty-vt.dll（终端内核，见 release.mjs 的 GHOSTTY_VT）、conpty.dll 与 OpenConsole.exe（这个架构的微软 ConPTY，见 release.mjs 的 CONPTY）、bin\termlet.exe、
 ; licenses\、license_zh_CN.txt / license_zh_TW.txt / license_en.txt（带 BOM、CRLF）、helper.ps1（带 BOM）。
 ;
 ; 安装向导的行为：
@@ -13,7 +13,7 @@
 ;   AGPL-3.0 的英文全文，见 release.mjs 的 writeNotices）：日文、韩文系统上显示英文版（不做机器翻译），许可页的上方写明这一点；
 ; - 只为当前用户安装，不需要管理员权限；需要 64 位的 Windows 10 1809（内部版本 17763）或更高版本，arm64 的安装包
 ;   只能装在 arm64 的 Windows 上（x64 的安装包在 arm64 的 Windows 11 上经仿真也能用）；
-; - 安装目录根部放 Termlet.exe 与它旁边的 conpty.dll、OpenConsole.exe（本地终端先用它们，删掉则改用系统自带的 ConPTY），
+; - 安装目录根部放 Termlet.exe 与它旁边的 ghostty-vt.dll（终端内核）、conpty.dll、OpenConsole.exe（本地终端先用它们，删掉则改用系统自带的 ConPTY），
 ;   命令行工具放 bin\termlet.exe（文件名不分大小写，二者不能放在同一目录）；
 ; - 开始菜单与桌面快捷方式；自动更新时（--updated）只刷新已有的，用户删掉的不再创建；
 ; - 自动更新：Termlet 下载并核对安装包后以 /S --updated [--force-run] /D=<安装目录> 运行，--force-run 时装完启动 Termlet。
@@ -322,6 +322,7 @@ Section "Termlet"
 
   SetOutPath "$INSTDIR"
   File "${STAGE}\Termlet.exe"
+  File "${STAGE}\ghostty-vt.dll"
   File "${STAGE}\conpty.dll"
   File "${STAGE}\OpenConsole.exe"
   SetOutPath "$INSTDIR\bin"
@@ -379,6 +380,7 @@ Section "Uninstall"
 
   ; 只删除安装的文件：安装目录是用户选的，其中可能还有别的文件
   Delete "$INSTDIR\Termlet.exe"
+  Delete "$INSTDIR\ghostty-vt.dll"
   Delete "$INSTDIR\conpty.dll"
   Delete "$INSTDIR\OpenConsole.exe"
   Delete "$INSTDIR\bin\termlet.exe"

@@ -488,10 +488,14 @@ impl<K: Kernel> Worker<K> {
 
     /// 等下一件事：界面的命令优先，其次是输出，最后是超时。
     fn next(&self) -> Next<K> {
-        let deadline = match (self.kernel.sync_deadline(), self.pending_deadline) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let deadline = [
+            self.kernel.sync_deadline(),
+            self.pending_deadline,
+            self.kernel.idle_deadline(),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         let commands = self.links.commands.recv();
         let incoming = self.links.source.recv();
         let mut commands = std::pin::pin!(commands);
@@ -696,6 +700,9 @@ impl<K: Kernel> Worker<K> {
             self.pending_deadline = None;
             self.flush_pending_command();
             self.publish(false, false);
+        }
+        if self.kernel.idle_deadline().is_some_and(|at| at <= now) {
+            self.kernel.on_idle();
         }
     }
 
@@ -989,18 +996,6 @@ impl<K: Kernel> Worker<K> {
                 if let Some(command) = self.shell.take_pending(&self.kernel) {
                     self.send(ShellEvent::CommandEntered(command));
                 }
-            }
-            ShellMark::KeyboardMode(request) => {
-                // 同步更新中先解析缓冲的部分，所在的屏幕才是最新的（同一段里可能先切换到备用屏幕再压栈）
-                self.sync_now();
-                self.kernel.keyboard_request(request);
-                self.flush_replies();
-            }
-            ShellMark::ThemeMode(request) => {
-                // 回答排在之前的提问（同步更新中缓冲着的）之后
-                self.sync_now();
-                self.kernel.theme_request(request);
-                self.flush_replies();
             }
         }
     }

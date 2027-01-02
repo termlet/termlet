@@ -33,6 +33,7 @@
 - Windows：Visual Studio 生成工具（MSVC 与 Windows SDK）。
 - Linux：`libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev`（Debian / Ubuntu 的包名）；也可以用 `testing/linux/Dockerfile` 在 Docker 中构建、测试（用法见其中的注释）。
 - macOS：Xcode 命令行工具。macOS、Linux 维护者没有真机，欢迎在这两个平台上帮忙测试。
+- 终端内核（`libghostty-vt 1.1.0`）：首次编译桌面端或终端前运行 `node scripts/release.mjs ghostty-vt`（需 Node.js；Windows / macOS 下载并校验官方预编译归档，Linux 自动拉取固定版本 Zig 离线静态编译，产物缓存于 `target/ghostty-vt/`）。
 - 连真实服务器的集成测试需要 Docker；打 Windows 安装包另需 Node.js 与 NSIS 3（makensis）。
 
 ## 项目结构
@@ -41,7 +42,8 @@
 crates/termlet-proto/     CLI 与应用之间的协议（请求、响应、错误码、退出码）、Agent Skill；termlet 命令只依赖它
 crates/termlet-io/        终端会话的字节接口，核心与终端共用
 crates/termlet-core/      核心：数据目录、存储、保险库、SSH、SFTP、转发、Telnet、串口、本地终端、备份、同步……不依赖 GPUI
-crates/termlet-terminal/  终端引擎（alacritty_terminal）与 GPUI 终端视图，只认字节传输
+crates/termlet-ghostty-sys/  libghostty-vt 1.1.0 的薄 C FFI 绑定
+crates/termlet-terminal/  终端引擎（libghostty-vt）与 GPUI 终端视图，只认字节传输
 crates/termlet-desktop/   桌面应用（Termlet.exe），文案在 locales/*.yml，UI 集成测试在 tests/
 crates/termlet-cli/       termlet 命令
 packaging/                Windows 安装程序（NSIS 脚本、许可说明）与便携版的标记 portable.txt、macOS 的 Info.plist 与图标集、Linux 的菜单项、图标、install.sh 与 deb / rpm / AppImage 的打包（package.sh、nfpm.yaml、AppRun）、随包分发的许可文本、远程配置的原文，以及生成图标的脚本
@@ -57,6 +59,7 @@ docs/rust/                技术方案、使用统计方案与繁体中文、日
 ## 常用命令
 
 ```bash
+node scripts/release.mjs ghostty-vt                # 准备本机目标的 libghostty-vt 1.1.0（首次构建桌面端或跑全量测试前运行一次）
 cargo run                                          # 启动桌面端（调试构建的数据目录是 termlet-dev，不碰正式数据）
 TERMLET_DATA_DIR=<临时目录> TERMLET_VAULT_PROVIDER=file TERMLET_UPDATE_URL=off TERMLET_CRASH_URL=off DO_NOT_TRACK=1 cargo run
                                                    # 用临时数据目录试用：凭据用文件保管（不在系统凭据管理器留条目），不检查更新、

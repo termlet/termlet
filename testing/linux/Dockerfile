@@ -10,7 +10,8 @@
 # 同步工作区（已跟踪与未忽略的文件；Windows 目录的绑定挂载太慢，所以复制一份。改了代码后重新同步）：
 #   git ls-files -co --exclude-standard -z | tar --null --ignore-failed-read -T - -cf - \
 #     | docker exec -i termlet-linux-build tar -xf - -C /src
-# 运行（与 CI 相同：不生成调试信息、不增量编译；连测试容器的 sshd 时地址用 host.docker.internal）：
+# 运行（与 CI 相同：先准备 libghostty-vt 静态库，不生成调试信息、不增量编译；连测试容器的 sshd 时地址用 host.docker.internal）：
+#   docker exec termlet-linux-build node scripts/release.mjs ghostty-vt
 #   docker exec termlet-linux-build cargo clippy --workspace --all-targets --locked -- -D warnings
 #   docker exec termlet-linux-build cargo nextest run --workspace --locked
 #   docker exec termlet-linux-build cargo test --workspace --locked --doc
@@ -23,7 +24,7 @@ FROM rust:1.101.0-bookworm@sha256:2c873f08f668851095c2df73442a1a3097ba696d5a3ad4
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-    libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev \
+    libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev nodejs xz-utils \
  && rm -rf /var/lib/apt/lists/*
 
 # 官方镜像只有最小的工具链；测试运行器 cargo-nextest（与 CI 的版本相同）从 crates.io 编译，注册表缓存不留在镜像中
