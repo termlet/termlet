@@ -1647,8 +1647,12 @@ fn cli_and_mcp_real_powershell_terminal_e2e() {
             match ev {
                 IoEvent::Output(bytes) => {
                     dsr_tail.extend_from_slice(&bytes);
+                    // ConPTY 1.25 启动时会查询光标位置（DSR: ESC[6n）与设备属性（DA1: ESC[c），需及时应答
                     if dsr_tail.windows(4).any(|w| w == b"\x1b[6n") {
                         input_for_dsr.write(b"\x1b[1;1R");
+                    }
+                    if dsr_tail.windows(3).any(|w| w == b"\x1b[c") {
+                        input_for_dsr.write(b"\x1b[?1;0c");
                     }
                     if dsr_tail.len() > 3 {
                         let drop_len = dsr_tail.len() - 3;

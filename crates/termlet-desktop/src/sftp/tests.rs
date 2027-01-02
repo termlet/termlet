@@ -1246,6 +1246,10 @@ fn window_visibility_pauses_cwd_poll_and_unchanged_cwd_skips_notify(cx: &mut Tes
         cx.read(|cx| sftp.read(cx).cwd_poll_running()),
         "前台、跟随中、窗口可见：启动目录轮询"
     );
+    // 先等后台向 127.0.0.1:1 发起的初始连接任务落定，避免其失败通知混入下方目录轮询重绘计数
+    crate::testkit::poll_until(cx, "初始连接落定", |cx| {
+        cx.read(|cx| !sftp.read(cx).connect_running())
+    });
 
     let notifications = Rc::new(Cell::new(0usize));
     let _observe = cx.update(|cx| {

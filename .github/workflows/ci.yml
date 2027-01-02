@@ -208,8 +208,8 @@ jobs:
       # Windows arm64 与 x64 一样经随带的 ConPTY 测试，编译参数与下面的 nextest 完全一致
       - name: 编译测试、放入随带的 ConPTY
         if: runner.os == 'Windows'
-        run: node scripts/release.mjs conpty --arch arm64 --beside-tests -- --workspace --exclude termlet-desktop --exclude termlet-terminal --locked
+        run: node scripts/release.mjs conpty --arch arm64 --beside-tests -- --workspace --exclude termlet-desktop --exclude termlet-terminal --exclude termlet-ghostty-sys --locked
       - name: 核心 / CLI / MCP 测试
         env:
           TERMLET_TEST_CONPTY: '1'
-        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal
+        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal --exclude termlet-ghostty-sys

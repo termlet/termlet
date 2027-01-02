@@ -190,7 +190,7 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
-        run: node scripts/release.mjs conpty --arch arm64 --beside-tests -- --workspace --exclude termlet-desktop --exclude termlet-terminal --locked
+        run: node scripts/release.mjs conpty --arch arm64 --beside-tests -- --workspace --exclude termlet-desktop --exclude termlet-terminal --exclude termlet-ghostty-sys --locked
       - name: 核心 / CLI / MCP 测试（arm64）
         if: matrix.arch == 'arm64'
         timeout-minutes: 45
@@ -198,7 +198,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
           TERMLET_TEST_CONPTY: '1'
-        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal
+        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal --exclude termlet-ghostty-sys
       # 释放 debug 测试产物占用的空间（target/conpty 保留供下方打包复用），防止 14 GB 磁盘爆盘
       - name: 清理测试构建产物（arm64）
         if: matrix.arch == 'arm64'
@@ -296,7 +296,7 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
-        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal
+        run: cargo nextest run --locked --profile ci --workspace --exclude termlet-desktop --exclude termlet-terminal --exclude termlet-ghostty-sys
       - name: 清理测试构建产物（arm64）
         if: matrix.arch == 'arm64'
         run: rm -rf target/debug

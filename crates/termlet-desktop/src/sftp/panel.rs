@@ -1211,6 +1211,12 @@ impl SftpPanel {
         self._poll.is_some()
     }
 
+    /// 首次连接任务是否仍在进行（测试用，避免后台连接失败的异步通知干扰重绘计数）。
+    #[cfg(test)]
+    pub(crate) fn connect_running(&self) -> bool {
+        self._connect.is_some()
+    }
+
     /// 写入一次目录查询结果（测试用，返回是否触发了重绘）。
     #[cfg(test)]
     pub(crate) fn feed_cwd_poll(
