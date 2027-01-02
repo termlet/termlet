@@ -81,7 +81,7 @@ impl DataDir {
         &self.root
     }
 
-    /// 便携版：数据在程序旁边的 `data` 中（不改 PATH、不自动安装更新）。
+    /// 便携版：数据在程序旁边的 `data` 中（不改 PATH）。
     pub fn is_portable(&self) -> bool {
         self.portable
     }

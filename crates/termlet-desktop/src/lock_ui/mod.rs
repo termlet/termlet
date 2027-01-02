@@ -432,7 +432,7 @@ fn offline_updater(download_dir: PathBuf) -> Updater {
     Updater::new(UpdaterOptions {
         current_version: termlet_core::VERSION.to_string(),
         download_dir,
-        install_dir: None,
+        install_target: None,
         feeds: FeedSource::Off,
         keys: Vec::new(),
         test_public_key: None,
@@ -837,12 +837,16 @@ pub(crate) fn restart_and_install(window: &mut Window, cx: &mut App) {
                 let result = task.await;
                 let _ = cx.update(|window, cx| match result {
                     Ok(InstallOutcome::Restart) => crate::cli_bridge::quit_now(cx),
-                    Ok(InstallOutcome::HandedToOs) => {
-                        crate::notify::show(
-                            crate::notify::Notice::warning(t!("lock_ui.update.opened_in_finder")),
-                            window,
-                            cx,
-                        );
+                    Ok(InstallOutcome::HandedToOs(path)) => {
+                        cx.reveal_path(&path);
+                        let message = if cfg!(target_os = "macos") {
+                            t!("lock_ui.update.opened_in_finder")
+                        } else if cfg!(windows) {
+                            t!("lock_ui.update.opened_in_explorer")
+                        } else {
+                            t!("lock_ui.update.opened_in_file_manager")
+                        };
+                        crate::notify::show(crate::notify::Notice::warning(message), window, cx);
                     }
                     Err(e) => {
                         tracing::warn!("启动安装程序失败：{e}");

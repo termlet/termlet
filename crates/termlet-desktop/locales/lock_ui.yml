@@ -515,6 +515,18 @@ lock_ui.update.opened_in_finder:
   zh-TW: "沒有替換權限，已在 Finder 中定位已驗證的安裝套件"
   ja: アプリを置き換える権限がないため、検証済みパッケージを Finder で表示しました
   ko: 앱을 교체할 권한이 없어 검증된 패키지를 Finder에서 열었습니다
+lock_ui.update.opened_in_explorer:
+  zh-CN: "没有替换权限，已在文件资源管理器中定位已校验的安装包"
+  en: "No permission to replace the app. The verified package is shown in File Explorer"
+  zh-TW: "沒有替換權限，已在檔案總管中定位已驗證的安裝套件"
+  ja: アプリを置き換える権限がないため、検証済みパッケージをエクスプローラーで表示しました
+  ko: 앱을 교체할 권한이 없어 검증된 패키지를 파일 탐색기에서 열었습니다
+lock_ui.update.opened_in_file_manager:
+  zh-CN: "没有替换权限，已在文件管理器中定位已校验的安装包"
+  en: "No permission to replace the app. The verified package is shown in the file manager"
+  zh-TW: "沒有替換權限，已在檔案管理員中定位已驗證的安裝套件"
+  ja: アプリを置き換える権限がないため、検証済みパッケージをファイルマネージャーで表示しました
+  ko: 앱을 교체할 권한이 없어 검증된 패키지를 파일 관리자에서 열었습니다
 lock_ui.update.ready_title:
   zh-CN: "Termlet %{version} 已就绪"
   en: "Termlet %{version} is ready"

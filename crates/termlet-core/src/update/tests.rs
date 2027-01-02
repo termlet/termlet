@@ -37,7 +37,8 @@ impl Fixture {
         UpdaterOptions {
             current_version: "1.0.0".into(),
             download_dir: self.download_dir(),
-            install_dir: install.then(|| self.tmp.path().join("app")),
+            install_target: install
+                .then(|| InstallTarget::WindowsInstaller(self.tmp.path().join("app"))),
             feeds,
             keys: vec![self.key.public_key()],
             test_public_key: None,
@@ -101,19 +102,182 @@ fn failed_kind(state: &UpdateState) -> Option<UpdateErrorKind> {
     }
 }
 
-// 便携版不自动安装（安装程序会装成安装版），只提示新版本；安装版照常装到安装目录
+// 全平台安装形态探测：Windows 安装版与便携版、macOS .app、Linux AppImage 与 tar.gz 均识别对应目标；
+// Linux deb/rpm、开发构建、混合异常目录与 NOTIFY_ONLY 一律退回只提示（None）。
 #[test]
-fn portable_only_notifies() {
-    let installed = || Some(PathBuf::from(r"C:\Termlet"));
-    assert_eq!(install_dir_for(true, false, installed), None, "便携版");
-    assert_eq!(install_dir_for(false, true, installed), None, "只提示");
-    assert_eq!(
-        install_dir_for(false, false, installed),
-        Some(PathBuf::from(r"C:\Termlet"))
-    );
+fn detects_all_cross_platform_install_targets() {
     let tmp = tempfile::tempdir().unwrap();
+
+    // Windows 安装版
+    let win_inst = tmp.path().join("win-inst");
+    std::fs::create_dir_all(&win_inst).unwrap();
+    std::fs::write(win_inst.join(UNINSTALLER_EXE), b"").unwrap();
+    let win_inst_exe = win_inst.join("Termlet.exe");
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "windows",
+            arch: "x86_64",
+            notify_only: false,
+            data_dir_portable: false,
+            exe: Some(win_inst_exe.clone()),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        Some(InstallTarget::WindowsInstaller(win_inst.clone()))
+    );
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "windows",
+            arch: "x86_64",
+            notify_only: true,
+            data_dir_portable: false,
+            exe: Some(win_inst_exe.clone()),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        None,
+        "NOTIFY_ONLY 屏蔽自动安装"
+    );
+
+    // Windows 便携版（仅正式二进制 Termlet.exe，排除 cargo run 的 termlet-desktop.exe）
+    let win_port = tmp.path().join("win-portable");
+    std::fs::create_dir_all(&win_port).unwrap();
+    std::fs::write(win_port.join(termlet_proto::endpoint::PORTABLE_MARKER), b"").unwrap();
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "windows",
+            arch: "aarch64",
+            notify_only: false,
+            data_dir_portable: true,
+            exe: Some(win_port.join("Termlet.exe")),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        Some(InstallTarget::WindowsPortable(win_port.clone()))
+    );
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "windows",
+            arch: "x86_64",
+            notify_only: false,
+            data_dir_portable: true,
+            exe: Some(win_port.join("termlet-desktop.exe")),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        None,
+        "开发构建不自动更新"
+    );
+    // 同时有卸载程序与 portable.txt 的异常混合目录退回手动
+    std::fs::write(win_inst.join(termlet_proto::endpoint::PORTABLE_MARKER), b"").unwrap();
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "windows",
+            arch: "x86_64",
+            notify_only: false,
+            data_dir_portable: true,
+            exe: Some(win_inst_exe),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        None
+    );
+
+    // macOS .app 与裸二进制
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "macos",
+            arch: "aarch64",
+            notify_only: false,
+            data_dir_portable: false,
+            exe: Some(PathBuf::from(
+                "/Applications/Termlet.app/Contents/MacOS/Termlet"
+            )),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        Some(InstallTarget::MacApp(PathBuf::from(
+            "/Applications/Termlet.app"
+        )))
+    );
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "macos",
+            arch: "x86_64",
+            notify_only: false,
+            data_dir_portable: false,
+            exe: Some(PathBuf::from("/tmp/target/debug/termlet-desktop")),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        None
+    );
+
+    // Linux AppImage、deb/rpm、tar.gz、开发构建
+    let linux_tar = tmp.path().join("linux-tar");
+    std::fs::create_dir_all(&linux_tar).unwrap();
+    std::fs::write(linux_tar.join("install.sh"), b"").unwrap();
+    let linux_exe = linux_tar.join("Termlet");
+    let linux_cli = crate::userpath::cli_path(&linux_exe);
+    let appimage_file = tmp.path().join("termlet-0.3.14-linux-x64.AppImage");
+    std::fs::write(&appimage_file, b"").unwrap();
+
+    // AppImage 优先于系统链接与 install.sh
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "linux",
+            arch: "x86_64",
+            notify_only: false,
+            data_dir_portable: false,
+            exe: Some(linux_exe.clone()),
+            appimage: Some(appimage_file.clone()),
+            system_cli_target: Some(linux_cli.clone()),
+        }),
+        Some(InstallTarget::LinuxAppImage(appimage_file))
+    );
+    // 系统包管理器（/usr/bin/termlet 指向旁边的 bin/termlet）退回手动
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "linux",
+            arch: "x86_64",
+            notify_only: false,
+            data_dir_portable: false,
+            exe: Some(linux_exe.clone()),
+            appimage: None,
+            system_cli_target: Some(linux_cli),
+        }),
+        None
+    );
+    // tar.gz 解压目录（有 install.sh 且主程序名为 Termlet）
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "linux",
+            arch: "aarch64",
+            notify_only: false,
+            data_dir_portable: false,
+            exe: Some(linux_exe),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        Some(InstallTarget::LinuxTarGz(linux_tar.clone()))
+    );
+    // 开发构建（termlet-desktop）即使旁边放了 install.sh 也不自动更新
+    assert_eq!(
+        detect_target_with(&TargetEnv {
+            os: "linux",
+            arch: "x86_64",
+            notify_only: false,
+            data_dir_portable: false,
+            exe: Some(linux_tar.join("termlet-desktop")),
+            appimage: None,
+            system_cli_target: None,
+        }),
+        None
+    );
+
+    // 测试二进制本身不满足正式安装布局
     let options = UpdaterOptions::from_env(&DataDir::at(tmp.path()).into_portable());
-    assert_eq!(options.install_dir, None);
+    assert_eq!(options.install_target, None);
 }
 
 #[tokio::test]
@@ -215,19 +379,147 @@ fn publish_windows(f: &Fixture, file: &str, platform: &str, installer: &[u8]) ->
     (manifest, sig)
 }
 
-// 能直接下载并安装更新的是 Windows（x64、arm64）与 macOS（arm64、x64）；Linux 只提示
+// 支持应用内直接更新的系统与架构：Windows（x64、arm64）、macOS（arm64、x64）、Linux（x64、arm64）
 #[test]
-fn auto_install_is_windows_and_macos() {
-    assert!(auto_install_supported("windows", "x86_64"));
-    assert!(auto_install_supported("windows", "aarch64"));
-    assert!(auto_install_supported("macos", "aarch64"));
-    assert!(auto_install_supported("macos", "x86_64"));
+fn auto_install_is_windows_macos_and_linux() {
     for (os, arch) in [
-        ("windows", "x86"),
+        ("windows", "x86_64"),
+        ("windows", "aarch64"),
+        ("macos", "aarch64"),
+        ("macos", "x86_64"),
         ("linux", "x86_64"),
         ("linux", "aarch64"),
     ] {
+        assert!(auto_install_supported(os, arch), "{os} {arch}");
+    }
+    for (os, arch) in [("windows", "x86"), ("freebsd", "x86_64")] {
         assert!(!auto_install_supported(os, arch), "{os} {arch}");
+    }
+}
+
+// Windows 便携版（x64、arm64）与 Linux AppImage / tar.gz（x64、arm64）均从各自平台清单中精准挑选对应形态的包并按需下载校验
+#[tokio::test]
+async fn portable_and_linux_targets_download_their_matching_packages() {
+    let f = Fixture::new().await;
+
+    // Windows 便携版（x64）：清单同时列 .exe 与 -portable.zip，只取 -portable.zip
+    let exe_bytes = b"win-exe-installer".to_vec();
+    let portable_bytes = b"win-portable-zip-payload".to_vec();
+    let exe_sha = manifest::sha512_base64(&exe_bytes);
+    let portable_sha = manifest::sha512_base64(&portable_bytes);
+    let win_manifest = format!(
+        "version: 2.0.0\nfiles:\n  - url: termlet-2.0.0-win-x64.exe\n    sha512: {exe_sha}\n    size: {}\n  - url: termlet-2.0.0-win-x64-portable.zip\n    sha512: {portable_sha}\n    size: {}\npath: termlet-2.0.0-win-x64.exe\nsha512: {exe_sha}\nreleaseDate: '2027-01-05T00:00:00.000Z'\n",
+        exe_bytes.len(),
+        portable_bytes.len()
+    );
+    f.server.put("/feed/termlet-2.0.0-win-x64.exe", exe_bytes);
+    f.server.put(
+        "/feed/termlet-2.0.0-win-x64-portable.zip",
+        portable_bytes.clone(),
+    );
+    f.server.put("/feed/latest.yml", win_manifest.clone());
+    f.server.put(
+        "/feed/latest.yml.minisig",
+        f.key.sign(
+            win_manifest.as_bytes(),
+            &manifest_comment("latest.yml", "2.0.0"),
+        ),
+    );
+    let mut win_opts = f.options(FeedSource::Fixed(f.feed()), false);
+    win_opts.install_target = Some(InstallTarget::WindowsPortable(f.tmp.path().join("port")));
+    let portable_updater = Updater::new(win_opts);
+    assert!(portable_updater.state().auto_install);
+    let state = portable_updater.check(CheckTrigger::Manual).await;
+    assert_eq!(
+        state.status,
+        UpdateStatus::Available {
+            version: "2.0.0".into()
+        }
+    );
+    assert_eq!(state.release_size, Some(portable_bytes.len() as u64));
+    portable_updater.start_download().unwrap();
+    let state = wait_status(&portable_updater, |s| {
+        !matches!(s, UpdateStatus::Downloading { .. })
+    })
+    .await;
+    assert_eq!(
+        state.status,
+        UpdateStatus::Downloaded {
+            version: "2.0.0".into()
+        }
+    );
+    assert_eq!(
+        std::fs::read(f.download_dir().join("termlet-2.0.0-win-x64-portable.zip")).unwrap(),
+        portable_bytes
+    );
+    assert_eq!(f.requests_for("/feed/termlet-2.0.0-win-x64.exe"), 0);
+
+    // Linux AppImage 与 tar.gz（同一份 latest-linux.yml 列出全部 4 种包，按安装形态分别取 AppImage 与 tar.gz）
+    let tar_bytes = b"linux-tar-gz-payload".to_vec();
+    let appimage_bytes = b"linux-appimage-payload".to_vec();
+    let tar_sha = manifest::sha512_base64(&tar_bytes);
+    let appimage_sha = manifest::sha512_base64(&appimage_bytes);
+    let linux_manifest = format!(
+        "version: 2.0.0\nfiles:\n  - url: termlet-2.0.0-linux-x64.tar.gz\n    sha512: {tar_sha}\n    size: {}\n  - url: termlet-2.0.0-linux-x64.deb\n    sha512: BBBB\n    size: 4\n  - url: termlet-2.0.0-linux-x64.rpm\n    sha512: CCCC\n    size: 4\n  - url: termlet-2.0.0-linux-x64.AppImage\n    sha512: {appimage_sha}\n    size: {}\npath: termlet-2.0.0-linux-x64.tar.gz\nsha512: {tar_sha}\nreleaseDate: '2027-01-05T00:00:00.000Z'\n",
+        tar_bytes.len(),
+        appimage_bytes.len()
+    );
+    f.server
+        .put("/feed/termlet-2.0.0-linux-x64.tar.gz", tar_bytes.clone());
+    f.server.put(
+        "/feed/termlet-2.0.0-linux-x64.AppImage",
+        appimage_bytes.clone(),
+    );
+    f.server
+        .put("/feed/latest-linux.yml", linux_manifest.clone());
+    f.server.put(
+        "/feed/latest-linux.yml.minisig",
+        f.key.sign(
+            linux_manifest.as_bytes(),
+            &manifest_comment("latest-linux.yml", "2.0.0"),
+        ),
+    );
+
+    for (target, expected_file, expected_bytes) in [
+        (
+            InstallTarget::LinuxAppImage(f.tmp.path().join("termlet.AppImage")),
+            "termlet-2.0.0-linux-x64.AppImage",
+            &appimage_bytes,
+        ),
+        (
+            InstallTarget::LinuxTarGz(f.tmp.path().join("termlet-tar")),
+            "termlet-2.0.0-linux-x64.tar.gz",
+            &tar_bytes,
+        ),
+    ] {
+        let dl = tempfile::tempdir().unwrap();
+        let mut opts = f.options(FeedSource::Fixed(f.feed()), false);
+        opts.download_dir = dl.path().to_path_buf();
+        opts.platform = "linux-x64".into();
+        opts.metadata_file = "latest-linux.yml".into();
+        opts.install_target = Some(target);
+        let updater = Updater::new(opts);
+        assert!(updater.state().auto_install);
+        let state = updater.check(CheckTrigger::Manual).await;
+        assert_eq!(
+            state.status,
+            UpdateStatus::Available {
+                version: "2.0.0".into()
+            }
+        );
+        assert_eq!(state.release_size, Some(expected_bytes.len() as u64));
+        updater.start_download().unwrap();
+        let state = wait_status(&updater, |s| !matches!(s, UpdateStatus::Downloading { .. })).await;
+        assert_eq!(
+            state.status,
+            UpdateStatus::Downloaded {
+                version: "2.0.0".into()
+            }
+        );
+        assert_eq!(
+            std::fs::read(dl.path().join(expected_file)).unwrap(),
+            *expected_bytes
+        );
     }
 }
 
@@ -335,7 +627,8 @@ async fn macos_downloads_and_verifies_its_zip_on_demand() {
                 .sign(manifest.as_bytes(), &manifest_comment(file, "2.0.0")),
         );
 
-        let mut options = f.options(FeedSource::Fixed(f.feed()), true);
+        let mut options = f.options(FeedSource::Fixed(f.feed()), false);
+        options.install_target = Some(InstallTarget::MacApp(f.tmp.path().join("Termlet.app")));
         options.platform = platform.into();
         options.metadata_file = file.into();
         let updater = Updater::new(options);
@@ -816,7 +1109,7 @@ fn cleaning_keeps_only_newer_installers() {
     let updater = Updater::new(UpdaterOptions {
         current_version: "1.0.0".into(),
         download_dir: dir.clone(),
-        install_dir: None,
+        install_target: None,
         feeds: FeedSource::Off,
         keys: Vec::new(),
         test_public_key: None,
@@ -840,8 +1133,28 @@ fn cleaning_keeps_only_newer_installers() {
         Some("1.0.0-beta.1")
     );
     assert_eq!(
+        installer_version("termlet-0.3.15-win-x64-portable.zip", PLATFORM),
+        Some("0.3.15")
+    );
+    assert_eq!(
+        installer_version("termlet-0.3.15-win-arm64-portable.zip", "win-arm64"),
+        Some("0.3.15")
+    );
+    assert_eq!(
         installer_version("termlet-0.3.14-mac-arm64.zip", "mac-arm64"),
         Some("0.3.14")
+    );
+    assert_eq!(
+        installer_version("termlet-0.3.15-linux-x64.AppImage", "linux-x64"),
+        Some("0.3.15")
+    );
+    assert_eq!(
+        installer_version("termlet-0.3.15-linux-arm64.tar.gz", "linux-arm64"),
+        Some("0.3.15")
+    );
+    assert_eq!(
+        installer_version("termlet-0.3.15-linux-x64.deb", "linux-x64"),
+        None
     );
     assert_eq!(installer_version("termlet--win-x64.exe", PLATFORM), None);
     assert_eq!(

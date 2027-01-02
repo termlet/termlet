@@ -4,6 +4,16 @@
 
 This file lists the changes you will notice in each version, newest first. Versions follow [Semantic Versioning](https://semver.org/): before 1.0, a minor version bump (0.x) may bring incompatible changes, which are noted in that version. Each version's heading gives the version number and release date (changes not yet released go into a section marked "unreleased" at the top, which gets its date on release), and its changes are grouped into Added, Changed, Fixed and Security (empty groups are left out; the first version is summarized by area instead). Any change to the anonymous usage statistics collected is noted in the version that makes it. For downloading and installing, see [Installation](README.en.md#installation) in the README.
 
+## 0.3.15 (unreleased)
+
+### Added
+
+- Expanded cross-platform in-app updates: alongside the Windows installer and macOS `.app` bundles, Windows portable (x64 / arm64), Linux AppImage (x64 / arm64), and Linux `.tar.gz` (x64 / arm64) builds now support on-demand download, minisign and SHA-512 verification, and in-place replacement with restart directly from the update dialog:
+  - **Windows portable**: extracts and checks PE architecture, then swaps bundled program files and license notices after exit (rolling back on error while leaving `data`, `portable.txt`, and user files untouched);
+  - **Linux AppImage**: verifies ELF architecture, atomically replaces the running AppImage in place (preserving `~/.local/bin/termlet` symlinks and desktop shortcuts), and clears AppImage mount environment variables on relaunch;
+  - **Linux `.tar.gz`**: extracts and verifies ELF architecture, swaps managed files in place (rolling back on error, preserving user files, and refreshing the desktop entry/icons via `install.sh` if previously installed from that directory);
+  - All in-place updaters gracefully fall back to revealing the verified package in the system file manager when the target directory is not writable; Linux deb / rpm continue to update via the system package manager.
+
 ## 0.3.14 (2027-01-02)
 
 ### Added

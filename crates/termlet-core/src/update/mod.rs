@@ -8,15 +8,19 @@
 //!    文件名、版本一致，解析出的版本号也要与签名中的一致；只接受比当前高的版本（防降级）。只提示的平台同样校验，
 //!    免得提示一个不存在的新版本。测试的更新源在本机回环地址上时，另外信任 `TERMLET_UPDATE_TEST_PUBKEY` 给出的公钥。
 //! 3. **下载**：检查更新本身只校验清单并提示新版本，不自动后台下包；用户在更新弹窗中点击“下载并更新”后
-//!    （[`Updater::start_download`]），Windows 安装版（x64、arm64）与 macOS 应用包（arm64、x64）才会下载本机架构的
-//!    安装包到 `{数据目录}/updates/`，边下边算 SHA-512，大小与哈希都与校验过签名的清单一致才算下载完成；已下载过的
-//!    同一文件哈希相同时直接沿用。Linux、开发构建、便携版与其他免安装的程序及设了 `TERMLET_UPDATE_NOTIFY_ONLY` 时只提示
-//!    新版本，界面打开下载页（[`DOWNLOAD_PAGE`]，便携版锚到便携版的下载）。
-//! 4. **安装**：安装前再核对一次文件的 SHA-512（下载后被替换也装不上）。Windows 安装版以静默方式启动安装程序（参数与
-//!    electron-updater 相同：`/S --updated`，装完要启动时加 `--force-run`，`/D=` 指定现在的安装目录）；macOS 应用包用
-//!    `ditto` 解压并核对 `CFBundleIdentifier` 后原地替换当前 `.app`（失败回滚，无写权限或处于 AppTranslocation 时在访达
-//!    中定位安装包）。“重启并安装”用 [`Updater::install_now`]，返回 [`InstallOutcome::Restart`] 时调用方退出应用；用户已
-//!    主动下载完成但未点重启时，在退出应用时安装（[`Updater::install_on_quit`]），装完不启动。
+//!    （[`Updater::start_download`]），支持应用内更新的安装形态（Windows 安装版与便携版 x64 / arm64、
+//!    macOS `.app` 应用包 arm64 / x64、Linux AppImage 与 `.tar.gz` x64 / arm64）才会下载本机对应的安装包到
+//!    `{数据目录}/updates/`，边下边算 SHA-512，大小与哈希都与校验过签名的清单一致才算下载完成；已下载过的同一文件
+//!    哈希相同时直接沿用。Linux deb / rpm、开发构建、未知布局及设了 `TERMLET_UPDATE_NOTIFY_ONLY` 时只提示新版本，
+//!    界面打开下载页（[`DOWNLOAD_PAGE`]）。
+//! 4. **安装**：安装前再核对一次文件的 SHA-512（下载后被替换也装不上）。Windows 安装版以静默方式启动安装程序
+//!    （参数 `/S --updated`，装完要启动时加 `--force-run`，`/D=` 指定现在的安装目录）；Windows 便携版解压并核对
+//!    PE 架构后，在退出后原地替换程序文件并保留 `data/` 与 `portable.txt`；macOS `.app` 用 `ditto` 解压并核对
+//!    `CFBundleIdentifier` 后原地替换；Linux AppImage 核对 ELF 架构后原子替换原文件并清掉挂载环境变量重启；
+//!    Linux `.tar.gz` 解压核对 ELF 架构后原地交换受管文件并按需刷新 `install.sh`。缺少目标目录写权限（或 macOS
+//!    处于 AppTranslocation）时均优雅退回 [`InstallOutcome::HandedToOs`]，由调用方在系统文件管理器中定位已校验的
+//!    安装包。“重启并安装”用 [`Updater::install_now`]，返回 [`InstallOutcome::Restart`] 时调用方退出应用；用户已主动
+//!    下载完成但未点重启时，在退出应用时安装（[`Updater::install_on_quit`]），装完不启动。
 //!
 //! 状态经 [`Updater::subscribe`] 推送给界面；完整的错误只写日志（一行摘要），界面按 [`UpdateErrorKind`] 选文案。
 
@@ -24,8 +28,10 @@ pub mod changelog;
 mod error;
 pub(crate) mod http;
 pub mod keys;
+mod linux;
 mod macos;
 pub mod manifest;
+mod portable;
 pub mod signature;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -36,7 +42,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use data_encoding::BASE64;
 use sha2::{Digest as _, Sha512};
@@ -46,16 +52,65 @@ use url::Url;
 
 pub use changelog::{ChangelogLang, ReleaseNote};
 pub use error::{UpdateError, UpdateErrorKind, error_summary};
+pub use manifest::PackageKind;
 pub use signature::SignatureError;
 
 /// 启动安装后的结果。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InstallOutcome {
     /// 已启动安装程序或完成原地替换并安排重新启动：调用方随后退出应用。
     Restart,
-    /// 已将校验过的安装包交给系统文件管理器（如 macOS 缺少替换写权限）：调用方提示用户、不强退应用。
-    HandedToOs,
+    /// 缺少目标目录写权限（或 macOS 处于 AppTranslocation），已保留并交回校验过的安装包路径，
+    /// 由调用方在系统文件管理器中定位并提示用户，不强退应用。
+    HandedToOs(PathBuf),
 }
+
+/// 可以直接在应用内下载并更新的安装目标。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InstallTarget {
+    /// Windows 安装版（安装目录，包含 `Uninstall Termlet.exe`）
+    WindowsInstaller(PathBuf),
+    /// Windows 便携版（程序所在目录，包含 `portable.txt`）
+    WindowsPortable(PathBuf),
+    /// macOS `.app` 应用包根目录（如 `/Applications/Termlet.app`）
+    MacApp(PathBuf),
+    /// Linux AppImage 文件路径（环境变量 `APPIMAGE`）
+    LinuxAppImage(PathBuf),
+    /// Linux `.tar.gz` 解压目录（包含 `install.sh`，非系统包管理器安装）
+    LinuxTarGz(PathBuf),
+}
+
+impl InstallTarget {
+    /// 这个安装目标对应的清单安装包形态。
+    pub fn package_kind(&self) -> PackageKind {
+        match self {
+            Self::WindowsInstaller(_) => PackageKind::WindowsInstaller,
+            Self::WindowsPortable(_) => PackageKind::WindowsPortable,
+            Self::MacApp(_) => PackageKind::MacApp,
+            Self::LinuxAppImage(_) => PackageKind::LinuxAppImage,
+            Self::LinuxTarGz(_) => PackageKind::LinuxTarGz,
+        }
+    }
+
+    /// 要更新的目标目录或文件路径。
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::WindowsInstaller(p)
+            | Self::WindowsPortable(p)
+            | Self::MacApp(p)
+            | Self::LinuxAppImage(p)
+            | Self::LinuxTarGz(p) => p,
+        }
+    }
+}
+
+/// 便携版与 Linux tar.gz 原地更新使用的暂存/备份目录前缀（异常中断遗留时由启动清理回收）。
+pub(super) const STAGE_PREFIX: &str = ".termlet-update-stage-";
+pub(super) const BACKUP_PREFIX: &str = ".termlet-update-backup-";
+/// 仅回收早于该时长的遗留更新临时目录，避免与刚刚重启完仍在善后的更新辅助进程竞争。
+const STALE_UPDATE_DIR_AGE: Duration = Duration::from_secs(5 * 60);
+/// Linux deb / rpm 装的命令行工具符号链接位置（与 `termlet-desktop::install_kind::SYSTEM_CLI` 一致）。
+const LINUX_SYSTEM_CLI: &str = "/usr/bin/termlet";
 
 use crate::paths::DataDir;
 use crate::remote_config::{RemoteConfigSource, trusted_feeds};
@@ -120,7 +175,7 @@ impl ProgressThrottle {
 
 /// 改更新源；值为 `off` 时关闭更新检查。
 pub const UPDATE_URL_ENV: &str = "TERMLET_UPDATE_URL";
-/// 设置后 Windows 安装版也只提示新版本。
+/// 设置后所有支持应用内更新的平台也只提示新版本。
 pub const NOTIFY_ONLY_ENV: &str = "TERMLET_UPDATE_NOTIFY_ONLY";
 /// 测试用的公钥：只在更新源是本机回环地址时额外信任。
 pub const TEST_PUBKEY_ENV: &str = "TERMLET_UPDATE_TEST_PUBKEY";
@@ -210,16 +265,16 @@ pub struct UpdaterOptions {
     pub current_version: String,
     /// 下载安装包的目录
     pub download_dir: PathBuf,
-    /// 安装版的安装目录；`None` 表示只提示新版本
-    pub install_dir: Option<PathBuf>,
+    /// 可以直接应用内更新的安装目标；`None` 表示只提示新版本
+    pub install_target: Option<InstallTarget>,
     pub feeds: FeedSource,
     /// 受信任的公钥（minisign 格式）
     pub keys: Vec<String>,
     /// 测试用的公钥，只在本机回环地址的更新源上生效
     pub test_public_key: Option<String>,
-    /// 安装包文件名中的平台（`win-x64`、`win-arm64`）
+    /// 安装包文件名中的平台（`win-x64`、`win-arm64`、`mac-arm64`、`linux-x64` 等）
     pub platform: String,
-    /// 版本描述文件名（`latest.yml`、`latest-arm64.yml`）
+    /// 版本描述文件名（`latest.yml`、`latest-arm64.yml`、`latest-mac.yml`、`latest-linux.yml` 等）
     pub metadata_file: String,
 }
 
@@ -242,15 +297,11 @@ impl UpdaterOptions {
                     .collect(),
             },
         };
-        let install_dir = install_dir_for(
-            data_dir.is_portable(),
-            env_value(NOTIFY_ONLY_ENV).is_some(),
-            installed_dir,
-        );
+        let install_target = detect_install_target(data_dir.is_portable());
         Self {
             current_version: crate::VERSION.to_string(),
             download_dir: data_dir.updates_dir(),
-            install_dir,
+            install_target,
             feeds,
             keys: keys::UPDATE_PUBLIC_KEYS
                 .iter()
@@ -263,40 +314,116 @@ impl UpdaterOptions {
     }
 }
 
-/// 自动安装到哪里：便携版（安装程序会装成安装版）与设了 [`NOTIFY_ONLY_ENV`] 时不自动安装（`None`，只提示新版本），
-/// 否则为安装版的安装目录（`installed` 给出）。
-fn install_dir_for(
-    portable: bool,
+/// 探测安装目标所依赖的环境输入（抽为结构体方便全平台单测，不依赖当前运行 OS）。
+#[derive(Clone, Debug)]
+struct TargetEnv<'a> {
+    os: &'a str,
+    arch: &'a str,
     notify_only: bool,
-    installed: impl FnOnce() -> Option<PathBuf>,
-) -> Option<PathBuf> {
-    if portable || notify_only {
-        None
-    } else {
-        installed()
-    }
+    data_dir_portable: bool,
+    exe: Option<PathBuf>,
+    /// Linux：环境变量 `APPIMAGE`
+    appimage: Option<PathBuf>,
+    /// Linux：`/usr/bin/termlet` 解析后的真实路径（deb / rpm 安装标志）
+    system_cli_target: Option<PathBuf>,
 }
 
-/// 这个系统与架构（`std::env::consts` 的写法）能不能在应用内直接下载并安装更新：Windows 的 x64 与 arm64
-/// （安装向导），以及 macOS 的 arm64 与 x64（`.app` 原地替换）。Linux 只提示新版本。
-pub fn auto_install_supported(os: &str, arch: &str) -> bool {
-    matches!((os, arch), ("windows" | "macos", "x86_64" | "aarch64"))
-}
-
-/// 可以直接更新的安装目标：Windows（x64、arm64）上程序旁边有安装向导放的卸载程序时为安装目录；
-/// macOS（arm64、x64）上运行在 `.app` 包中时为该 `.app` 根目录。开发构建、免安装复制出来的程序为 `None`。
-pub fn installed_dir() -> Option<PathBuf> {
-    if !auto_install_supported(std::env::consts::OS, std::env::consts::ARCH) {
+/// 根据运行环境与目录布局判断能否在应用内直接更新（纯规则，仅对给定路径做存在性检查）。
+///
+/// - 设了 [`NOTIFY_ONLY_ENV`] 或系统/架构不在支持列表内 → `None`；
+/// - Windows：仅有卸载程序且非便携数据时为安装版；仅有 `portable.txt` 且程序名为 `Termlet.exe` 时为便携版；
+///   开发构建（`termlet-desktop.exe`）及异常混合目录返回 `None`；
+/// - macOS：运行在 `.app` 包内时为应用包根目录；
+/// - Linux：优先按 `APPIMAGE` 文件判定 AppImage；若 `/usr/bin/termlet` 指向本程序旁的 `bin/termlet` 则为
+///   deb / rpm（返回 `None`）；否则程序名为 `Termlet` 且同目录有 `install.sh` 时为 `.tar.gz`。
+fn detect_target_with(env: &TargetEnv<'_>) -> Option<InstallTarget> {
+    if env.notify_only || !auto_install_supported(env.os, env.arch) {
         return None;
     }
-    let exe = std::env::current_exe().ok()?;
-    if cfg!(target_os = "macos") {
-        return macos::bundle_root_of(&exe);
+    match env.os {
+        "windows" => {
+            let exe = env.exe.as_deref()?;
+            let dir = exe.parent()?;
+            let has_uninstaller = dir.join(UNINSTALLER_EXE).is_file();
+            let has_portable = dir.join(termlet_proto::endpoint::PORTABLE_MARKER).is_file();
+            if !env.data_dir_portable && has_uninstaller && !has_portable {
+                return Some(InstallTarget::WindowsInstaller(dir.to_path_buf()));
+            }
+            let is_release_exe = exe
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case("Termlet.exe"));
+            if has_portable && !has_uninstaller && is_release_exe {
+                return Some(InstallTarget::WindowsPortable(dir.to_path_buf()));
+            }
+            None
+        }
+        "macos" => env
+            .exe
+            .as_deref()
+            .and_then(macos::bundle_root_of)
+            .map(InstallTarget::MacApp),
+        "linux" => {
+            if let Some(image) = env
+                .appimage
+                .as_deref()
+                .filter(|p| !p.as_os_str().is_empty() && p.is_file())
+            {
+                return Some(InstallTarget::LinuxAppImage(image.to_path_buf()));
+            }
+            let exe = env.exe.as_deref()?;
+            let dir = exe.parent()?;
+            let cli = crate::userpath::cli_path(exe);
+            let cli_canon = std::fs::canonicalize(&cli).ok();
+            if env
+                .system_cli_target
+                .as_deref()
+                .is_some_and(|target| target == cli || cli_canon.as_deref() == Some(target))
+            {
+                return None;
+            }
+            let is_release_exe = exe
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == "Termlet");
+            if is_release_exe && dir.join("install.sh").is_file() {
+                return Some(InstallTarget::LinuxTarGz(dir.to_path_buf()));
+            }
+            None
+        }
+        _ => None,
     }
-    let dir = exe.parent()?;
-    dir.join(UNINSTALLER_EXE)
-        .is_file()
-        .then(|| dir.to_path_buf())
+}
+
+/// 这个系统与架构（`std::env::consts` 的写法）是否有受支持的应用内更新形态：
+/// Windows（x64 / arm64，安装版与便携版）、macOS（arm64 / x64，`.app`）、
+/// Linux（x64 / arm64，AppImage 与 `.tar.gz`；deb / rpm 由系统包管理器更新，探测阶段返回 `None`）。
+pub fn auto_install_supported(os: &str, arch: &str) -> bool {
+    matches!(
+        (os, arch),
+        ("windows" | "macos" | "linux", "x86_64" | "aarch64")
+    )
+}
+
+/// 探测本机当前运行实例能否直接应用内更新，以及更新目标路径。
+pub fn detect_install_target(data_dir_portable: bool) -> Option<InstallTarget> {
+    let linux = cfg!(target_os = "linux");
+    let env = TargetEnv {
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        notify_only: env_value(NOTIFY_ONLY_ENV).is_some(),
+        data_dir_portable,
+        exe: std::env::current_exe().ok(),
+        appimage: linux
+            .then(|| std::env::var_os("APPIMAGE"))
+            .flatten()
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from),
+        system_cli_target: linux
+            .then(|| std::fs::canonicalize(LINUX_SYSTEM_CLI).ok())
+            .flatten(),
+    };
+    detect_target_with(&env)
 }
 
 /// 受信任的公钥：内置的；更新源是本机回环地址时另加测试公钥。
@@ -352,7 +479,7 @@ impl Updater {
             status: UpdateStatus::Idle,
             current: options.current_version.clone(),
             message: None,
-            auto_install: options.install_dir.is_some(),
+            auto_install: options.install_target.is_some(),
             release_date: None,
             release_size: None,
         };
@@ -523,16 +650,16 @@ impl Updater {
         }
         tracing::info!(version = %version, feed = %feed, "发现新版本");
         let release_date = manifest.release_date.clone();
-        if options.install_dir.is_none() {
+        let Some(target) = &options.install_target else {
             *self.inner.release.lock().unwrap() = None;
             self.inner.state.send_modify(|s| {
                 s.release_date = release_date;
                 s.release_size = None;
             });
             return Ok(UpdateStatus::Available { version });
-        }
+        };
         let entry = manifest
-            .installer(&options.platform)
+            .package(&options.platform, target.package_kind())
             .ok_or(UpdateError::NoInstaller)?;
         let url = base
             .join(&entry.url)
@@ -558,7 +685,7 @@ impl Updater {
     /// 显式开始下载最近一次检查校验通过的安装包（用户在更新弹窗中点击“下载并更新”或重试下载时调用）。
     /// 要在 tokio 运行时中调用。
     pub fn start_download(&self) -> Result<UpdateState, UpdateError> {
-        if self.inner.options.install_dir.is_none() {
+        if self.inner.options.install_target.is_none() {
             return Err(UpdateError::NoInstaller);
         }
         let release = self
@@ -592,7 +719,7 @@ impl Updater {
 
     /// 是否有已校验清单、可以立即（重试）下载的安装包。
     pub fn has_verified_release(&self) -> bool {
-        self.inner.options.install_dir.is_some() && self.inner.release.lock().unwrap().is_some()
+        self.inner.options.install_target.is_some() && self.inner.release.lock().unwrap().is_some()
     }
 
     /// 拉取当前版本到 `target` 之间的更新日志（更新源设为 `Off` 时不发起网络请求，直接返回 `None`）。
@@ -744,15 +871,16 @@ impl Updater {
         Ok(release)
     }
 
-    /// “重启并安装”：核对后启动安装程序（Windows）或原地替换应用包（macOS）。返回 [`InstallOutcome::Restart`]
-    /// 时调用方随后退出应用；返回 [`InstallOutcome::HandedToOs`] 时由系统文件管理器接手，不必强制退出。
+    /// “重启并安装”：核对后启动安装程序或原地替换应用文件。返回 [`InstallOutcome::Restart`]
+    /// 时调用方随后退出应用；返回 [`InstallOutcome::HandedToOs`] 时由调用方在系统文件管理器中定位安装包，
+    /// 不必强制退出。
     /// 调用前先请有未保存的文件、未完成的传输的窗口确认（安装程序启动后再取消退出就来不及了）。
     pub fn install_now(&self) -> Result<InstallOutcome, UpdateError> {
         self.launch(true)
     }
 
     /// 退出应用时调用：用户已主动下载完成更新时静默安装（装完不启动），返回是否启动了安装。
-    /// 没有下载、已经由 [`Self::install_now`] 启动过、核对没有通过或退回访达时什么也不做。
+    /// 没有下载、已经由 [`Self::install_now`] 启动过、核对没有通过或缺少写权限时什么也不做。
     pub fn install_on_quit(&self) -> bool {
         if self.inner.launched.load(AtomicOrdering::SeqCst)
             || !matches!(self.state().status, UpdateStatus::Downloaded { .. })
@@ -761,7 +889,7 @@ impl Updater {
         }
         match self.launch(false) {
             Ok(InstallOutcome::Restart) => true,
-            Ok(InstallOutcome::HandedToOs) => false,
+            Ok(InstallOutcome::HandedToOs(_)) => false,
             Err(e) => {
                 tracing::warn!("退出时安装更新失败：{e}");
                 false
@@ -770,16 +898,16 @@ impl Updater {
     }
 
     fn launch(&self, run_after: bool) -> Result<InstallOutcome, UpdateError> {
-        let Some(install_dir) = self.inner.options.install_dir.clone() else {
+        let Some(target) = self.inner.options.install_target.clone() else {
             return Err(UpdateError::NotDownloaded);
         };
         let release = self.verified_installer()?;
         if self.inner.launched.swap(true, AtomicOrdering::SeqCst) {
             return Ok(InstallOutcome::Restart);
         }
-        match spawn_installer(&release.file, &install_dir, run_after) {
+        match spawn_installer(&release.file, &target, run_after) {
             Ok(outcome) => {
-                if outcome == InstallOutcome::HandedToOs {
+                if matches!(outcome, InstallOutcome::HandedToOs(_)) {
                     self.inner.launched.store(false, AtomicOrdering::SeqCst);
                 }
                 tracing::info!(version = %release.version, run_after, ?outcome, "已处理更新安装");
@@ -792,9 +920,15 @@ impl Updater {
         }
     }
 
-    /// 清理下载目录：没下完的、不比当前版本新的安装包（装好之后留下的）。启动后在后台调用；检查更新时也会调用。
+    /// 清理下载目录：没下完的、不比当前版本新的安装包（装好之后留下的），以及便携版 / Linux tar.gz
+    /// 异常中断遗留的旧暂存/备份目录。启动后在后台调用；检查更新时也会调用。
     pub fn clean_downloads(&self) {
         let options = &self.inner.options;
+        if let Some(InstallTarget::WindowsPortable(dir) | InstallTarget::LinuxTarGz(dir)) =
+            &options.install_target
+        {
+            clean_stale_update_dirs(dir);
+        }
         let Ok(entries) = std::fs::read_dir(&options.download_dir) else {
             return;
         };
@@ -870,69 +1004,137 @@ fn part_path(file: &Path) -> PathBuf {
     file.with_file_name(name)
 }
 
-/// 安装包文件名（Windows `termlet-<版本>-<平台>.exe`，macOS `termlet-<版本>-<平台>.zip`）中的版本。
+/// 清理目标目录中早于 [`STALE_UPDATE_DIR_AGE`] 的遗留更新暂存/备份目录。
+fn clean_stale_update_dirs(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(STAGE_PREFIX) && !name.starts_with(BACKUP_PREFIX) {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .is_some_and(|age| age >= STALE_UPDATE_DIR_AGE);
+        if stale {
+            remove_quietly(&entry.path());
+        }
+    }
+}
+
+/// 安装包文件名中的版本号，支持本机平台的全部应用内更新包格式：
+/// - Windows：`termlet-<版本>-<平台>.exe`、`termlet-<版本>-<平台>-portable.zip`
+/// - macOS：`termlet-<版本>-<平台>.zip`
+/// - Linux：`termlet-<版本>-<平台>.AppImage`（扩展名不区分大小写）、`termlet-<版本>-<平台>.tar.gz`
 fn installer_version<'a>(name: &'a str, platform: &str) -> Option<&'a str> {
-    let ext = if platform.starts_with("win-") {
-        ".exe"
+    let rest = name.strip_prefix("termlet-")?;
+    let suffixes: &[&str] = if platform.starts_with("win-") {
+        &[".exe", "-portable.zip"]
     } else if platform.starts_with("mac-") {
-        ".zip"
+        &[".zip"]
+    } else if platform.starts_with("linux-") {
+        &[".AppImage", ".appimage", ".tar.gz"]
     } else {
         return None;
     };
-    name.strip_prefix("termlet-")?
-        .strip_suffix(ext)?
-        .strip_suffix(platform)?
-        .strip_suffix('-')
-        .filter(|v| !v.is_empty())
+    for ext in suffixes {
+        if let Some(version) = rest
+            .strip_suffix(ext)
+            .and_then(|s| s.strip_suffix(platform))
+            .and_then(|s| s.strip_suffix('-'))
+            .filter(|v| !v.is_empty())
+        {
+            return Some(version);
+        }
+    }
+    None
 }
 
 #[cfg(windows)]
 fn spawn_installer(
     file: &Path,
-    install_dir: &Path,
+    target: &InstallTarget,
     run_after: bool,
 ) -> std::io::Result<InstallOutcome> {
-    use std::os::windows::process::CommandExt as _;
-    use std::process::{Command, Stdio};
-    use windows_sys::Win32::System::Threading::{
-        CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
-    };
+    match target {
+        InstallTarget::WindowsInstaller(install_dir) => {
+            use std::os::windows::process::CommandExt as _;
+            use std::process::{Command, Stdio};
+            use windows_sys::Win32::System::Threading::{
+                CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
+            };
 
-    let build = |flags: u32| {
-        let mut cmd = Command::new(file);
-        cmd.args(installer_args(run_after));
-        // NSIS 的 /D= 必须放在最后，并且不能加引号（路径中有空格也一样）
-        let mut dir = OsString::from("/D=");
-        dir.push(install_dir.as_os_str());
-        cmd.raw_arg(dir)
-            .creation_flags(flags)
-            .current_dir(file.parent().unwrap_or(Path::new(".")))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        cmd
-    };
-    let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-    // 应用退出后安装程序要继续运行：先尝试脱离应用所在的作业对象（作业不允许时退回不脱离）
-    match build(flags | CREATE_BREAKAWAY_FROM_JOB).spawn() {
-        Ok(_) => Ok(InstallOutcome::Restart),
-        Err(_) => build(flags).spawn().map(|_| InstallOutcome::Restart),
+            let build = |flags: u32| {
+                let mut cmd = Command::new(file);
+                cmd.args(installer_args(run_after));
+                // NSIS 的 /D= 必须放在最后，并且不能加引号（路径中有空格也一样）
+                let mut dir = OsString::from("/D=");
+                dir.push(install_dir.as_os_str());
+                cmd.raw_arg(dir)
+                    .creation_flags(flags)
+                    .current_dir(file.parent().unwrap_or(Path::new(".")))
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                cmd
+            };
+            let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+            // 应用退出后安装程序要继续运行：先尝试脱离应用所在的作业对象（作业不允许时退回不脱离）
+            match build(flags | CREATE_BREAKAWAY_FROM_JOB).spawn() {
+                Ok(_) => Ok(InstallOutcome::Restart),
+                Err(_) => build(flags).spawn().map(|_| InstallOutcome::Restart),
+            }
+        }
+        InstallTarget::WindowsPortable(portable_dir) => {
+            portable::install(file, portable_dir, run_after)
+        }
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "当前系统不支持该安装目标",
+        )),
     }
 }
 
 #[cfg(target_os = "macos")]
 fn spawn_installer(
     file: &Path,
-    install_dir: &Path,
+    target: &InstallTarget,
     run_after: bool,
 ) -> std::io::Result<InstallOutcome> {
-    macos::install(file, install_dir, run_after)
+    match target {
+        InstallTarget::MacApp(bundle) => macos::install(file, bundle, run_after),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "当前系统不支持该安装目标",
+        )),
+    }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn spawn_installer(
+    file: &Path,
+    target: &InstallTarget,
+    run_after: bool,
+) -> std::io::Result<InstallOutcome> {
+    match target {
+        InstallTarget::LinuxAppImage(image) => linux::install_appimage(file, image, run_after),
+        InstallTarget::LinuxTarGz(dir) => linux::install_tar_gz(file, dir, run_after),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "当前系统不支持该安装目标",
+        )),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn spawn_installer(
     _file: &Path,
-    _install_dir: &Path,
+    _target: &InstallTarget,
     _run_after: bool,
 ) -> std::io::Result<InstallOutcome> {
     Err(std::io::Error::new(

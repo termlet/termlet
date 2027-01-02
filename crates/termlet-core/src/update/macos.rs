@@ -148,20 +148,6 @@ fn ditto_copy(src: &Path, dst: &Path) -> io::Result<()> {
     }
 }
 
-/// 在访达中定位已校验的安装包（没有写权限或处于 AppTranslocation 时的优雅降级）。
-#[cfg(target_os = "macos")]
-fn open_in_finder(zip_file: &Path) -> io::Result<()> {
-    let status = std::process::Command::new("/usr/bin/open")
-        .arg("-R")
-        .arg(zip_file)
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!("open -R 返回 {status}")))
-    }
-}
-
 #[cfg(target_os = "macos")]
 fn is_permission_fallback(err: &io::Error) -> bool {
     matches!(
@@ -174,7 +160,8 @@ fn is_permission_fallback(err: &io::Error) -> bool {
 }
 
 /// macOS 安装入口：优先原地替换当前 `.app` 并安排退出后清理备份（`run_after` 时重新打开）；
-/// 处于 AppTranslocation 或缺少目标目录写权限时在访达中定位已校验的 zip 并返回 [`InstallOutcome::HandedToOs`]。
+/// 处于 AppTranslocation 或缺少目标目录写权限时返回 [`InstallOutcome::HandedToOs`]，
+/// 由调用方在访达中定位已校验的 zip。
 #[cfg(target_os = "macos")]
 pub(super) fn install(
     zip_file: &Path,
@@ -186,8 +173,7 @@ pub(super) fn install(
             target = %target_bundle.display(),
             "应用运行在 AppTranslocation 只读路径中，改为在访达中定位安装包"
         );
-        open_in_finder(zip_file)?;
-        return Ok(InstallOutcome::HandedToOs);
+        return Ok(InstallOutcome::HandedToOs(zip_file.to_path_buf()));
     }
 
     let stamp = std::time::SystemTime::now()
@@ -237,13 +223,13 @@ pub(super) fn install(
                 target = %target_bundle.display(),
                 "没有替换应用包的写入权限（{err}），改为在访达中定位安装包"
             );
-            open_in_finder(zip_file)?;
-            return Ok(InstallOutcome::HandedToOs);
+            return Ok(InstallOutcome::HandedToOs(zip_file.to_path_buf()));
         }
         Err(err) => return Err(err),
     };
 
-    // 交给独立 sh：等当前进程退出后再删旧备份，必要时重新打开新应用包。所有路径经位置参数传入，避免引号转义问题。
+    // 交给独立 sh：等当前进程退出后再删旧备份，必要时重新打开新应用包（最多等 30 秒防滞留）。
+    // 所有路径经位置参数传入，避免引号转义问题。
     let pid = std::process::id().to_string();
     let mut sh = std::process::Command::new("/bin/sh");
     sh.stdin(std::process::Stdio::null())
@@ -252,7 +238,7 @@ pub(super) fn install(
     if run_after {
         sh.arg("-c")
             .arg(
-                "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /bin/rm -rf \"$3\"; /usr/bin/open \"$2\"",
+                "i=0; while /bin/kill -0 \"$1\" 2>/dev/null; do i=$((i + 1)); [ \"$i\" -ge 300 ] && exit 0; /bin/sleep 0.1; done; /bin/rm -rf \"$3\"; /usr/bin/open \"$2\"",
             )
             .arg("--")
             .arg(pid)
@@ -260,7 +246,9 @@ pub(super) fn install(
             .arg(&aside);
     } else {
         sh.arg("-c")
-            .arg("while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /bin/rm -rf \"$2\"")
+            .arg(
+                "i=0; while /bin/kill -0 \"$1\" 2>/dev/null; do i=$((i + 1)); [ \"$i\" -ge 300 ] && exit 0; /bin/sleep 0.1; done; /bin/rm -rf \"$2\"",
+            )
             .arg("--")
             .arg(pid)
             .arg(&aside);

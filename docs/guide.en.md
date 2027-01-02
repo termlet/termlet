@@ -71,7 +71,7 @@
   - It stays on this computer and isn't synced or backed up.
 - Compared with the installed version:
   - It creates no shortcuts, doesn't change PATH and has no uninstall entry (just delete the folder).
-  - For new versions it only notifies you and opens the download page.
+  - In-app updates replace only the bundled program files in place, keeping your `data` folder, `portable.txt` and any other files untouched.
   - Its `bin\termlet.exe` connects to the same portable Termlet.
 - It can run alongside an installed copy: data, the single-instance lock and the command-line channel are separate.
 - If you delete `portable.txt`, data goes to the system's data folder instead (existing data isn't moved).
@@ -1699,15 +1699,17 @@ Each page explains its settings in a line or so, with the details in this guide:
 - With "Check for updates automatically" on under Settings → About, Termlet checks at startup; you can also click "Check for updates". Checking never downloads packages in the background on its own.
 - When a newer version is found, the title bar shows a compact `vX.Y.Z` pill. Clicking it (or "View update…" under About) opens the centered update dialog:
   - It displays the release notes between your current version and the latest release directly (from `termlet.dev/changelog.json`, falling back to `CHANGELOG.en.md` on GitHub for the matching tag), along with a "Full changelog" link and a "Skip this version" action.
-- **In-app direct updates** (Windows installer x64 / arm64, and macOS `.app` bundles arm64 / x64):
+- **In-app direct updates** (Windows installer and portable x64 / arm64, macOS `.app` bundles arm64 / x64, and Linux AppImage / `.tar.gz` x64 / arm64):
   - Downloading starts only when you click "Download and update", streaming and checking SHA-512 as it goes. You can click "Download in background" to dismiss the dialog while the title bar pill keeps showing live progress, and click it anytime for size, speed and time left (About shows size and speed next to its progress bar too).
-  - Once verified, click the title bar pill or "Restart and install":
-    - **Windows installer**: once Termlet closes, an "Updating Termlet" progress window appears, then closes and reopens Termlet by itself (usually within a few seconds); if you downloaded an update and choose to install later, it installs quietly when you quit.
+  - Once verified, click the title bar pill or "Restart and install" (if you downloaded an update and choose to install later, it installs automatically next time you quit):
+    - **Windows installer**: once Termlet closes, an "Updating Termlet" progress window appears, then closes and reopens Termlet by itself (usually within a few seconds); installing on quit runs quietly.
+    - **Windows portable**: after extracting and verifying PE architecture, Termlet swaps the bundled program files in place on exit (rolling back on error while leaving `data`, `portable.txt` and your own files untouched) and reopens; if the folder isn't writable, it reveals the verified `.zip` in File Explorer.
     - **macOS app bundle**: Termlet extracts the verified `.zip`, verifies `CFBundleIdentifier`, swaps `Termlet.app` in place (rolling back on error) and reopens after exit; if the bundle directory isn't writable or runs under read-only `AppTranslocation`, it falls back to revealing the verified `.zip` in Finder.
-  - Each build reads its own signed manifest: `latest.yml` / `latest-arm64.yml` on Windows, and `latest-mac.yml` (Apple Silicon) / `latest-mac-x64.yml` (Intel) on macOS.
-- **Manual download builds** (development builds, Windows portable and other unpacked copies, and Linux):
-  - The update dialog shows the same release notes, with "Download" opening the website download page at the section for your package and architecture (portable, or Linux deb / rpm / AppImage / tar.gz, with separate sections for arm64).
-  - Linux reads `latest-linux.yml` (`latest-linux-arm64.yml` on arm64); if you installed the deb or rpm, install the new package.
+    - **Linux AppImage**: after verifying the ELF architecture, Termlet atomically replaces the current AppImage file in place (preserving `~/.local/bin/termlet` symlinks and desktop shortcuts pointing to it) and relaunches with fresh mount environment variables; if lacking write permission, it reveals the verified AppImage in the file manager.
+    - **Linux `.tar.gz`**: after extracting and verifying the ELF architecture, Termlet swaps the managed files in place (rolling back on error, preserving user files, and refreshing desktop menu/icons via `install.sh` if previously installed from this folder) and relaunches; if lacking write permission, it reveals the verified archive in the file manager.
+  - Each build reads its own signed manifest: `latest.yml` / `latest-arm64.yml` on Windows, `latest-mac.yml` (Apple Silicon) / `latest-mac-x64.yml` (Intel) on macOS, and `latest-linux.yml` / `latest-linux-arm64.yml` on Linux.
+- **Manual download builds** (Linux deb / rpm, development builds and unrecognized layouts):
+  - The update dialog shows the same release notes, with "Download" opening the website download page at the section for your package and architecture (for deb / rpm, install the new package via your package manager).
 - With "Check for updates automatically" off, the title bar doesn't announce newly found versions on its own (any download you explicitly started and any ready update still appear there).
 - Termlet checks the download site `dl.termlet.dev` first and falls back to GitHub Releases when it can't be reached.
 - Signatures:

@@ -48,21 +48,46 @@ pub struct ManifestFile {
     pub size: Option<u64>,
 }
 
+/// 安装包形态：用于从版本描述文件中挑选本机对应的包。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageKind {
+    /// Windows 安装向导（`termlet-<版本>-win-<架构>.exe`）
+    WindowsInstaller,
+    /// Windows 便携版（`termlet-<版本>-win-<架构>-portable.zip`）
+    WindowsPortable,
+    /// macOS 应用包（`termlet-<版本>-mac-<架构>.zip`）
+    MacApp,
+    /// Linux AppImage（`termlet-<版本>-linux-<架构>.AppImage`）
+    LinuxAppImage,
+    /// Linux tar.gz（`termlet-<版本>-linux-<架构>.tar.gz`）
+    LinuxTarGz,
+}
+
+impl PackageKind {
+    /// 给定平台标识（如 `win-x64`、`mac-arm64`、`linux-x64`）时，安装包文件名的小写后缀。
+    /// 形态与平台系统不匹配时返回 `None`。
+    pub fn file_suffix(self, platform: &str) -> Option<String> {
+        let ext = match self {
+            Self::WindowsInstaller if platform.starts_with("win-") => ".exe",
+            Self::WindowsPortable if platform.starts_with("win-") => "-portable.zip",
+            Self::MacApp if platform.starts_with("mac-") => ".zip",
+            Self::LinuxAppImage if platform.starts_with("linux-") => ".appimage",
+            Self::LinuxTarGz if platform.starts_with("linux-") => ".tar.gz",
+            _ => return None,
+        };
+        Some(format!("-{platform}{ext}").to_ascii_lowercase())
+    }
+}
+
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self, UpdateError> {
         crate::yaml::from_str(text).map_err(|e| UpdateError::Manifest(e.to_string()))
     }
 
-    /// 本机的安装包：Windows 取 `-<平台>.exe`（跳过便携版 zip），macOS 取 `-<平台>.zip`。
-    pub fn installer(&self, platform: &str) -> Option<&ManifestFile> {
-        let ext = if platform.starts_with("win-") {
-            ".exe"
-        } else if platform.starts_with("mac-") {
-            ".zip"
-        } else {
-            return None;
-        };
-        let suffix = format!("-{platform}{ext}").to_ascii_lowercase();
+    /// 本机对应的安装包：按平台（如 `win-x64`、`linux-arm64`）与安装形态精确匹配后缀，
+    /// 防止安装版下到便携包、AppImage 下到 tar.gz 等混用。
+    pub fn package(&self, platform: &str, kind: PackageKind) -> Option<&ManifestFile> {
+        let suffix = kind.file_suffix(platform)?;
         self.files
             .iter()
             .find(|f| f.url.to_ascii_lowercase().ends_with(&suffix))
@@ -159,12 +184,18 @@ mod tests {
         let m = Manifest::parse(MANIFEST).unwrap();
         assert_eq!(m.version, "2.0.0");
         assert_eq!(m.files.len(), 2);
-        let x64 = m.installer("win-x64").unwrap();
+        let x64 = m.package("win-x64", PackageKind::WindowsInstaller).unwrap();
         assert_eq!(x64.url, "termlet-2.0.0-win-x64.exe");
         assert_eq!(x64.sha512, "AAAA");
         assert_eq!(x64.size, Some(9));
-        assert_eq!(m.installer("win-arm64").unwrap().sha512, "BBBB");
-        assert!(m.installer("mac-arm64").is_none());
+        assert_eq!(
+            m.package("win-arm64", PackageKind::WindowsInstaller)
+                .unwrap()
+                .sha512,
+            "BBBB"
+        );
+        assert!(m.package("mac-arm64", PackageKind::MacApp).is_none());
+        assert!(m.package("win-x64", PackageKind::WindowsPortable).is_none());
         assert_eq!(m.release_date.as_deref(), Some("2026-10-15T00:00:00.000Z"));
         assert!(Manifest::parse("files: []\n").is_err());
         assert!(Manifest::parse("version: [1]\n").is_err());
@@ -266,8 +297,8 @@ mod tests {
         }
     }
 
-    /// Windows arm64 的清单（latest-arm64.yml）照 x64 的写法先列安装程序、再列便携版：arm64 的客户端只取
-    /// `-win-arm64.exe`，便携版 zip 与 x64 的包都不会被当成安装包；x64 的 latest.yml 中没有 arm64 的包。
+    /// Windows arm64 与 x64 的清单先列安装程序、再列便携版 zip；Linux 清单依次列出 tar.gz、deb、rpm、AppImage：
+    /// `package()` 按平台与安装形态精确匹配，不跨架构也不混包。
     #[test]
     fn arm64_manifests_list_only_their_own_packages() {
         let entry =
@@ -278,12 +309,25 @@ mod tests {
             entry("termlet-0.3.0-win-arm64-portable.zip", "DDDD"),
         );
         let m = Manifest::parse(&arm64).unwrap();
-        let installer = m.installer("win-arm64").unwrap();
+        let installer = m
+            .package("win-arm64", PackageKind::WindowsInstaller)
+            .unwrap();
         assert_eq!(
             (installer.url.as_str(), installer.sha512.as_str()),
             ("termlet-0.3.0-win-arm64.exe", "CCCC")
         );
-        assert!(m.installer("win-x64").is_none());
+        let portable = m
+            .package("win-arm64", PackageKind::WindowsPortable)
+            .unwrap();
+        assert_eq!(
+            (portable.url.as_str(), portable.sha512.as_str()),
+            ("termlet-0.3.0-win-arm64-portable.zip", "DDDD")
+        );
+        assert!(
+            m.package("win-x64", PackageKind::WindowsInstaller)
+                .is_none()
+        );
+        assert!(m.package("win-x64", PackageKind::WindowsPortable).is_none());
 
         let x64 = format!(
             "version: 0.3.0\nfiles:\n{}{}path: termlet-0.3.0-win-x64.exe\nsha512: AAAA\n",
@@ -291,8 +335,22 @@ mod tests {
             entry("termlet-0.3.0-win-x64-portable.zip", "BBBB"),
         );
         let m = Manifest::parse(&x64).unwrap();
-        assert_eq!(m.installer("win-x64").unwrap().sha512, "AAAA");
-        assert!(m.installer("win-arm64").is_none());
+        assert_eq!(
+            m.package("win-x64", PackageKind::WindowsInstaller)
+                .unwrap()
+                .sha512,
+            "AAAA"
+        );
+        assert_eq!(
+            m.package("win-x64", PackageKind::WindowsPortable)
+                .unwrap()
+                .sha512,
+            "BBBB"
+        );
+        assert!(
+            m.package("win-arm64", PackageKind::WindowsInstaller)
+                .is_none()
+        );
 
         let linux = format!(
             "version: 0.3.0\nfiles:\n{}{}{}{}path: termlet-0.3.0-linux-arm64.tar.gz\nsha512: AAAA\n",
@@ -303,17 +361,42 @@ mod tests {
         );
         let m = Manifest::parse(&linux).unwrap();
         assert_eq!(m.files.len(), 4);
-        assert!(m.installer("linux-arm64").is_none());
+        assert_eq!(
+            m.package("linux-arm64", PackageKind::LinuxTarGz)
+                .unwrap()
+                .sha512,
+            "AAAA"
+        );
+        assert_eq!(
+            m.package("linux-arm64", PackageKind::LinuxAppImage)
+                .unwrap()
+                .sha512,
+            "DDDD"
+        );
+        assert!(m.package("linux-x64", PackageKind::LinuxAppImage).is_none());
+        assert!(m.package("linux-arm64", PackageKind::MacApp).is_none());
     }
 
-    /// 发布脚本给 Linux、macOS 的包写的清单与 Windows 的格式相同：macOS 的 `.zip` 支持应用内原地更新
-    /// （`installer` 匹配对应架构的 `-mac-<arch>.zip`），Linux 只提示新版本。
+    /// 发布脚本给 Linux、macOS 的包写的清单与 Windows 的格式相同：各形态仅匹配自身对应的平台与后缀。
     #[test]
     fn parses_the_linux_and_mac_manifests() {
-        for (package, matched_platform) in [
-            ("termlet-0.1.0-linux-x64.tar.gz", None),
-            ("termlet-0.1.0-mac-arm64.zip", Some("mac-arm64")),
-            ("termlet-0.1.0-mac-x64.zip", Some("mac-x64")),
+        for (package, expected) in [
+            (
+                "termlet-0.1.0-linux-x64.tar.gz",
+                ("linux-x64", PackageKind::LinuxTarGz),
+            ),
+            (
+                "termlet-0.1.0-linux-x64.AppImage",
+                ("linux-x64", PackageKind::LinuxAppImage),
+            ),
+            (
+                "termlet-0.1.0-mac-arm64.zip",
+                ("mac-arm64", PackageKind::MacApp),
+            ),
+            (
+                "termlet-0.1.0-mac-x64.zip",
+                ("mac-x64", PackageKind::MacApp),
+            ),
         ] {
             let m = Manifest::parse(&format!(
                 "version: 0.1.0\nfiles:\n  - url: {package}\n    sha512: AAAA\n    size: 32102105\npath: {package}\nsha512: AAAA\nreleaseDate: '2026-10-30T02:00:00.000Z'\n"
@@ -324,19 +407,26 @@ mod tests {
             assert_eq!(m.files[0].url, package);
             assert_eq!(m.files[0].size, Some(32102105));
             assert_eq!(m.path.as_deref(), Some(package));
-            for platform in ["linux-x64", "mac-arm64", "mac-x64", "win-x64"] {
-                let want = matched_platform == Some(platform);
+            for (platform, kind) in [
+                ("linux-x64", PackageKind::LinuxTarGz),
+                ("linux-x64", PackageKind::LinuxAppImage),
+                ("mac-arm64", PackageKind::MacApp),
+                ("mac-x64", PackageKind::MacApp),
+                ("win-x64", PackageKind::WindowsInstaller),
+                ("win-x64", PackageKind::WindowsPortable),
+            ] {
+                let want = expected == (platform, kind);
                 assert_eq!(
-                    m.installer(platform).is_some(),
+                    m.package(platform, kind).is_some(),
                     want,
-                    "{package} {platform}"
+                    "{package} {platform} {kind:?}"
                 );
             }
         }
     }
 
     /// 发布脚本写的清单可以列出同一平台的多个包：Windows 先列安装程序、再列便携版 zip，Linux 依次列出 tar.gz、
-    /// deb、rpm、AppImage。`installer` 照旧只取 Windows 的安装程序，多出来的项不影响解析。
+    /// deb、rpm、AppImage。`package()` 按安装形态分别精准选中。
     #[test]
     fn manifests_with_several_packages() {
         let entry =
@@ -348,12 +438,20 @@ mod tests {
         );
         let m = Manifest::parse(&windows).unwrap();
         assert_eq!(m.files.len(), 2);
-        let installer = m.installer("win-x64").unwrap();
+        let installer = m.package("win-x64", PackageKind::WindowsInstaller).unwrap();
         assert_eq!(
             (installer.url.as_str(), installer.sha512.as_str()),
             ("termlet-0.2.0-win-x64.exe", "AAAA")
         );
-        assert!(m.installer("win-arm64").is_none());
+        let portable = m.package("win-x64", PackageKind::WindowsPortable).unwrap();
+        assert_eq!(
+            (portable.url.as_str(), portable.sha512.as_str()),
+            ("termlet-0.2.0-win-x64-portable.zip", "BBBB")
+        );
+        assert!(
+            m.package("win-arm64", PackageKind::WindowsInstaller)
+                .is_none()
+        );
 
         let linux = format!(
             "version: 0.2.0\nfiles:\n{}{}{}{}path: termlet-0.2.0-linux-x64.tar.gz\nsha512: AAAA\n",
@@ -364,7 +462,18 @@ mod tests {
         );
         let m = Manifest::parse(&linux).unwrap();
         assert_eq!((m.version.as_str(), m.files.len()), ("0.2.0", 4));
-        assert!(m.installer("linux-x64").is_none());
+        assert_eq!(
+            m.package("linux-x64", PackageKind::LinuxTarGz)
+                .unwrap()
+                .sha512,
+            "AAAA"
+        );
+        assert_eq!(
+            m.package("linux-x64", PackageKind::LinuxAppImage)
+                .unwrap()
+                .sha512,
+            "DDDD"
+        );
     }
 
     #[test]
