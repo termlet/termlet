@@ -94,7 +94,10 @@ pub(super) async fn run(
         } else if is_regular(&item.attrs) {
             let source = Source::of(&client);
             match download_from(source, t, ctx, &item.path, &local, &item.attrs, resume).await {
-                Ok(_) => t.file_done(),
+                Ok(saved) => {
+                    t.mark_downloaded(&item.path, saved);
+                    t.file_done();
+                }
                 Err(FileError::Unreadable(_)) => t.skip(item.path, Some(size_of(&item.attrs))),
                 Err(FileError::Error(e)) => return Err(e),
             }
@@ -250,20 +253,21 @@ pub(crate) async fn download_from(
     let expected = attrs.size;
     let size = expected.unwrap_or(0);
     let mtime = mtime_of(attrs);
-    // 准备：已经下载完的跳过（远程没报大小时不跳过、也不按偏移续传）；临时文件是不是本任务的、从哪里接着写
+    // 准备：已经由本任务下载完的跳过（仅目录续传、核对本任务记录的落盘路径，避免规范化同名的其他远端文件被误跳过）；
+    // 临时文件是不是本任务的、从哪里接着写
     let prep = {
         let t = t.clone();
         let local = local.to_path_buf();
         let remote = remote.to_string();
         blocking(move || {
-            if resume
-                && let Some(expected) = expected
-                && let Ok(st) = std::fs::metadata(&local)
+            if let Some(expected) = expected
+                && let Some(done_local) = t.downloaded_local(&remote, resume)
+                && let Ok(st) = std::fs::metadata(&done_local)
                 && st.is_file()
                 && st.len() == expected
                 && local_mtime(&st) == mtime
             {
-                return None;
+                return Ok(done_local);
             }
             let own = t.owns_part(&local);
             let mut offset = 0;
@@ -275,13 +279,16 @@ pub(crate) async fn download_from(
             {
                 offset = t.resume_offset(&local, &remote, expected, mtime, st.len());
             }
-            Some((own, offset))
+            Err((own, offset))
         })
         .await
     };
-    let Some((own, offset)) = prep else {
-        t.done.fetch_add(size, Ordering::Relaxed);
-        return Ok(local.to_path_buf());
+    let (own, offset) = match prep {
+        Ok(done_local) => {
+            t.done.fetch_add(size, Ordering::Relaxed);
+            return Ok(done_local);
+        }
+        Err(state) => state,
     };
     let result = fetch(source, t, ctx, remote, local, expected, mtime, own, offset).await;
     if result.is_err() {

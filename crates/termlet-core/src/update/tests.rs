@@ -1179,3 +1179,26 @@ fn progress_is_reported_by_percent_or_interval() {
     assert!(throttle.due(start + PROGRESS_INTERVAL, 1), "隔够了时间");
     assert!(!throttle.due(start + PROGRESS_INTERVAL + Duration::from_millis(10), 1));
 }
+
+#[tokio::test]
+async fn review_missing_package_allows_redownload() {
+    let f = Fixture::new().await;
+    f.publish("2.0.0", b"sample", None);
+    let updater = f.updater(true);
+    updater.check(CheckTrigger::Manual).await;
+    updater.start_download().unwrap();
+    let state = wait_status(&updater, |s| !matches!(s, UpdateStatus::Downloading { .. })).await;
+    assert!(matches!(state.status, UpdateStatus::Downloaded { .. }));
+    std::fs::remove_file(f.download_dir().join("termlet-2.0.0-win-x64.exe")).unwrap();
+    assert!(updater.install_now().is_err());
+    let state = updater.check(CheckTrigger::Manual).await;
+    assert!(
+        !matches!(state.status, UpdateStatus::Downloaded { .. }),
+        "{:?}",
+        state.status
+    );
+    updater.start_download().unwrap();
+    let state = wait_status(&updater, |s| !matches!(s, UpdateStatus::Downloading { .. })).await;
+    assert!(matches!(state.status, UpdateStatus::Downloaded { .. }));
+    assert!(updater.verified_installer().is_ok());
+}

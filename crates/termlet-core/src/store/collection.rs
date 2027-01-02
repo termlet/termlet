@@ -134,7 +134,7 @@ impl<T: Item> Collection<T> {
     }
 
     /// 同一上级下的条目，按排序键排列。
-    fn siblings(&self, parent: Option<&str>, except: Option<&T::Id>) -> Vec<&Record<T>> {
+    pub(crate) fn siblings(&self, parent: Option<&str>, except: Option<&T::Id>) -> Vec<&Record<T>> {
         let mut siblings: Vec<&Record<T>> = self
             .live
             .values()
@@ -167,6 +167,69 @@ impl<T: Item> Collection<T> {
             Position::Last => (keys.last().copied(), None),
         };
         sort_key::between(before, after)
+    }
+
+    /// 计算把 `moving` 移到 `parent` 下 `position` 处的新排序键；若目标相邻两项因历史数据或跨设备同步恰好同键，
+    /// 一并重排该同键冲突区间内的少量邻居，保证插入位置精确且结果严格递增。
+    pub(crate) fn plan_move(
+        &self,
+        parent: Option<&str>,
+        position: &Position<T::Id>,
+        moving: &T::Id,
+    ) -> (String, Vec<Record<T>>) {
+        let siblings = self.siblings(parent, Some(moving));
+        let insert_at = match position {
+            Position::First => 0,
+            Position::Before(target) => siblings
+                .iter()
+                .position(|r| &r.id == target)
+                .unwrap_or(siblings.len()),
+            Position::After(target) => siblings
+                .iter()
+                .position(|r| &r.id == target)
+                .map_or(siblings.len(), |i| i + 1),
+            Position::Last => siblings.len(),
+        };
+        let before = insert_at
+            .checked_sub(1)
+            .map(|i| siblings[i].sort_key.as_str());
+        let after = siblings.get(insert_at).map(|r| r.sort_key.as_str());
+        if let (Some(b), Some(a)) = (before, after)
+            && b >= a
+        {
+            let mut run_start = insert_at - 1;
+            while run_start > 0 && siblings[run_start - 1].sort_key.as_str() >= b {
+                run_start -= 1;
+            }
+            let mut run_end = insert_at + 1;
+            while run_end < siblings.len() && siblings[run_end].sort_key.as_str() <= a {
+                run_end += 1;
+            }
+            let left_bound = run_start
+                .checked_sub(1)
+                .map(|i| siblings[i].sort_key.as_str());
+            let right_bound = siblings.get(run_end).map(|r| r.sort_key.as_str());
+            let mut cursor: Option<String> = left_bound.map(str::to_string);
+            let mut rekeyed = Vec::with_capacity(run_end - run_start);
+            for sibling in &siblings[run_start..insert_at] {
+                let next = sort_key::between(cursor.as_deref(), right_bound);
+                let mut updated = (*sibling).clone();
+                updated.sort_key = next.clone();
+                rekeyed.push(updated);
+                cursor = Some(next);
+            }
+            let moving_key = sort_key::between(cursor.as_deref(), right_bound);
+            cursor = Some(moving_key.clone());
+            for sibling in &siblings[insert_at..run_end] {
+                let next = sort_key::between(cursor.as_deref(), right_bound);
+                let mut updated = (*sibling).clone();
+                updated.sort_key = next.clone();
+                rekeyed.push(updated);
+                cursor = Some(next);
+            }
+            return (moving_key, rekeyed);
+        }
+        (sort_key::between(before, after), Vec::new())
     }
 
     pub(crate) fn new_record(

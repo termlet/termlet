@@ -305,7 +305,8 @@ impl SftpSession {
                         deleted: false,
                     });
                 }
-                if client.lstat(&p).await.is_ok_and(|l| is_symlink(&l)) {
+                let link_attrs = client.lstat(&p).await.map_err(|e| error::remote(&p, &e))?;
+                if is_symlink(&link_attrs) {
                     target = match &client {
                         Backend::Sftp(sftp) => sftp.realpath(&p).await,
                         Backend::Scp(scp) => scp.resolve_link(&p).await,

@@ -244,22 +244,41 @@ pub(crate) fn parse_file_name(name: &str) -> Option<u64> {
 }
 
 /// 按保留份数删除文件夹中较旧的定时备份（只删符合文件名规则的普通文件）。返回删除的份数。
+#[cfg(test)]
 pub(crate) fn prune(folder: &Path, keep: usize) -> std::io::Result<usize> {
-    let mut found: Vec<(u64, PathBuf)> = Vec::new();
+    prune_keeping(folder, keep, None)
+}
+
+/// 同 [`prune`]，但始终保留 `protect` 指定的刚写出的文件名（防止目录下存在未来时间戳文件时误删本次备份）。
+pub(crate) fn prune_keeping(
+    folder: &Path,
+    keep: usize,
+    protect: Option<&str>,
+) -> std::io::Result<usize> {
+    let mut found: Vec<(bool, u64, PathBuf)> = Vec::new();
     for entry in std::fs::read_dir(folder)? {
         let entry = entry?;
-        let Some(stamp) = entry.file_name().to_str().and_then(parse_file_name) else {
+        let file_name = entry.file_name();
+        let Some(name_str) = file_name.to_str() else {
+            continue;
+        };
+        let Some(stamp) = parse_file_name(name_str) else {
             continue;
         };
         // 不跟随符号链接：只删真正的文件
         if !entry.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
-        found.push((stamp, entry.path()));
+        let is_protected = protect.is_some_and(|p| p == name_str);
+        found.push((is_protected, stamp, entry.path()));
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    found.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| b.2.cmp(&a.2))
+    });
     let mut deleted = 0;
-    for (_, path) in found.into_iter().skip(keep.max(1)) {
+    for (_, _, path) in found.into_iter().skip(keep.max(1)) {
         match std::fs::remove_file(&path) {
             Ok(()) => deleted += 1,
             Err(e) => tracing::warn!(file = %path.display(), "删除旧的定时备份失败：{e}"),
@@ -523,11 +542,13 @@ impl BackupSchedule {
         };
         match result {
             Ok(_) => {
+                let written = name.clone();
                 record.file = Some(name);
                 let folder = config.folder.clone();
                 let keep = config.keep as usize;
                 match blocking(move || {
-                    prune(&folder, keep).map_err(|e| super::read_error(&folder, &e))
+                    prune_keeping(&folder, keep, Some(&written))
+                        .map_err(|e| super::read_error(&folder, &e))
                 })
                 .await
                 {
@@ -927,5 +948,30 @@ mod tests {
         assert!(!block_on(schedule.auto_once()), "只补做一次");
         let record = schedule.status().last.unwrap();
         assert!(record.ok() && !record.manual);
+    }
+
+    #[test]
+    fn review_retention_keeps_successfully_reported_file() {
+        let machine = Machine::new();
+        let schedule = BackupSchedule::new(machine.backups.clone());
+        let folder = machine.path("auto");
+        std::fs::create_dir(&folder).unwrap();
+        let mut settings = input(&folder, Some("long enough"));
+        settings.keep = 1;
+        block_on(schedule.configure(settings)).unwrap();
+        let first = block_on(schedule.run_now()).unwrap();
+        assert!(first.ok());
+        std::fs::rename(
+            folder.join(first.file.unwrap()),
+            folder.join("termlet-auto-20990101-030000.termlet-backup"),
+        )
+        .unwrap();
+        machine.add_host("web", "10.0.0.1", "pw");
+        let record = block_on(schedule.run_now()).unwrap();
+        assert!(record.ok());
+        assert!(
+            folder.join(record.file.as_ref().unwrap()).is_file(),
+            "{record:?}"
+        );
     }
 }

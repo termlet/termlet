@@ -251,10 +251,11 @@ try {
         $installed.Add($name)
     }
 } catch {
-    # 任一步失败：撤回已移入的新文件，把备份全部恢复原位
+    # 任一步失败：撤回已移入的新文件，把备份全部恢复原位；若有任一项未能恢复，保留备份目录供人工找回
     for ($i = $installed.Count - 1; $i -ge 0; $i--) {
         Remove-EntryQuietly (Join-Path $targetDir $installed[$i])
     }
+    $allRestored = $true
     for ($i = $backedUp.Count - 1; $i -ge 0; $i--) {
         $name = $backedUp[$i]
         $src = Join-Path $backupDir $name
@@ -263,10 +264,13 @@ try {
             try {
                 Move-EntryWithRetry $src $dst 5
             } catch {
+                $allRestored = $false
             }
         }
     }
-    Remove-EntryQuietly $backupDir
+    if ($allRestored) {
+        Remove-EntryQuietly $backupDir
+    }
     Remove-EntryQuietly $stageDir
     exit 1
 }
@@ -465,7 +469,7 @@ pub(super) fn install(
     let pid = std::process::id();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_nanos())
         .unwrap_or(0);
     // 暂存与备份都建在便携目录内（保证同卷，文件与目录移动为原子操作、不跨卷复制）
     let stage_dir = target_dir.join(format!("{STAGE_PREFIX}{pid}-{stamp}"));
@@ -800,5 +804,62 @@ mod tests {
         );
         assert!(!stage.exists());
         assert!(!backup.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn portable_rollback_failure_keeps_backup_directory() {
+        use std::os::windows::process::CommandExt as _;
+        use std::process::{Command, Stdio};
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("app");
+        let stage = target.join(format!("{STAGE_PREFIX}rb-1"));
+        let fresh = stage.join(PORTABLE_FOLDER);
+        let backup = target.join(format!("{BACKUP_PREFIX}rb-1"));
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::create_dir_all(&fresh).unwrap();
+        std::fs::write(target.join("Termlet.exe"), b"old-exe").unwrap();
+        std::fs::write(fresh.join("Termlet.exe"), b"new-exe").unwrap();
+        std::fs::write(fresh.join("z-fail.dll"), b"new-dll").unwrap();
+
+        // 在真实 PowerShell 脚本中仅注入两次故障（换入 z-fail.dll 失败 + 恢复 Termlet.exe 失败），
+        // 验证脚本在回滚未全部成功时保留备份目录（不删除最后一份旧程序）
+        let injected = apply_script().replacen(
+            "function Move-EntryWithRetry([string]$src, [string]$dst, [int]$retries) {",
+            "function Move-EntryWithRetry([string]$src, [string]$dst, [int]$retries) {\r\n    if ($src.EndsWith('z-fail.dll')) { throw 'swap boom' }\r\n    if ($src.StartsWith($backupDir) -and $dst.EndsWith('Termlet.exe')) { throw 'restore boom' }\r\n    Move-EntryWithRetryReal $src $dst $retries\r\n}\r\nfunction Move-EntryWithRetryReal([string]$src, [string]$dst, [int]$retries) {",
+            1,
+        );
+        assert_ne!(injected, apply_script(), "故障注入替换必须命中");
+        let script = stage.join("apply-update.ps1");
+        std::fs::write(&script, format!("\u{feff}{injected}").as_bytes()).unwrap();
+
+        let out = Command::new(powershell_exe())
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script)
+            .env("TERMLET_UPD_PID", "999999")
+            .env("TERMLET_UPD_TARGET", &target)
+            .env("TERMLET_UPD_FRESH", &fresh)
+            .env("TERMLET_UPD_STAGE", &stage)
+            .env("TERMLET_UPD_BACKUP", &backup)
+            .env("TERMLET_UPD_RUN_AFTER", "0")
+            .current_dir(std::env::temp_dir())
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "双重故障应返回非零退出码");
+        assert_eq!(
+            std::fs::read(backup.join("Termlet.exe")).unwrap(),
+            b"old-exe",
+            "恢复失败时必须保留备份目录中的旧程序"
+        );
     }
 }

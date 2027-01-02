@@ -199,6 +199,7 @@ pub(crate) struct SerialWire {
     port: Weak<sys::Port>,
     queue: Mutex<std::sync::mpsc::Sender<Vec<u8>>>,
     closed: Arc<AtomicBool>,
+    ended: Arc<AtomicBool>,
 }
 
 impl SerialWire {
@@ -210,11 +211,14 @@ impl SerialWire {
         tracing::info!(port = %name, baud = config.baud, "串口已打开");
         let port = Arc::new(port);
         let closed = Arc::new(AtomicBool::new(false));
+        let ended = Arc::new(AtomicBool::new(false));
         let (events_tx, events) = mpsc::channel::<WireEvent>(16);
         let (queue, frames) = std::sync::mpsc::channel::<Vec<u8>>();
 
         let reader_port = port.clone();
         let reader_closed = closed.clone();
+        let reader_ended = ended.clone();
+        let reader_events = events_tx.clone();
         let reader_queue = queue.clone();
         let reader_name = name.clone();
         let _ = std::thread::Builder::new()
@@ -225,7 +229,7 @@ impl SerialWire {
                     &reader_name,
                     listed,
                     &reader_closed,
-                    &events_tx,
+                    &reader_events,
                 );
                 // 读的一端结束（拔掉、出错、关闭）：写线程随之结束，两个线程都放下后端口随即关闭，
                 // 界面重连时不会因为这个连接还开着而被占用
@@ -234,13 +238,17 @@ impl SerialWire {
                 let _ = reader_queue.send(Vec::new());
                 drop(reader_port);
                 tracing::info!(port = %reader_name, "串口的读取已结束");
-                if let Some(event) = end {
-                    let _ = events_tx.blocking_send(event);
+                if let Some(event) = end
+                    && !reader_ended.swap(true, Ordering::SeqCst)
+                {
+                    let _ = reader_events.blocking_send(event);
                 }
             });
 
         let writer_port = port.clone();
         let writer_closed = closed.clone();
+        let writer_ended = ended.clone();
+        let writer_name = name.clone();
         let _ = std::thread::Builder::new()
             .name("serial-writer".into())
             .spawn(move || {
@@ -250,7 +258,15 @@ impl SerialWire {
                     }
                     if let Err(e) = writer_port.write_all(&data) {
                         tracing::debug!("写串口失败：{e}");
-                        break;
+                        let already_closed = writer_closed.swap(true, Ordering::SeqCst);
+                        writer_port.cancel();
+                        drop(writer_port);
+                        if !already_closed && !writer_ended.swap(true, Ordering::SeqCst) {
+                            let _ = events_tx.blocking_send(WireEvent::Lost(format!(
+                                "串口 {writer_name} 已断开：{e}"
+                            )));
+                        }
+                        return;
                     }
                 }
             });
@@ -260,6 +276,7 @@ impl SerialWire {
                 port: Arc::downgrade(&port),
                 queue: Mutex::new(queue),
                 closed,
+                ended,
             }),
             events,
             name,
@@ -322,6 +339,7 @@ impl Wire for SerialWire {
     }
 
     fn close(&self) {
+        self.ended.store(true, Ordering::SeqCst);
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
         }

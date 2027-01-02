@@ -2812,9 +2812,9 @@ impl Render for HostForm {
             Page::Terminal => self.render_terminal(cx),
             Page::Other => self.render_other(cx),
         };
-        // 高 32rem，窗口矮时缩到窗口内：对话框放不下时 gpui-kit 0.8 起滚轮只滚对话框本身，
+        // 高 38rem，窗口矮时缩到窗口内：对话框放不下时 gpui-kit 0.8 起滚轮只滚对话框本身，
         // 右侧分页里的内容就滚不到了
-        let height = rems(32.)
+        let height = rems(38.)
             .to_pixels(window.rem_size())
             .min(window.viewport_size().height - rems(8.).to_pixels(window.rem_size()));
         v_flex()

@@ -236,33 +236,37 @@ pub fn install_hooks(cx: &mut App) {
     .detach();
 }
 
-/// “重启并安装”前：有未保存的文件或未完成的传输时先确认。
+/// “重启并安装”前：汇总所有窗口的关闭检查项（与普通退出一致，含未保存的编辑器、未完成的传输、
+/// 未保存的设置草稿、运行中的批量执行以及按设置需要确认的活跃会话），有备份/恢复进行中时提示等待。
 fn confirm_quit(
     proceed: Box<dyn FnOnce(&mut gpui_kit::Window, &mut App)>,
     window: &mut gpui_kit::Window,
     cx: &mut App,
 ) {
-    let (unsaved, pending) = live_windows(cx)
-        .iter()
-        .fold((0usize, 0usize), |(u, p), (_, w)| {
-            let (unsaved, pending) = w.read(cx).critical_work(cx);
-            (u + unsaved, p + pending)
-        });
-    if unsaved == 0 && pending == 0 {
+    if live_windows(cx).iter().any(|(_, w)| {
+        w.read(cx)
+            .live_settings()
+            .is_some_and(|s| s.read(cx).is_closing_blocked(cx))
+    }) {
+        crate::notify::warning(t!("settings.busy"), window, cx);
+        return;
+    }
+    let summary = live_windows(cx).iter().fold(
+        crate::close_confirm::CloseSummary::default(),
+        |acc, (_, w)| acc.merge(w.read(cx).close_summary(cx)),
+    );
+    if !summary.needs_confirm() {
         proceed(window, cx);
         return;
     }
     let proceed = Rc::new(RefCell::new(Some(proceed)));
+    let description = summary.description(crate::close_confirm::CloseScope::Quit);
     crate::ui_scale::open_alert(window, cx, move |alert: AlertDialog, _, _| {
         let proceed = proceed.clone();
         alert
             .confirm()
             .title(t!("cli.quit.title"))
-            .description(prose(t!(
-                "cli.quit.description",
-                unsaved = unsaved,
-                transfers = pending
-            )))
+            .description(prose(description.clone()))
             .ok_text(t!("cli.quit.ok"))
             .ok_variant(ButtonVariant::Danger)
             .cancel_text(t!("common.cancel"))
@@ -915,7 +919,7 @@ fn newest_terminal(request: &TerminalRequest, cx: &App) -> Option<Entity<Termina
     live_windows(cx)
         .iter()
         .flat_map(|(_, workspace)| workspace.read(cx).terminals_of(&request.host_id, cx))
-        .last()
+        .max_by_key(|panel| panel.read(cx).open_seq())
 }
 
 /// 已有实例还在启动（迁移数据库、打开钥匙串）、命令行服务还没开始监听时，转交启动参数最多等这么久。
@@ -1456,5 +1460,146 @@ mod tests {
         assert_eq!(cx.update(|cx| live_windows(cx).len()), 1, "取消后窗口还在");
         QUIT_APPROVED.set(true);
         assert!(terminate_requested_async(&mut async_cx), "已经决定退出");
+    }
+
+    // “重启并安装”前的确认与普通退出一致：窗口 A 有未保存设置草稿，在窗口 B 触发重启并安装时必须先确认，取消后不执行安装
+    #[gpui_kit::test]
+    fn confirm_quit_checks_unsaved_settings_across_windows(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        setup(cx, OperatingSystem::Windows);
+        cx.update(open_main_window);
+        cx.update(open_main_window);
+        cx.run_until_parked();
+        let windows = cx.update(|cx| live_windows(cx));
+        assert_eq!(windows.len(), 2);
+        let (handle_a, ws_a) = windows[0].clone();
+        let (handle_b, _) = windows[1].clone();
+
+        // 窗口 A 打开设置并修改一项（不保存）
+        cx.update_window(handle_a, |_, window, cx| {
+            ws_a.update(cx, |w, cx| {
+                w.open_settings(crate::settings::Page::General, window, cx)
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle_a, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("settings-show-host-address", cx);
+            window.render_frame(cx);
+            assert!(
+                ws_a.read(cx)
+                    .live_settings()
+                    .unwrap()
+                    .read(cx)
+                    .has_changes(cx),
+                "窗口 A 的设置应有未保存修改"
+            );
+        })
+        .unwrap();
+
+        // 窗口 B 触发“重启并安装”前确认：不得直接放行，取消后草稿仍在
+        let proceeded = Rc::new(Cell::new(false));
+        let flag = proceeded.clone();
+        cx.update_window(handle_b, |_, window, cx| {
+            confirm_quit(Box::new(move |_, _| flag.set(true)), window, cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(!proceeded.get(), "有未保存设置时不得跳过确认直接重启");
+        cx.update_window(handle_b, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("cancel", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(!proceeded.get(), "取消后不得触发安装回调");
+        assert!(
+            cx.update(|cx| ws_a
+                .read(cx)
+                .live_settings()
+                .unwrap()
+                .read(cx)
+                .has_changes(cx)),
+            "取消后窗口 A 的未保存草稿应保留"
+        );
+    }
+
+    // 跨窗口选择最近终端：先开窗口 A 再开窗口 B，先在 B 建终端再在 A 建终端，应按打开序号选中 A 的终端
+    #[gpui_kit::test]
+    fn newest_terminal_picks_latest_opened_across_windows(cx: &mut gpui_kit::TestAppContext) {
+        use termlet_core::model::Host;
+        use termlet_core::store::Position;
+
+        setup(cx, OperatingSystem::Windows);
+        let host_id = cx.update(|cx| {
+            crate::app_state::AppState::store(cx)
+                .create(
+                    Host {
+                        name: "web".into(),
+                        address: "127.0.0.1".into(),
+                        username: "ops".into(),
+                        ..Default::default()
+                    },
+                    None,
+                    Position::Last,
+                )
+                .unwrap()
+        });
+        cx.update(open_main_window);
+        cx.update(open_main_window);
+        cx.run_until_parked();
+        let windows = cx.update(|cx| live_windows(cx));
+        let (handle_a, ws_a) = windows[0].clone();
+        let (handle_b, ws_b) = windows[1].clone();
+
+        // 先在后建的窗口 B 中打开，再在先建的窗口 A 中打开
+        let panel_b = cx
+            .update_window(handle_b, |_, window, cx| {
+                ws_b.update(cx, |w, cx| {
+                    w.open_terminal(
+                        "web".into(),
+                        crate::terminal_panel::Session::Host {
+                            host: host_id.clone(),
+                        },
+                        window,
+                        cx,
+                    )
+                });
+                let p = ws_b.read(cx).live_terminals().pop().unwrap();
+                p.update(cx, |p, _| p.cancel_connect());
+                p
+            })
+            .unwrap();
+        let panel_a = cx
+            .update_window(handle_a, |_, window, cx| {
+                ws_a.update(cx, |w, cx| {
+                    w.open_terminal(
+                        "web".into(),
+                        crate::terminal_panel::Session::Host {
+                            host: host_id.clone(),
+                        },
+                        window,
+                        cx,
+                    )
+                });
+                let p = ws_a.read(cx).live_terminals().pop().unwrap();
+                p.update(cx, |p, _| p.cancel_connect());
+                p
+            })
+            .unwrap();
+        cx.update(|cx| {
+            assert!(
+                panel_a.read(cx).open_seq() > panel_b.read(cx).open_seq(),
+                "后在窗口 A 打开的终端序号必须大于窗口 B"
+            );
+            let picked = [panel_b.clone(), panel_a.clone()]
+                .into_iter()
+                .max_by_key(|p| p.read(cx).open_seq())
+                .unwrap();
+            assert_eq!(picked.entity_id(), panel_a.entity_id());
+        });
     }
 }

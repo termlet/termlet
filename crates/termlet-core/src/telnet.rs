@@ -9,6 +9,7 @@
 //! - [`dial`] 建立网络连接，[`test_connection`] 只测网络路径、不登录。
 //! - 打开终端见 [`crate::rawterm::open`]：行规程（编码、回车键、本地回显、自动登录）在那里。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -545,6 +546,8 @@ pub(crate) struct TelnetWire {
     /// 发给服务器的帧（可能是自动登录填写的密码：丢弃时清零）
     queue: mpsc::UnboundedSender<Zeroizing<Vec<u8>>>,
     closed: watch::Sender<bool>,
+    /// 读写两端共享的断线通知哨兵：保证最多上报一次（主动关闭时先置真，不再报掉线）
+    ended: Arc<AtomicBool>,
 }
 
 impl TelnetWire {
@@ -558,6 +561,7 @@ impl TelnetWire {
         let state = Arc::new(Mutex::new(telnet));
         let (queue, mut frames) = mpsc::unbounded_channel::<Zeroizing<Vec<u8>>>();
         let (closed, _) = watch::channel(false);
+        let ended = Arc::new(AtomicBool::new(false));
         let (events_tx, events) = mpsc::channel::<WireEvent>(16);
         let _ = queue.send(Zeroizing::new(offers));
         let (mut reader, mut writer) = tokio::io::split(dialed.stream);
@@ -566,6 +570,8 @@ impl TelnetWire {
         let reader_state = state.clone();
         let reader_queue = queue.clone();
         let reader_closed = closed.clone();
+        let reader_ended = ended.clone();
+        let reader_events = events_tx.clone();
         let mut stop = closed.subscribe();
         let jump = dialed.jump.clone();
         crate::runtime::spawn(async move {
@@ -599,12 +605,14 @@ impl TelnetWire {
                     continue;
                 }
                 tokio::select! {
-                    sent = events_tx.send(WireEvent::Data(data)) => if sent.is_err() { break None },
+                    sent = reader_events.send(WireEvent::Data(data)) => if sent.is_err() { break None },
                     _ = stop.wait_for(|closed| *closed) => break None,
                 }
             };
-            if let Some(event) = end {
-                let _ = events_tx.send(event).await;
+            if let Some(event) = end
+                && !reader_ended.swap(true, Ordering::SeqCst)
+            {
+                let _ = reader_events.send(event).await;
             }
             // 读的一端结束：写的一端随之结束，释放连接
             reader_closed.send_replace(true);
@@ -612,25 +620,37 @@ impl TelnetWire {
 
         // 写：协商、终端输入 → 服务器
         let mut stop = closed.subscribe();
+        let writer_closed = closed.clone();
+        let writer_ended = ended.clone();
         let keep_jump = dialed.jump;
         crate::runtime::spawn(async move {
             let _jump = keep_jump;
-            loop {
+            let write_err = loop {
                 let frame = tokio::select! {
                     frame = frames.recv() => frame,
                     _ = stop.wait_for(|closed| *closed) => None,
                 };
-                let Some(frame) = frame else { break };
+                let Some(frame) = frame else { break None };
                 // 对方还活着但不再读（发送缓冲写满）时写入会一直等：关闭时不等它，放下连接与跳板机
                 let wrote = tokio::select! {
                     wrote = async {
                         writer.write_all(&frame).await?;
                         writer.flush().await
-                    } => wrote.is_ok(),
-                    _ = stop.wait_for(|closed| *closed) => false,
+                    } => Some(wrote),
+                    _ = stop.wait_for(|closed| *closed) => None,
                 };
-                if !wrote {
-                    break;
+                match wrote {
+                    Some(Ok(())) => {}
+                    Some(Err(e)) => break Some(e),
+                    None => break None,
+                }
+            };
+            if let Some(err) = write_err {
+                // 写端出错时唤醒读端并上报掉线（读端静默时会话不会假在线）；主动关闭或读端先报过则跳过
+                let already_closed = *writer_closed.borrow();
+                writer_closed.send_replace(true);
+                if !already_closed && !writer_ended.swap(true, Ordering::SeqCst) {
+                    let _ = events_tx.send(WireEvent::Lost(err.to_string())).await;
                 }
             }
             let _ = tokio::time::timeout(SHUTDOWN_WAIT, writer.shutdown()).await;
@@ -641,6 +661,7 @@ impl TelnetWire {
                 state,
                 queue,
                 closed,
+                ended,
             }),
             events,
         )
@@ -673,6 +694,7 @@ impl Wire for TelnetWire {
     }
 
     fn close(&self) {
+        self.ended.store(true, Ordering::SeqCst);
         self.closed.send_replace(true);
     }
 }
@@ -848,4 +870,29 @@ mod tests {
         });
         assert!(total < 4096, "关闭后仍在写：{total} 字节");
     }
+}
+
+#[test]
+fn review_telnet_reports_writer_failure_with_idle_reader() {
+    crate::runtime::runtime().block_on(async {
+        let (reader, idle_peer) = tokio::io::duplex(256);
+        let (writer, peer) = tokio::io::duplex(256);
+        drop(peer);
+        let (wire, mut events) = TelnetWire::start(
+            Dialed {
+                stream: Box::new(tokio::io::join(reader, writer)),
+                jump: None,
+            },
+            "xterm",
+            GridSize::new(80, 24),
+        );
+        // Startup negotiation already attempts a write to the closed peer.
+        let result = tokio::time::timeout(Duration::from_secs(2), events.recv()).await;
+        wire.close();
+        drop(idle_peer);
+        assert!(
+            matches!(result, Ok(Some(WireEvent::Lost(_)))),
+            "failed negotiation write must notify the session even when its reader stays open"
+        );
+    });
 }

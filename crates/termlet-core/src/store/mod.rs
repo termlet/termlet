@@ -309,7 +309,7 @@ impl Store {
         Ok(true)
     }
 
-    /// 把条目移到 `parent` 下的 `position`（拖动排序、移进别的分组）。
+    /// 把条目移到 `parent` 下 `position`（拖动排序、移进别的分组）。
     pub fn move_to<T: Stored>(
         &self,
         id: &T::Id,
@@ -322,16 +322,31 @@ impl Store {
             .cloned()
             .ok_or(CoreError::NotFound(T::KIND.name()))?;
         check_parent(&state, T::KIND, Some(id.as_str()), parent.as_deref())?;
-        record.sort_key = T::collection(&state).key_for(parent.as_deref(), &position, Some(id));
+        let now = crate::time::now_ms();
+        let (sort_key, mut rekeyed) =
+            T::collection(&state).plan_move(parent.as_deref(), &position, id);
+        record.sort_key = sort_key;
         record.parent = parent;
-        record.updated_at = crate::time::now_ms();
+        record.updated_at = now;
+        for sibling in &mut rekeyed {
+            sibling.updated_at = now;
+        }
         self.db
-            .write(|tx| collection::put(tx, &record))
+            .write(|tx| {
+                for sibling in &rekeyed {
+                    collection::put(tx, sibling)?;
+                }
+                collection::put(tx, &record)
+            })
             .inspect_err(
                 |e| tracing::error!(kind = T::KIND.name(), id = %id.as_str(), "移动条目失败：{e}"),
             )?;
         tracing::debug!(kind = T::KIND.name(), id = %id.as_str(), parent = ?record.parent, "移动条目");
-        T::collection_mut(&mut state).insert(record);
+        let col = T::collection_mut(&mut state);
+        for sibling in rekeyed {
+            col.insert(sibling);
+        }
+        col.insert(record);
         drop(state);
         self.emit(StoreEvent::Changed(T::KIND));
         Ok(())
@@ -772,8 +787,8 @@ fn check_key_source(state: &State, source: &KeySource, field: &'static str) -> R
 struct DeletePlan {
     /// 留下墓碑的条目
     removed: Vec<(Kind, String)>,
-    /// 移出分组的主机
-    ungrouped: Vec<HostId>,
+    /// 移出分组的主机及其新分配的根级排序键（避免与根级已有主机同键冲突）
+    ungrouped: Vec<(HostId, String)>,
     /// 经删除的主机连接、改为沿用分组的主机
     unjumped_hosts: Vec<HostId>,
     /// 默认跳板机是删除的主机、改为不经跳板机的分组
@@ -793,6 +808,7 @@ impl DeletePlan {
             }
             Kind::Group => {
                 let mut stack = vec![id.to_string()];
+                let mut moving = Vec::new();
                 while let Some(group) = stack.pop() {
                     for child in state.groups.iter() {
                         if child.parent.as_deref() == Some(group.as_str()) {
@@ -801,10 +817,28 @@ impl DeletePlan {
                     }
                     for host in state.hosts.iter() {
                         if host.parent.as_deref() == Some(group.as_str()) {
-                            plan.ungrouped.push(host.id.clone());
+                            moving.push(host);
                         }
                     }
                     plan.removed.push((Kind::Group, group));
+                }
+                // 按原有展示顺序依次分配新的根级排序键，避免与根目录已有主机同键
+                moving.sort_by(|a, b| {
+                    (a.parent.as_deref(), a.sort_key.as_str(), a.id.as_str()).cmp(&(
+                        b.parent.as_deref(),
+                        b.sort_key.as_str(),
+                        b.id.as_str(),
+                    ))
+                });
+                let mut last_key: Option<String> = state
+                    .hosts
+                    .siblings(None, None)
+                    .last()
+                    .map(|r| r.sort_key.clone());
+                for host in moving {
+                    let key = crate::sort_key::between(last_key.as_deref(), None);
+                    plan.ungrouped.push((host.id.clone(), key.clone()));
+                    last_key = Some(key);
                 }
             }
             Kind::Profile => {
@@ -858,10 +892,11 @@ impl DeletePlan {
         for (kind, id) in &self.removed {
             collection::put_tombstone(tx, *kind, id, now)?;
         }
-        for host in &self.ungrouped {
+        for (host, sort_key) in &self.ungrouped {
             if let Some(record) = state.hosts.get(host) {
                 let mut record = record.clone();
                 record.parent = None;
+                record.sort_key = sort_key.clone();
                 record.updated_at = now;
                 collection::put(tx, &record)?;
             }
@@ -924,10 +959,11 @@ impl DeletePlan {
                 kinds.push(*kind);
             }
         }
-        for host in &self.ungrouped {
+        for (host, sort_key) in &self.ungrouped {
             if let Some(record) = state.hosts.get(host).cloned() {
                 let mut record = record;
                 record.parent = None;
+                record.sort_key = sort_key.clone();
                 record.updated_at = now;
                 state.hosts.insert(record);
             }

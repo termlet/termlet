@@ -863,3 +863,23 @@ fn secrets_do_not_appear_in_debug() {
     assert!(!format!("{input:?}").contains("secret-sync-password"));
     let _ = Kind::Host;
 }
+
+#[test]
+fn review_clear_last_saved_field_with_forward_syncs() {
+    let (a, b, _dir) = pair();
+    let id = a.first_host();
+    add_forward(a.store(), &id, "web", 18381);
+    a.sync();
+    b.sync();
+    assert!(b.password(&id).is_some());
+    a.edit_host(&id, |h| h.auth = Auth::Agent);
+    a.store()
+        .set_secret(&Owner::host(&id), SecretField::Password, None)
+        .unwrap();
+    assert!(a.password(&id).is_none());
+    a.sync();
+    b.sync();
+    assert!(a.password(&id).is_none(), "local removal undone");
+    assert!(b.password(&id).is_none(), "removal not propagated");
+    assert_eq!(b.forwards(), ["web"]);
+}

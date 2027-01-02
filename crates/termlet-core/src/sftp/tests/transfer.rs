@@ -929,3 +929,73 @@ fn close_owner_removes_remote_parts() {
         m.close_all().await;
     });
 }
+
+#[test]
+fn review_normalized_names_both_download_after_resume() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        fs.mkdir("/d");
+        fs.put("/d/a:b.txt", b"AAA");
+        fs.put("/d/a_b.txt", b"BBB");
+        for remote in ["/d/a:b.txt", "/d/a_b.txt"] {
+            fs.set_mtime(remote, 1700000000);
+        }
+        for interrupt in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            if interrupt {
+                fs.fail_read(Some(0));
+            }
+            let mut v = download_and_wait(&m, &s, "/d", tmp.path()).await;
+            if interrupt {
+                assert_eq!(v.state, TransferState::Failed);
+                fs.fail_read(None);
+                m.resume(&v.id, ResumeOptions::default()).unwrap();
+                v = wait_finished(&m, &v.id).await;
+            }
+            assert_eq!(v.state, TransferState::Done);
+            let mut data: Vec<_> = std::fs::read_dir(tmp.path().join("d"))
+                .unwrap()
+                .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+                .collect();
+            data.sort();
+            assert_eq!(
+                data,
+                ["AAA", "BBB"],
+                "resumed={interrupt}, state={:?}",
+                v.state
+            );
+        }
+        m.close_all().await;
+    });
+}
+
+#[test]
+fn review_directory_retry_preserves_unrelated_partial() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        let tmp = tempfile::tempdir().unwrap();
+        fs.mkdir("/d");
+        fs.put("/d/foo", b"NEW");
+        fs.fail_read(Some(0));
+        let failed = download_and_wait(&m, &s, "/d", tmp.path()).await;
+        assert_eq!(failed.state, TransferState::Failed);
+        let foreign = tmp.path().join("d/foo.termlet-part");
+        assert!(!foreign.exists());
+        std::fs::write(&foreign, b"OTHER").unwrap();
+        fs.fail_read(None);
+        m.resume(&failed.id, ResumeOptions::default()).unwrap();
+        let v = wait_finished(&m, &failed.id).await;
+        m.close_all().await;
+        assert_eq!(
+            std::fs::read_to_string(&foreign).ok(),
+            Some("OTHER".to_owned()),
+            "state={:?}, final={:?}",
+            v.state,
+            std::fs::read_to_string(tmp.path().join("d/foo"))
+        );
+    });
+}

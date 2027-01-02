@@ -405,8 +405,15 @@ pub struct TerminalPanel {
     run_closed: Option<async_channel::Sender<()>>,
     /// 把本机代理借给服务器：开启着时在这里，随会话结束而停止
     proxy: Option<ProxyLend>,
+    /// 跨窗口排序用的打开序号（单调递增；`termlet exec --terminal` 据此选全应用最近打开的终端）
+    open_seq: u64,
     /// 命令补全提示：交给终端视图的命令历史（见 `terminal_panel/suggest.rs`）
     suggest: suggest::Suggest,
+}
+
+fn next_open_seq() -> u64 {
+    static NEXT_OPEN_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT_OPEN_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// 主机概览的小窗让终端照常采样（[`TerminalPanel::keep_sampling`]）；丢弃时撤销。
@@ -699,6 +706,7 @@ impl TerminalPanel {
                 run_done: Default::default(),
                 sync_member: false,
                 run_closed: None,
+                open_seq: next_open_seq(),
                 suggest: Default::default(),
             };
             tracing::info!(
@@ -2388,6 +2396,11 @@ impl TerminalPanel {
         None
     }
 
+    /// 打开序号（单调递增，`termlet exec --terminal` 跨窗口选择最近终端用）。
+    pub(crate) fn open_seq(&self) -> u64 {
+        self.open_seq
+    }
+
     /// 在这个终端中执行一条命令（见 [`termlet_core::termrun`]；撰写栏、`termlet exec --terminal`）：输出最多 `limit`
     /// 字节，`canceled` 完成时向终端发送 Ctrl+C。没有连接、全屏程序中、正在传输文件、已有一次执行时返回“忙”。
     pub fn run_in_terminal(
@@ -2405,6 +2418,13 @@ impl TerminalPanel {
         if self.is_alt_screen(cx)
             || self.transfer_bar.read(cx).is_transferring()
             || self.tap.running()
+            || self.view.as_ref().is_some_and(|view| {
+                matches!(
+                    view.read(cx).engine().prompt_state(),
+                    termlet_terminal::PromptState::Busy
+                        | termlet_terminal::PromptState::Ready { input: true }
+                )
+            })
         {
             return Task::ready(Err(TerminalError::Busy));
         }

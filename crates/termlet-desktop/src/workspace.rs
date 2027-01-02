@@ -850,22 +850,7 @@ impl Workspace {
         (self.live_terminals().len(), sftps.len(), pending)
     }
 
-    /// 未保存的编辑器与未完成的传输（退出前确认）。
-    pub(crate) fn critical_work(&self, cx: &App) -> (usize, usize) {
-        let unsaved = self
-            .live_editors()
-            .iter()
-            .filter(|e| e.read(cx).is_dirty(cx))
-            .count();
-        let pending = self
-            .live_sftps()
-            .iter()
-            .map(|p| p.read(cx).pending_transfers(cx))
-            .sum();
-        (unsaved, pending)
-    }
-
-    /// 这台保存的主机连接着的 SSH 终端，按打开的先后（`termlet exec --terminal` 用最后一个）。
+    /// 这台保存的主机连接着的 SSH 终端（跨窗口按打开序号选最新的）。
     pub(crate) fn terminals_of(&self, host: &HostId, cx: &App) -> Vec<Entity<TerminalPanel>> {
         self.live_terminals()
             .into_iter()

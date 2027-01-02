@@ -223,18 +223,32 @@ fn swap_tar_directory_with(
                 }
             });
         }
+        let mut failed_restores = Vec::new();
         for name in backed_up.into_iter().rev() {
             if let Err(restore_err) =
                 std::fs::rename(backup_dir.join(&name), target_dir.join(&name))
             {
+                let item = name.to_string_lossy().into_owned();
                 tracing::error!(
-                    name = %name.to_string_lossy(),
+                    name = %item,
+                    backup_dir = %backup_dir.display(),
                     "tar.gz 更新失败后恢复旧文件也失败：{restore_err}"
                 );
+                failed_restores.push(item);
             }
         }
-        let _ = std::fs::remove_dir_all(backup_dir);
-        return Err(err);
+        if failed_restores.is_empty() {
+            let _ = std::fs::remove_dir_all(backup_dir);
+            return Err(err);
+        }
+        return Err(io::Error::new(
+            err.kind(),
+            format!(
+                "{err}（部分旧文件未能自动恢复：[{}]，备份已保留于 {}）",
+                failed_restores.join(", "),
+                backup_dir.display()
+            ),
+        ));
     }
 
     Ok(())
@@ -435,7 +449,7 @@ pub(super) fn install_tar_gz(
     let pid = std::process::id();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_nanos())
         .unwrap_or(0);
     let staging_root = target_dir.join(format!("{STAGE_PREFIX}{pid}-{stamp}"));
     let backup_dir = target_dir.join(format!("{BACKUP_PREFIX}{pid}-{stamp}"));
@@ -771,5 +785,37 @@ mod tests {
             assert_eq!(outcome, InstallOutcome::HandedToOs(fresh.clone()));
             assert_eq!(std::fs::read(&ro_img).unwrap(), old_bytes);
         }
+    }
+
+    #[test]
+    fn rollback_failure_keeps_backup_directory_intact() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        let fresh = tmp.path().join("fresh");
+        let backup = tmp.path().join("backup");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::create_dir_all(&fresh).unwrap();
+        std::fs::write(target.join("Termlet"), b"old-bin").unwrap();
+        std::fs::write(fresh.join("Termlet"), b"new-bin").unwrap();
+
+        let err = swap_tar_directory_with(&target, &fresh, &backup, |src, dst| {
+            if src.starts_with(&fresh) {
+                // 模拟换入失败且目标位置恰好被非空目录占用，导致恢复重命名也会失败
+                std::fs::create_dir_all(target.join("Termlet").join("blocker"))?;
+                return Err(io::Error::other("swap boom"));
+            }
+            std::fs::rename(src, dst)
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("swap boom"), "{err}");
+        assert!(
+            err.to_string().contains(&backup.display().to_string()),
+            "错误信息应带备份路径以便找回：{err}"
+        );
+        assert_eq!(
+            std::fs::read(backup.join("Termlet")).unwrap(),
+            b"old-bin",
+            "恢复失败时绝不能删除备份目录"
+        );
     }
 }

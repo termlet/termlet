@@ -65,7 +65,12 @@ install_app() {
 }
 
 uninstall() {
-    rm -f "$desktop" "$icons"/*/apps/"$app_id".png "$icons"/*/apps/"$app_id".svg
+    # 只删除指向这个目录的菜单项与图标，避免卸载旧目录时误删新版本菜单
+    if [ -f "$desktop" ] && {
+        grep -Fqx "Exec=\"$here/Termlet\"" "$desktop" || grep -Fqx "Exec=$here/Termlet" "$desktop"
+    }; then
+        rm -f "$desktop" "$icons"/*/apps/"$app_id".png "$icons"/*/apps/"$app_id".svg
+    fi
     # 只删除指向这个目录的链接
     if [ -L "$link" ] && [ "$(readlink "$link")" = "$here/bin/termlet" ]; then
         rm -f "$link"

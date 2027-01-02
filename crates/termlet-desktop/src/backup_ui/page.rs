@@ -545,6 +545,11 @@ impl BackupPage {
         self.busy.is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_busy_for_test(&mut self, busy: bool) {
+        self.busy = busy.then_some(Op::Create);
+    }
+
     /// 恢复成功后（端口转发已在后台任务中停止）：重新读取快照列表与草稿、通知主会话。返回页面上显示的说明。
     fn after_restore(
         &mut self,

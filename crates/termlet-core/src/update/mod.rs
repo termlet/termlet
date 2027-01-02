@@ -522,13 +522,20 @@ impl Updater {
             {
                 return self.state();
             }
+            let downloaded_file_present = self
+                .inner
+                .release
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|r| r.file.is_file());
             let started = self.inner.state.send_if_modified(|s| {
                 if matches!(
                     s.status,
-                    UpdateStatus::Checking
-                        | UpdateStatus::Downloading { .. }
-                        | UpdateStatus::Downloaded { .. }
-                ) {
+                    UpdateStatus::Checking | UpdateStatus::Downloading { .. }
+                ) || (matches!(s.status, UpdateStatus::Downloaded { .. })
+                    && downloaded_file_present)
+                {
                     return false;
                 }
                 s.status = UpdateStatus::Checking;
@@ -855,7 +862,23 @@ impl Updater {
             .unwrap()
             .clone()
             .ok_or(SignatureError::Unverified)?;
-        let sha = manifest::sha512_file(&release.file)?;
+        let sha = match manifest::sha512_file(&release.file) {
+            Ok(sha) => sha,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                tracing::warn!(
+                    file = %release.file.display(),
+                    "已下载的安装包已不存在，重置状态以便重新下载"
+                );
+                *self.inner.release.lock().unwrap() = None;
+                let error = UpdateError::Io(err);
+                self.set_status(UpdateStatus::Failed {
+                    kind: error.kind(),
+                    error: error.short(),
+                });
+                return Err(error);
+            }
+            Err(err) => return Err(err.into()),
+        };
         if sha != release.sha512 {
             tracing::warn!("下载的安装包与签名的版本信息不一致，不安装");
             let _ = std::fs::remove_file(&release.file);

@@ -665,3 +665,31 @@ fn unknown_fields_survive_reload_and_update() {
     assert_eq!(value["futureOption"], 42);
     assert_eq!(value["name"], "renamed");
 }
+
+#[test]
+fn review_move_after_group_removal_respects_neighbor() {
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let g = store
+        .create(
+            Group {
+                name: "g".into(),
+                ..Default::default()
+            },
+            None,
+            Position::Last,
+        )
+        .unwrap();
+    store.create(host("a"), None, Position::Last).unwrap();
+    store
+        .create(host("b"), Some(g.to_string()), Position::Last)
+        .unwrap();
+    store.delete::<Group>(&g).unwrap();
+    let pair = store.list::<Host>();
+    let x = store.create(host("x"), None, Position::Last).unwrap();
+    store
+        .move_to::<Host>(&x, None, Position::Before(pair[1].id.clone()))
+        .unwrap();
+    let order: Vec<_> = store.list::<Host>().into_iter().map(|h| h.id).collect();
+    assert_eq!(order, vec![pair[0].id.clone(), x, pair[1].id.clone()]);
+}

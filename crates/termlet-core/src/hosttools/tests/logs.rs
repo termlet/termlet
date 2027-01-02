@@ -456,3 +456,15 @@ fn read_script_keeps_the_newest_part() {
         logs.lines[0].text
     );
 }
+
+#[test]
+fn review_keep_journal_messages_reporting_permission_errors() {
+    let q = query(service("app.service"));
+    let out = format!(
+        "@@sudo  0\n2026-11-04T01:47:12+0000 web app[7]: ERROR insufficient permissions for export\n-- cursor: {CURSOR}\n\n@@rc 0\n"
+    );
+    let logs = parse_logs(&q, &result(&out)).unwrap();
+    assert_eq!(logs.cursor, Some(LogCursor::journal(CURSOR)));
+    assert_eq!(logs.lines.len(), 1, "{logs:?}");
+    assert!(!logs.limited);
+}

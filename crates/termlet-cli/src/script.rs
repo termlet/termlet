@@ -17,8 +17,15 @@ const SHELLS: [&str; 6] = ["bash", "sh", "zsh", "dash", "ksh", "ash"];
 
 /// 读本机文件（最多 1MB 的 UTF-8 文本；WSL 中的写法先换算，见 `termlet_mcp::local_path`）。
 pub fn read_text(path: &str, lang: Lang) -> Result<String, String> {
+    use std::io::Read as _;
+
     let path = &termlet_mcp::local_path::from_wsl(path, lang)?;
-    let data = std::fs::read(path).map_err(|e| messages::READ_FILE.fill(lang, &[&path, &e]))?;
+    let file =
+        std::fs::File::open(path).map_err(|e| messages::READ_FILE.fill(lang, &[&path, &e]))?;
+    let mut data = Vec::new();
+    file.take(MAX_STDIN_COMMAND as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(|e| messages::READ_FILE.fill(lang, &[&path, &e]))?;
     if data.len() > MAX_STDIN_COMMAND {
         return Err(messages::FILE_TOO_LARGE.fill(lang, &[&path]));
     }

@@ -1721,3 +1721,33 @@ fn initial_overwrite_directory_retry_must_publish() {
         );
     });
 }
+
+#[test]
+fn review_editor_keeps_link_on_lstat_error() {
+    block_on(async {
+        let m = manager();
+        let fs = MemFs::new();
+        let s = open_mem(&m, &fs, "w1").await;
+        fs.put("/real", b"old");
+        fs.symlink("/real", "/link");
+        fs.fail_lstat(Some(StatusCode::PermissionDenied));
+        let result = s
+            .write_text(&WriteTextRequest {
+                path: "/link".into(),
+                content: "new".into(),
+                ..Default::default()
+            })
+            .await;
+        let link = fs.read("/link");
+        let real = fs.read("/real");
+        m.close_all().await;
+        assert!(
+            result.is_err()
+                && fs.exists("/link")
+                && link.is_none()
+                && real == Some(b"old".to_vec()),
+            "saved={}, link={link:?}, real={real:?}",
+            result.is_ok()
+        );
+    });
+}

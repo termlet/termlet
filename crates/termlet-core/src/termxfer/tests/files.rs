@@ -293,3 +293,16 @@ fn drain_binary_returns_text_after_abort() {
     p.drain_binary(Duration::from_millis(50), Duration::from_secs(2));
     assert_eq!(p.close(), b"done$ ");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn review_long_name_renamed_on_second_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = safe_name(format!("{}.txt", "a".repeat(251)).as_bytes());
+    let (original, file) = create_unique(dir.path(), &name, false).unwrap();
+    drop(file);
+    std::fs::write(&original, b"original").unwrap();
+    let (second, _) = create_unique(dir.path(), &name, false).unwrap();
+    assert_ne!(original, second);
+    assert_eq!(std::fs::read(original).unwrap(), b"original");
+}

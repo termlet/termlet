@@ -98,6 +98,22 @@ pub fn refresh<G: GridText + ?Sized>(
     matches.extend(find_from(grid, regex, from, MAX_MATCHES));
     if matches.len() > MAX_MATCHES {
         matches.drain(..matches.len() - MAX_MATCHES);
+    } else if previous.len() >= MAX_MATCHES && matches.len() < MAX_MATCHES {
+        // 上一轮匹配达到上限（更早历史可能被截断），这一轮新输出擦除了屏幕上的部分匹配导致总数跌破上限：
+        // 从当前最早一条匹配之前继续向上补足缺口，保证结果与全量查找一致
+        let need = MAX_MATCHES - matches.len();
+        let (scan_end, before_point) = match matches.first() {
+            Some(first) => (
+                logical_end(grid, first.start.line, bottom),
+                Some(first.start),
+            ),
+            None => (from - 1, None),
+        };
+        if scan_end >= top {
+            let mut earlier = find_range_before(grid, regex, top, scan_end, before_point, need);
+            earlier.append(&mut matches);
+            matches = earlier;
+        }
     }
     matches
 }
@@ -109,10 +125,22 @@ fn find_from<G: GridText + ?Sized>(
     from: i32,
     limit: usize,
 ) -> Vec<SearchMatch> {
+    let bottom = *grid.lines().end();
+    find_range_before(grid, regex, from, bottom, None, limit)
+}
+
+/// 在 `[from..=end]` 范围内从下往上查找（若指定 `before`，仅收集起点严格早于 `before` 的匹配），最多 `limit` 处，按位置排列。
+fn find_range_before<G: GridText + ?Sized>(
+    grid: &G,
+    regex: &Regex,
+    from: i32,
+    mut end: i32,
+    before: Option<GridPoint>,
+    limit: usize,
+) -> Vec<SearchMatch> {
     let mut found = Vec::new();
     let mut text = String::new();
     let mut spans = Vec::new();
-    let mut end = *grid.lines().end();
     while end >= from && found.len() < limit {
         let start = logical_start(grid, end, from);
         logical_text(grid, start, end, &mut text);
@@ -126,10 +154,14 @@ fn find_from<G: GridText + ?Sized>(
             // 同一行中也从后往前收，整体反转后按位置排列
             for &(s, e) in spans.iter().rev() {
                 if let Some(range) = line.points(s, e) {
-                    found.push(SearchMatch {
+                    let m = SearchMatch {
                         start: *range.start(),
                         end: *range.end(),
-                    });
+                    };
+                    if before.is_some_and(|cut| m.start >= cut) {
+                        continue;
+                    }
+                    found.push(m);
                     if found.len() >= limit {
                         break;
                     }
@@ -140,6 +172,14 @@ fn find_from<G: GridText + ?Sized>(
     }
     found.reverse();
     found
+}
+
+/// `line` 所在逻辑行的最后一行（不超过 `bottom`）。
+fn logical_end<G: GridText + ?Sized>(grid: &G, mut line: i32, bottom: i32) -> i32 {
+    while line < bottom && grid.wraps(line) {
+        line += 1;
+    }
+    line
 }
 
 #[cfg(test)]
@@ -316,5 +356,30 @@ mod tests {
         };
         assert!(bad.compile().is_err());
         assert!(query("").compile().unwrap().is_none());
+    }
+
+    #[test]
+    fn refresh_backfills_history_after_dropping_below_max_matches() {
+        let mut t = counted(40, 2, MAX_MATCHES + 10);
+        // 写入 MAX_MATCHES + 2 行，使总匹配数超过上限
+        let total = MAX_MATCHES + 2;
+        let mut payload = String::with_capacity(total * 8);
+        for i in 0..total {
+            if i > 0 {
+                payload.push_str("\r\n");
+            }
+            payload.push_str("needle");
+        }
+        t.feed(&payload);
+        let regex = query("needle").compile().unwrap().unwrap();
+        let initial = find_all(&t.0, &regex);
+        assert_eq!(initial.len(), MAX_MATCHES);
+
+        // 擦掉当前屏幕上的匹配（无新增滚动行），总数跌破上限，增量刷新必须从更早历史补足到 MAX_MATCHES
+        t.feed("\x1b[2J\x1b[H");
+        let refreshed = refresh(&t.0, &regex, &initial, 0);
+        let full = find_all(&t.0, &regex);
+        assert_eq!(full.len(), MAX_MATCHES);
+        assert_eq!(refreshed, full);
     }
 }

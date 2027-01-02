@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::records::{
     Data, Local, Locals, Remote, Remotes, SECRET, applicable, companions, countable, item_kind,
-    kind_of, name_of, owner_of, refs_of, secret_key, version, version_time,
+    kind_of, name_of, owner_of, refs_of, version, version_time,
 };
 use super::{RecordKind, Side};
 use crate::model::Kind;
@@ -414,10 +414,15 @@ fn keep_referenced(
         }
         let refs = refs_of(&key, final_data(locals, remote, uses, &key));
         for target in refs {
-            for dep in [secret_key(&target), target] {
-                if revive(uses, &dep) {
-                    queue.push(dep);
+            // 仅当目标条目本身曾被删、因仍被引用而被救回时，才顺带救回它的伴随秘密；
+            // 目标条目一直存在时，不能把用户主动清空的密码等秘密重新写回
+            if revive(uses, &target) {
+                for companion in companions(&target) {
+                    if revive(uses, &companion) {
+                        queue.push(companion);
+                    }
                 }
+                queue.push(target);
             }
         }
     }

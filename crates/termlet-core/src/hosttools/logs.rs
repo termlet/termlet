@@ -295,6 +295,18 @@ impl ReadOutput {
 /// journalctl 因为权限打不开日志文件时的说明（它不翻译这些说明）。
 const JOURNAL_DENIED: &str = "insufficient permissions";
 
+/// 判断是否为 journalctl 自身的权限提示行（非正常带时间戳日志行、非缩进续行、非 `-- ` 说明行）。
+fn is_journal_denied_line(raw: &str) -> bool {
+    let line = raw.trim_end_matches('\r');
+    !line.starts_with([' ', '\t'])
+        && !line.starts_with("-- ")
+        && line
+            .split_once(' ')
+            .and_then(|(time, _)| parse_time(time))
+            .is_none()
+        && line.contains(JOURNAL_DENIED)
+}
+
 /// 解析读取日志的结果。
 pub(crate) fn parse_logs(query: &LogQuery, result: &ExecResult) -> Result<LogResult, ToolsError> {
     let out = String::from_utf8_lossy(&result.stdout);
@@ -317,9 +329,10 @@ pub(crate) fn parse_logs(query: &LogQuery, result: &ExecResult) -> Result<LogRes
     };
     let read = ReadOutput::parse(rest, bytes).ok_or_else(|| unreadable(result))?;
     // journalctl 一个日志文件也打不开（“No journal files were opened due to insufficient permissions.”，以错误退出）：
-    // 不算读取失败，当作因为权限看不到
-    let denied =
-        matches!(query.source, LogSource::Service { .. }) && read.output.contains(JOURNAL_DENIED);
+    // 不算读取失败，当作因为权限看不到；仅在退出码非零且命中无时间戳的诊断行时触发，不误伤正常日志正文里的相同字样
+    let denied = matches!(query.source, LogSource::Service { .. })
+        && read.code != 0
+        && read.output.lines().any(is_journal_denied_line);
     let limited = limited || denied;
     if read.code != 0 && !denied {
         if matches!(query.source, LogSource::Container { .. })
@@ -334,7 +347,7 @@ pub(crate) fn parse_logs(query: &LogQuery, result: &ExecResult) -> Result<LogRes
         LogSource::Container { .. } => parse_docker_logs(&read.output),
     };
     if denied {
-        lines.retain(|(_, line)| !line.text.contains(JOURNAL_DENIED));
+        lines.retain(|(nanos, line)| nanos.is_some() || !line.text.contains(JOURNAL_DENIED));
     }
     // 增量读取：去掉不晚于上次最后一条的（podman 的 --since 可能只到秒）
     if let Some(LogCursor(Cursor::Docker(after))) = &query.after {

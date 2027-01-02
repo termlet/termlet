@@ -1750,6 +1750,12 @@ impl SettingsForm {
         self.backup_page.read(cx).is_busy()
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_busy_for_test(&mut self, busy: bool, cx: &mut Context<Self>) {
+        self.backup_page
+            .update(cx, |p, _| p.set_busy_for_test(busy));
+    }
+
     /// 校验并保存；有错误时停在出错的分类并显示原因，返回 false。保存后设置照常开着。
     pub(crate) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.closing_blocked(cx) {

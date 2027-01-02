@@ -422,8 +422,7 @@ impl TermRun {
             _ => {
                 let text = String::from_utf8_lossy(&s.out);
                 let text = ANSI.replace_all(&text, "");
-                let text = text.replace("\r\n", "\n");
-                text.strip_prefix('\n').unwrap_or(&text).to_string()
+                text.replace("\r\n", "\n")
             }
         };
         let mut truncated = s.truncated;
@@ -1175,4 +1174,13 @@ mod tests {
             .map(|dir| dir.join(exe))
             .find(|p| p.is_file())
     }
+}
+
+#[test]
+fn review_posix_leading_newline_is_data() {
+    let run = TermRun::with_nonce("abc123", 1000, PROBE_WAIT, ShellKind::Posix);
+    run.feed(b"\x1b]6973;P;abc123;2\x07");
+    run.feed(b"\x1b]6973;B;abc123\x07\r\nabc\r\n\x1b]6973;E;abc123;0\x07");
+    assert_eq!(*run.phase.borrow(), Phase::Done);
+    assert_eq!(run.result().output, "\nabc\n");
 }

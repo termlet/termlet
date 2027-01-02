@@ -50,11 +50,33 @@ pub(crate) fn safe_name(raw: &[u8]) -> String {
 }
 
 /// 名称的第 `i` 个备选写法"名称 (i).扩展名"（与浏览器、资源管理器相同）；`.bashrc` 这类以点开头的名称整个算作名称。
+/// 追加编号后超过 [`MAX_NAME_BYTES`] 时按 UTF-8 字符边界截短主名，防止在 Linux 等 255 字节上限的文件系统上失败。
 fn numbered_name(name: &str, i: u32) -> String {
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => format!("{} ({i}){}", &name[..dot], &name[dot..]),
-        _ => format!("{name} ({i})"),
+    let tag = format!(" ({i})");
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 => (&name[..dot], &name[dot..]),
+        _ => (name, ""),
+    };
+    if tag.len() + ext.len() < MAX_NAME_BYTES {
+        let max_stem = MAX_NAME_BYTES - tag.len() - ext.len();
+        let trimmed = truncate_utf8_bytes(stem, max_stem);
+        format!("{trimmed}{tag}{ext}")
+    } else {
+        let max_name = MAX_NAME_BYTES.saturating_sub(tag.len());
+        let trimmed = truncate_utf8_bytes(name, max_name);
+        format!("{trimmed}{tag}")
     }
+}
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 /// 在 `dir` 中新建文件或目录 `name`，已有同名的文件或目录时改为"名称 (1).扩展名"。

@@ -182,6 +182,16 @@ impl SettingsPanel {
         self.rebuild(window, cx);
     }
 
+    /// 备份或恢复正在进行中，暂时不能关闭设置页。
+    pub(crate) fn is_closing_blocked(&self, cx: &App) -> bool {
+        self.form.read(cx).closing_blocked(cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_busy_for_test(&mut self, busy: bool, cx: &mut Context<Self>) {
+        self.form.update(cx, |f, cx| f.set_busy_for_test(busy, cx));
+    }
+
     /// 不再确认、直接关闭（一次关闭几个 Tab 时，汇总的确认已经问过）。
     pub(crate) fn close_tab(&mut self, cx: &mut Context<Self>) {
         cx.emit(SettingsPanelEvent::Close);

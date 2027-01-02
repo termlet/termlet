@@ -12,7 +12,7 @@ pub(crate) mod download;
 pub(crate) mod scp;
 pub(crate) mod upload;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -333,6 +333,9 @@ pub(crate) struct TransferInner {
     /// 目录上传中本任务已成功提交的远端路径（仅 `is_dir` 使用）：续传或重连时只跳过本任务已成功提交过的子文件，
     /// 避免把尚未提交的等长同秒旧目标或外部新建文件误判为已完成
     uploaded: HashSet<String>,
+    /// 目录下载中本任务已成功提交的远端路径到实际落盘路径的映射（仅 `is_dir` 使用）：
+    /// 续传时仅跳过本任务已交付的远端文件（核对其自己的落盘路径），避免规范化同名的不同远端文件被等长同秒误跳过
+    downloaded: HashMap<String, PathBuf>,
     /// 已从列表中移除（清除、超出保留条数、自动清除），不能再继续
     removed: bool,
     /// 所属窗口已关闭时还没结束：结束后随即删除记录与临时文件
@@ -406,6 +409,7 @@ impl Transfer {
                 clearing: false,
                 conflict: false,
                 uploaded: HashSet::new(),
+                downloaded: HashMap::new(),
                 removed: false,
                 orphan: false,
                 rate: Rate::default(),
@@ -516,6 +520,21 @@ impl Transfer {
         }
     }
 
+    /// 目录下载续传时，查询该远端文件是否已由本任务成功提交，并返回其当时的落盘路径。
+    pub(crate) fn downloaded_local(&self, remote: &str, resume: bool) -> Option<PathBuf> {
+        if !(self.is_dir && resume) {
+            return None;
+        }
+        self.lock().downloaded.get(remote).cloned()
+    }
+
+    /// 记录目录下载中本任务已成功提交的远端文件及其最终本机路径。
+    pub(crate) fn mark_downloaded(&self, remote: &str, local: PathBuf) {
+        if self.is_dir {
+            self.lock().downloaded.insert(remote.to_string(), local);
+        }
+    }
+
     /// 记下临时文件中确认已写入的长度。
     pub(crate) fn set_safe(&self, safe: u64) {
         if let Some(part) = self.lock().part.as_mut() {
@@ -556,8 +575,9 @@ impl Transfer {
         }
     }
 
-    /// 下载时本机的临时文件是不是本任务的，只有本任务的才能截断或接着写：目录下载时在本任务新建的目录中；
-    /// 单个文件时是本任务创建的那一个（失败后它可能被删除，同名的是别的任务新建的）。会读文件系统。
+    /// 下载时本机的临时文件是不是本任务的，只有本任务的才能截断或接着写：无论单文件还是目录下载，
+    /// 都必须核对记录的本机目标路径与底层文件身份，避免把外部放入或别的任务创建的 `.termlet-part` 当作自己的文件覆盖。
+    /// 会读文件系统。
     pub(crate) fn owns_part(&self, local: &Path) -> bool {
         let (overwrite, target, part) = {
             let s = self.lock();
@@ -566,16 +586,13 @@ impl Transfer {
         if overwrite {
             return true;
         }
-        let Some(target) = target else {
+        if target.is_none() {
             return false;
-        };
-        if self.is_dir {
-            return local != target && local.starts_with(&target);
         }
         match part {
             Some(p) if p.local == local => match p.file {
                 Some(id) => os::same_file(&local_part(local), Some(id)),
-                None => local_part(local).exists(),
+                None => false,
             },
             _ => false,
         }

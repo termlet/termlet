@@ -93,8 +93,9 @@ pub(super) fn backup_bundle_path(parent: &Path, pid: u32, stamp: u64) -> PathBuf
     parent.join(format!(".Termlet.app.previous-{pid}-{stamp}"))
 }
 
-/// 原地替换：先把旧 `target` 改名移到 `aside`（顺带充当写权限门槛），再通过 `copy` 放入新包；
-/// 放入失败时把旧包原样移回。成功时返回旧备份路径，供退出后清理。
+/// 原地替换：先把新包完整复制到目标同目录的暂存路径（中途失败只清暂存，不碰旧包），
+/// 再做两步同卷改名（旧 `target` 移到 `aside`，暂存包移到 `target`）；若第二步失败，目标尚空可无损移回旧包。
+/// 成功时返回旧备份路径，供退出后清理。
 #[cfg(any(test, target_os = "macos"))]
 pub(super) fn swap_bundle_with(
     target: &Path,
@@ -104,12 +105,23 @@ pub(super) fn swap_bundle_with(
 ) -> io::Result<PathBuf> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let aside = backup_bundle_path(backup_parent, std::process::id(), stamp);
+    let pid = std::process::id();
+    let target_parent = target.parent().unwrap_or(backup_parent);
+    let staged = target_parent.join(format!(".Termlet.app.staging-{pid}-{stamp}"));
+    let aside = backup_bundle_path(backup_parent, pid, stamp);
+    // 先把新包完整复制到同卷暂存路径：复制中途失败（哪怕已写出部分子目录与文件）不会损坏或占用 target
+    if let Err(err) = copy(fresh, &staged) {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(err);
+    }
     // 先把旧包改名挪开；若跨卷（EXDEV），调用方可退回同目录再试
-    std::fs::rename(target, &aside)?;
-    if let Err(err) = copy(fresh, target) {
+    if let Err(err) = std::fs::rename(target, &aside) {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(err);
+    }
+    if let Err(err) = std::fs::rename(&staged, target) {
         if let Err(restore_err) = std::fs::rename(&aside, target) {
             tracing::error!(
                 aside = %aside.display(),
@@ -117,6 +129,7 @@ pub(super) fn swap_bundle_with(
                 "更新失败后恢复旧应用包也失败：{restore_err}"
             );
         }
+        let _ = std::fs::remove_dir_all(&staged);
         return Err(err);
     }
     Ok(aside)
@@ -352,5 +365,27 @@ mod tests {
         .unwrap();
         assert_eq!(std::fs::read(target.join("ver")).unwrap(), b"new");
         assert_eq!(std::fs::read(aside.join("ver")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn review_partial_copy_should_restore_old_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("Termlet.app");
+        let fresh = dir.path().join("fresh.app");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::create_dir_all(&fresh).unwrap();
+        std::fs::write(target.join("ver"), b"old").unwrap();
+        let result = swap_bundle_with(&target, &fresh, dir.path(), |_, dst| {
+            std::fs::create_dir_all(dst.join("Contents"))?;
+            std::fs::write(dst.join("Contents/file"), b"fragment")?;
+            Err(io::Error::other("copy interrupted"))
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            std::fs::read(target.join("ver")).ok(),
+            Some(b"old".to_vec()),
+            "partial file left = {}",
+            target.join("Contents/file").exists()
+        );
     }
 }

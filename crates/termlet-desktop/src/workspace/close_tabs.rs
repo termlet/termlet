@@ -67,6 +67,11 @@ impl Workspace {
         if targets.is_empty() {
             return;
         }
+        // 目标中包含正在备份/恢复的设置页时统一阻止关闭，与单独关闭设置页的约束一致
+        if self.has_blocked_settings(|id| targets.contains(&id), cx) {
+            crate::notify::warning(t!("settings.busy"), window, cx);
+            return;
+        }
         let summary = self.close_summary_of(|id| targets.contains(&id), cx);
         if !summary.needs_confirm() {
             self.close_panels(&targets, keep, window, cx);
@@ -85,6 +90,13 @@ impl Workspace {
         );
     }
 
+    /// 目标中是否包含正在执行备份或恢复的设置页。
+    fn has_blocked_settings(&self, include: impl Fn(PanelId) -> bool, cx: &App) -> bool {
+        self.live_settings().is_some_and(|settings| {
+            include(PanelId::from(settings.entity_id())) && settings.read(cx).is_closing_blocked(cx)
+        })
+    }
+
     /// 关闭这些 Tab，不再逐个确认（文件管理照样先取消未完成的传输）；`keep` 是留下的 Tab，先切到它并让它获得焦点。
     fn close_panels(
         &mut self,
@@ -93,11 +105,16 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let has = |id: EntityId| panels.contains(&PanelId::from(id));
+        // 确认弹窗打开期间可能刚启动了备份/恢复：真正关闭任何 Tab 前再复核一次
+        if self.has_blocked_settings(|id| panels.contains(&id), cx) {
+            crate::notify::warning(t!("settings.busy"), window, cx);
+            return;
+        }
         tracing::info!(count = panels.len(), "一次关闭几个 Tab");
         if let Some(keep) = keep {
             self.select_tab_panel(keep, window, cx);
         }
-        let has = |id: EntityId| panels.contains(&PanelId::from(id));
         for panel in self.live_terminals() {
             if has(panel.entity_id()) {
                 panel.update(cx, |panel, cx| panel.close_tab(cx));
@@ -717,5 +734,59 @@ mod tests {
         wheel(cx, -3.);
         let back = x(cx);
         assert!(back < moved, "向下滚：{moved:?} → {back:?}");
+    }
+
+    // 设置页正在备份或恢复时，批量关闭（关闭其他 / 关闭全部）不得绕过关闭限制；结束后恢复正常关闭
+    #[gpui_kit::test]
+    fn batch_close_respects_busy_settings_tab(cx: &mut TestAppContext) {
+        let (handle, workspace) = open(cx, false);
+        let (term_id, settings_id) = cx
+            .update_window(handle, |_, window, cx| {
+                workspace.update(cx, |w, cx| {
+                    w.open_quick(
+                        termlet_core::quick::QuickTarget {
+                            username: "u".into(),
+                            host: "h1".into(),
+                            port: 22,
+                        },
+                        window,
+                        cx,
+                    );
+                    w.open_settings(crate::settings::Page::General, window, cx);
+                });
+                let term = workspace.read(cx).live_terminals()[0].clone();
+                term.update(cx, |p, _| p.cancel_connect());
+                let settings = workspace.read(cx).live_settings().unwrap();
+                settings.update(cx, |s, cx| s.set_busy_for_test(true, cx));
+                (
+                    PanelId::from(term.entity_id()),
+                    PanelId::from(settings.entity_id()),
+                )
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        // 关闭其他 / 关闭全部都包含正在忙碌的设置页：一个都不能关
+        cx.update_window(handle, |_, window, cx| {
+            workspace.update(cx, |w, cx| {
+                w.close_tabs(term_id, super::CloseTabs::Others, window, cx);
+                w.close_tabs(term_id, super::CloseTabs::All, window, cx);
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(groups(cx, &workspace), [vec![term_id, settings_id]]);
+
+        // 备份完成后恢复正常关闭
+        cx.update_window(handle, |_, window, cx| {
+            let settings = workspace.read(cx).live_settings().unwrap();
+            settings.update(cx, |s, cx| s.set_busy_for_test(false, cx));
+            workspace.update(cx, |w, cx| {
+                w.close_tabs(term_id, super::CloseTabs::All, window, cx);
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(groups(cx, &workspace).is_empty());
     }
 }

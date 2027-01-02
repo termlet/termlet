@@ -135,11 +135,44 @@ pub(crate) fn numbered(path: &Path, i: u32) -> PathBuf {
 }
 
 /// 名称的第 `i` 个备选写法；扩展名取最后一个点之后的部分（`.bashrc` 这类以点开头的名称整个算作名称）。
+/// 加上编号后超出本机文件名长度上限时按字符边界截短主名。
 pub(crate) fn numbered_name(name: &str, i: u32) -> String {
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => format!("{} ({i}){}", &name[..dot], &name[dot..]),
-        _ => format!("{name} ({i})"),
+    let tag = format!(" ({i})");
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 => (&name[..dot], &name[dot..]),
+        _ => (name, ""),
+    };
+    let full = format!("{stem}{tag}{ext}");
+    if local_name_fits(&full) {
+        return full;
     }
+    // 截短主名使 "主名 (i).扩展名" 落在上限内；扩展名本身过长时退回截短整段名称
+    let mut stem_end = stem.len();
+    while stem_end > 0 {
+        stem_end = stem[..stem_end]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(idx, _)| idx);
+        if stem_end == 0 {
+            break;
+        }
+        let candidate = format!("{}{tag}{ext}", &stem[..stem_end]);
+        if local_name_fits(&candidate) {
+            return candidate;
+        }
+    }
+    let mut name_end = name.len();
+    while name_end > 0 {
+        name_end = name[..name_end]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(idx, _)| idx);
+        let candidate = format!("{}{tag}", &name[..name_end]);
+        if local_name_fits(&candidate) {
+            return candidate;
+        }
+    }
+    tag
 }
 
 /// `n` 个随机字节的十六进制表示。
