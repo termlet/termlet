@@ -447,7 +447,7 @@ impl TermRun {
 fn probe_mismatch(probing: ShellKind, buf: &[u8]) -> bool {
     let contains = |needle: &[u8]| buf.windows(needle.len()).any(|w| w == needle);
     match probing {
-        // 发 POSIX `printf ... $((1+1))` 给 PowerShell 时，PS 5.1 / 7 都会迅速报解析或命令不存在错
+        // 发 POSIX `case 1 in 1) printf ...;; esac` 给 PowerShell 时，PS 5.1 / 7 都会在解析期迅速报 ParserError
         ShellKind::Posix => {
             contains(b"FullyQualifiedErrorId")
                 || contains(b"ParserError")
@@ -620,7 +620,7 @@ mod tests {
             }
         );
         let input = shell.input();
-        assert!(input.starts_with("\x15 if :; then printf"), "{input:?}");
+        assert!(input.starts_with("\x15 case 1 in 1) printf"), "{input:?}");
         assert!(input.contains(r"echo \042it\047s 100\045\042"), "{input:?}");
 
         // 输出截断
@@ -667,7 +667,10 @@ mod tests {
             }
         );
         let input = shell.input();
-        assert!(input.starts_with("\x1b [Console]::Write"), "{input:?}");
+        assert!(
+            input.starts_with("\x1b[1;5H\x1b[1;5F [Console]::Write"),
+            "{input:?}"
+        );
         assert!(!input.contains("6973;P;"), "不应发送 POSIX 探测：{input:?}");
 
         // 2. 无提示（先探 POSIX）：收到 PowerShell 的 ParserError 后快速回退到 PowerShell 并成功
@@ -1083,12 +1086,25 @@ mod tests {
             assert_eq!(out.exit_code, 1, "{label}: {out:?}");
             assert!(out.output.contains("termlet_boom"), "{label}: {out:?}");
 
-            // 6. 无提示自动探测（先探 POSIX 后自动回退 PowerShell）
+            // 6. 无提示自动探测（先探 POSIX 后自动回退 PowerShell；解析期直接报错，不触发慢速模块扫描）
             let (res, kind) = exec_ps("Write-Output 'auto_detected'", None);
             let out = res.unwrap_or_else(|e| panic!("{label} 自动探测失败: {e:?}"));
             assert_eq!(kind, Some(ShellKind::PowerShell), "{label}");
             assert_eq!(out.exit_code, 0, "{label}: {out:?}");
             assert!(out.output.contains("auto_detected"), "{label}: {out:?}");
+
+            // 6b. 提示符上残留草稿（且光标不在行尾）时，Ctrl+Home + Ctrl+End 应清掉整行草稿而非把它当命令执行
+            input.write(b"termlet_draft_garbage\x1b[D\x1b[D");
+            std::thread::sleep(Duration::from_millis(150));
+            let (res, kind) = exec_ps("Write-Output 'after_draft'", Some(ShellKind::PowerShell));
+            let out = res.unwrap_or_else(|e| panic!("{label} 清草稿后执行失败: {e:?}"));
+            assert_eq!(kind, Some(ShellKind::PowerShell), "{label}");
+            assert_eq!(out.exit_code, 0, "{label}: {out:?}");
+            assert!(out.output.contains("after_draft"), "{label}: {out:?}");
+            assert!(
+                !out.output.contains("termlet_draft_garbage"),
+                "{label} 草稿不应被执行：{out:?}"
+            );
 
             // 7. 取消执行（Start-Sleep 中途取消：立即返回 Canceled 并写出 Ctrl+C 0x03；之后会话恢复可继续执行）
             // 注：nextest 等测试运行器在 Windows 上以 CREATE_NEW_PROCESS_GROUP 启动子进程，会继承忽略 CTRL_C_EVENT，

@@ -4,8 +4,10 @@
 //! - **穿透 ConPTY 的动态拼接哨兵**：旧版 Windows Server ConPTY 可能过滤私有 OSC 序列，因此改用纯 ASCII
 //!   动态拼接哨兵（`__TL_P_<nonce>_2__`、`__TL_B_<nonce>__`、`__TL_E_<nonce>_<code >__`）。输入行中把前缀拆成
 //!   `"__TL_"+"B_..."`，回显里永远不会出现完整哨兵，只有真正执行后才会输出。
-//! - **清草稿行**：探测前发 `ESC`（`0x1b`，PSReadLine Windows 模式与原生 Windows Console 的 `RevertLine`）加空格
-//!   （Emacs 模式下 `ESC + 空格` 作为 Meta-Space 被吞掉，随后指令仍正常执行），不发 `Ctrl+C` 以免误杀前台程序。
+//! - **清草稿行**：探测前发 `Ctrl+Home`（`ESC [ 1 ; 5 H`，`BackwardDeleteLine`）与 `Ctrl+End`
+//!   （`ESC [ 1 ; 5 F`，`ForwardDeleteLine`）：同一批字节里发 `ESC + 空格` 会被 ConPTY 解码成 `Alt+Space`
+//!   而清不掉草稿，而这两条 CSI 序列不怕 TCP 粘包、在 PSReadLine Windows 模式与原生 Windows Console 中都能
+//!   清掉光标前后的草稿，且在 Emacs 模式与 POSIX readline 下无害、不发 `Ctrl+C` 以免误杀前台程序。
 //! - **当前会话内点源执行**：命令统一规范化换行为 `\n`、末尾追加 `$__tl_ok=$?` 后做 UTF-8 Base64 编码，
 //!   通过 `. ([ScriptBlock]::Create(...)) | Out-Host` 在当前会话内点源执行——彻底免疫引号、`$变量`、反引号、
 //!   中文与多行转义问题，完整保留当前目录、环境变量、会话变量与提权状态，并让 `Out-Host` 同步刷完表格输出后再写结束哨兵。
@@ -39,9 +41,9 @@ pub(super) fn parse_end(rest: &[u8]) -> EndMatch {
     EndMatch::Complete(code)
 }
 
-/// 探测行：先用 ESC 清掉可能残留的输入草稿，再让 PowerShell 计算 `(1+1)` 输出完整哨兵。
+/// 探测行：先用 Ctrl+Home + Ctrl+End 清掉光标前后可能残留的输入草稿，再让 PowerShell 计算 `(1+1)` 输出完整哨兵。
 pub(super) fn probe_line(nonce: &str) -> String {
-    format!("\x1b [Console]::Write(\"`n__TL_\"+\"P_{nonce}_\"+(1+1)+\"__`n\")\r")
+    format!("\x1b[1;5H\x1b[1;5F [Console]::Write(\"`n__TL_\"+\"P_{nonce}_\"+(1+1)+\"__`n\")\r")
 }
 
 /// 执行行：UTF-8 Base64 编码后在当前 PowerShell 会话内点源执行。

@@ -46,10 +46,12 @@ pub(super) fn parse_end(rest: &[u8]) -> EndMatch {
 }
 
 /// 探测行：先清掉输入行中可能残留的内容（Ctrl+U），再以空格开头避免进历史；
-/// 用 POSIX 标准 `if :; then ...; fi` 包一层：POSIX shell 零开销执行，而 PowerShell 5.1 / 7+
-/// 在解析期立即报 `ParserError` 触发快速回退，避免触发慢速模块自动扫描或误执行 PATH 里的 `printf.exe`。
+/// 用 POSIX 标准 `case 1 in 1) ...;; esac` 包一层：POSIX shell 零开销执行，而 Windows PowerShell 5.1 的
+/// PSReadLine（Windows 模式）会把 `\x15` 当字面字符插入行首——`if :; then` 紧跟在 `\x15` 后会被当成普通参数，
+/// 退化成 `\x15` / `then` / `fi` 三次慢速模块自动扫描；`case` 中的 `1)` 与 `;;` 即使前面有 `\x15` 也会在
+/// PowerShell 5.1 / 7+ 解析期立刻报 `ParserError`（`IncompleteInput = false`），零命令查找、毫秒级触发回退。
 pub(super) fn probe_line(nonce: &str) -> String {
-    format!("\x15 if :; then printf '\\033]6973;P;{nonce};%d\\007' $((1+1)); fi\r")
+    format!("\x15 case 1 in 1) printf '\\033]6973;P;{nonce};%d\\007' $((1+1));; esac\r")
 }
 
 /// 执行行；`command` 是按终端的编码编码后的字节。
