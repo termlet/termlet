@@ -1480,7 +1480,7 @@ settings.keys.needs_modifier:
   en: "%{key} can't be a shortcut. Add Ctrl or Alt so it doesn't get in the way of typing."
   zh-TW: "%{key} 不能作為快速鍵：需要搭配 Ctrl 或 Alt，否則會影響輸入。"
   ja: "%{key} はショートカットキーにできません：入力の妨げにならないよう Ctrl または Alt と組み合わせてください。"
-  ko: "%{key}은(는) 바로 가기 키로 쓸 수 없습니다. 입력에 방해가 되지 않도록 Ctrl 또는 Alt와 함께 지정하세요."
+  ko: "'%{key}' 키는 바로 가기 키로 쓸 수 없습니다. 입력에 방해가 되지 않도록 Ctrl 또는 Alt와 함께 지정하세요."
 settings.keys.hint_mac:
   zh-CN: 点“+”后按下新的按键；快捷键不再发给远端，要带 ⌘ 或 Control。
   en: Click + and press the new keys. Shortcuts aren't sent to the server and need ⌘ or Control.
@@ -1492,13 +1492,13 @@ settings.keys.needs_modifier_mac:
   en: "%{key} can't be a shortcut: it needs ⌘ or Control (Option types characters)."
   zh-TW: "%{key} 不能作為快速鍵：要搭配 ⌘ 或 Control（Option 用來輸入字元）。"
   ja: "%{key} はショートカットキーにできません。⌘ か Control との組み合わせが必要です（Option は文字の入力に使います）。"
-  ko: "%{key}은(는) 바로 가기 키로 쓸 수 없습니다. ⌘ 또는 Control과 함께 눌러야 합니다(Option은 문자 입력에 사용)."
+  ko: "'%{key}' 키는 바로 가기 키로 쓸 수 없습니다. ⌘ 또는 Control과 함께 눌러야 합니다(Option은 문자 입력에 사용)."
 settings.keys.conflict:
   zh-CN: "%{key} 已用于“%{action}”。"
   en: "%{key} is already used for “%{action}”."
   zh-TW: "%{key} 已用於「%{action}」。"
   ja: "%{key} はすでに「%{action}」に使われています。"
-  ko: "%{key}은(는) 이미 '%{action}'에 사용 중입니다."
+  ko: "'%{key}' 바로 가기 키는 이미 '%{action}'에 사용 중입니다."
 settings.highlight.too_many:
   zh-CN: 关键词高亮最多 %{max} 条规则，请删掉多出的。
   en: "Keyword highlighting allows at most %{max} rules. Delete the extra ones."
@@ -1510,7 +1510,7 @@ settings.keys.reserved:
   en: "%{key} is a fixed shortcut (%{what}) and can't be reassigned."
   zh-TW: "%{key} 是固定的快速鍵（%{what}），不能改作他用。"
   ja: "%{key} は固定のショートカットキー（%{what}）のため、ほかの用途には使えません。"
-  ko: "%{key}은(는) 고정된 바로 가기 키(%{what})이므로 다른 용도로 바꿀 수 없습니다."
+  ko: "'%{key}' 키는 고정된 바로 가기 키(%{what})이므로 다른 용도로 바꿀 수 없습니다."
 settings.keys.reserved_select_all:
   zh-CN: 在终端中全选
   en: Select all in the terminal
@@ -1546,7 +1546,7 @@ settings.keys.reset_taken:
   en: "The default %{key} is used for “%{action}”. Remove it there first to restore it."
   zh-TW: 預設的 %{key} 已用於「%{action}」，先從那裡移除才能還原。
   ja: デフォルトの %{key} は「%{action}」に使われています。先にそちらから外すと元に戻せます。
-  ko: 기본값인 %{key}이(가) '%{action}'에 사용 중입니다. 먼저 그곳에서 제거해야 복원할 수 있습니다.
+  ko: 기본 바로 가기 키(%{key})가 '%{action}'에 사용 중입니다. 먼저 그곳에서 제거해야 복원할 수 있습니다.
 settings.keys.too_many:
   zh-CN: 每个操作最多 %{max} 个快捷键。
   en: Each action can have at most %{max} shortcuts.
@@ -2295,13 +2295,13 @@ settings.external_launch:
   zh-CN: 被堡垒机等外部程序调起
   en: Opened by bastion hosts and other programs
   zh-TW: 由堡壘主機等外部程式啟動
-  ja: 要塞ホストなどの外部プログラムからの起動
+  ja: バスティオンホストなどの外部プログラムからの起動
   ko: 배스천 호스트 등 외부 프로그램에서 시작
 settings.external_launch_hint:
   zh-CN: 堡垒机用 Xshell、PuTTY 等的启动参数调起 Termlet 时怎么处理。
   en: What to do when a bastion host opens Termlet with the launch arguments of Xshell, PuTTY and the like.
   zh-TW: 堡壘主機用 Xshell、PuTTY 等的啟動參數叫用 Termlet 時怎麼處理。
-  ja: 要塞ホストが Xshell、PuTTY などの起動オプションで Termlet を呼び出したときの動作です。
+  ja: バスティオンホストが Xshell、PuTTY などの起動オプションで Termlet を呼び出したときの動作です。
   ko: 배스천 호스트가 Xshell, PuTTY 등의 시작 옵션으로 Termlet을 호출할 때의 동작입니다.
 settings.x11_display:
   zh-CN: 本机的 X 显示（X11 转发）
@@ -2415,8 +2415,8 @@ settings.local_proxy_hint:
   zh-CN: “把本机代理借给服务器”借出的 HTTP 代理；留空时用系统代理（现在是：%{system}）。
   en: "The HTTP proxy lent by \"Lend Local Proxy to the Server\"; leave empty for the system proxy (now: %{system})."
   zh-TW: 「把本機代理借給伺服器」借出的 HTTP 代理；留空時使用系統代理（目前是：%{system}）。
-  ja: 「ローカルプロキシをサーバーと共有」で貸し出す HTTP プロキシです。空欄ならシステムのプロキシを使います（現在：%{system}）。
-  ko: "'서버와 로컬 프록시 공유'로 빌려주는 HTTP 프록시입니다. 비워 두면 시스템 프록시를 사용합니다(현재: %{system})."
+  ja: 「ローカルプロキシをサーバーと共有」で使用する HTTP プロキシです。空欄の場合はシステムのプロキシを使います（現在：%{system}）。
+  ko: "'서버와 로컬 프록시 공유'에서 공유할 HTTP 프록시입니다. 비워 두면 시스템 프록시를 사용합니다(현재: %{system})."
 settings.local_proxy_none:
   zh-CN: 没有
   en: none
@@ -2499,7 +2499,7 @@ settings.local_only:
   zh-CN: 仅本机
   en: This device
   zh-TW: 僅本機
-  ja: このPCのみ
+  ja: この PC のみ
   ko: 이 기기만
 settings.local_only_tip:
   zh-CN: 只在这台电脑生效，不会随云同步上传。
@@ -2529,7 +2529,7 @@ settings.reset_page:
   zh-CN: 恢复本页默认
   en: Reset page
   zh-TW: 重設本頁預設
-  ja: このページを既定に戻す
+  ja: このページをデフォルトに戻す
   ko: 이 페이지 기본값 복원
 settings.reset_page_tip:
   zh-CN: 只把本页改回默认值，点保存后生效。

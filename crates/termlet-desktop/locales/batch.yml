@@ -382,7 +382,7 @@ batch.reason.key_passphrase:
   en: The key has a passphrase that isn't saved; connect in a terminal
   zh-TW: 私鑰有密碼但沒有儲存，請在終端機中連線
   ja: 秘密鍵のパスフレーズが保存されていません。ターミナルで接続してください
-  ko: 개인 키의 암호가 저장되어 있지 않습니다. 터미널에서 연결하세요
+  ko: 개인 키의 암호 문구가 저장되어 있지 않습니다. 터미널에서 연결하세요
 batch.reason.key_invalid:
   zh-CN: 私钥不能用
   en: The private key can't be used

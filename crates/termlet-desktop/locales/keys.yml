@@ -124,7 +124,7 @@ keys.public_exported:
   en: Public key exported to %{path}
   zh-TW: 公開金鑰已匯出到 %{path}
   ja: 公開鍵を %{path} にエクスポートしました
-  ko: 공개 키를 %{path}(으)로 내보냈습니다
+  ko: 공개 키를 '%{path}' 경로로 내보냈습니다
 keys.copied:
   zh-CN: 已复制
   en: Copied
@@ -268,13 +268,13 @@ keys.export_overwrite:
   en: "%{path} already exists. Overwrite it?"
   zh-TW: 覆寫已存在的 %{path}？
   ja: "%{path} はすでに存在します。上書きしますか？"
-  ko: "%{path}이(가) 이미 있습니다. 덮어쓰시겠습니까?"
+  ko: "'%{path}' 파일이 이미 있습니다. 덮어쓰시겠습니까?"
 keys.exported:
   zh-CN: 已导出到 %{path}
   en: Exported to %{path}
   zh-TW: 已匯出到 %{path}
   ja: "%{path} にエクスポートしました"
-  ko: "%{path}(으)로 내보냈습니다"
+  ko: "'%{path}' 경로로 내보냈습니다"
 keys.exported_hint:
   zh-CN: OpenSSH 格式，只有当前用户可以读写。
   en: OpenSSH format, readable and writable only by the current user.
@@ -478,7 +478,7 @@ keys.error.read_failed:
   en: "Couldn't read %{path}: %{reason}"
   zh-TW: 讀取 %{path} 失敗：%{reason}
   ja: "%{path} を読み取れませんでした：%{reason}"
-  ko: "%{path}을(를) 읽지 못했습니다: %{reason}"
+  ko: "'%{path}' 파일을 읽지 못했습니다: %{reason}"
 keys.error.not_absolute:
   zh-CN: 路径必须是绝对路径
   en: The path must be absolute

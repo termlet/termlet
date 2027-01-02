@@ -550,7 +550,7 @@ sync_ui.conflict.delete_title:
   en: "Delete “%{name}”?"
   zh-TW: "刪除「%{name}」？"
   ja: 「%{name}」を削除しますか？
-  ko: "'%{name}'을(를) 삭제하시겠습니까?"
+  ko: "'%{name}' 항목을 삭제하시겠습니까?"
 sync_ui.conflict.delete_description:
   zh-CN: "另一边删除了它。在这里删除后，下次同步时其他设备上的也会删除。"
   en: "The other side deleted it. After you delete it here, it is also deleted on other computers at the next sync."
@@ -976,7 +976,7 @@ sync_ui.error.redirected:
   en: "The WebDAV server redirects (%{status}) to %{location}. Change the address to that one."
   zh-TW: "WebDAV 伺服器要求重新導向（%{status}）到 %{location}，請把位址改為重新導向後的位址。"
   ja: WebDAV サーバーが %{location} へのリダイレクト（%{status}）を要求しています。アドレスをリダイレクト先に変更してください。
-  ko: WebDAV 서버가 %{location}(으)로 리디렉션(%{status})을 요구합니다. 주소를 리디렉션된 주소로 바꾸세요.
+  ko: WebDAV 서버가 '%{location}' 주소로 리디렉션(%{status})을 요구합니다. 주소를 리디렉션된 주소로 바꾸세요.
 sync_ui.error.redirected_unknown:
   zh-CN: "WebDAV 服务器要求跳转（%{status}），请检查地址，例如是否应以 https:// 开头。"
   en: "The WebDAV server asks for a redirect (%{status}). Check the address, for example whether it should start with https://."
@@ -988,7 +988,7 @@ sync_ui.error.server:
   en: "The WebDAV server returned error %{status}."
   zh-TW: "WebDAV 伺服器傳回錯誤 %{status}。"
   ja: WebDAV サーバーがエラー %{status} を返しました。
-  ko: WebDAV 서버가 오류 %{status}을(를) 반환했습니다.
+  ko: WebDAV 서버가 %{status} 오류를 반환했습니다.
 sync_ui.error.insufficient_storage:
   zh-CN: "存储空间不足。"
   en: "There is not enough storage space."
@@ -1192,7 +1192,7 @@ sync_ui.error.s3_redirected:
   en: "The S3 service asks to use the endpoint %{location} (%{status}); the region or endpoint may be wrong."
   zh-TW: "S3 服務要求改用端點 %{location}（%{status}），區域或端點可能不對。"
   ja: S3 サービスがエンドポイント %{location} を使うよう求めています（%{status}）。リージョンまたはエンドポイントが正しくない可能性があります。
-  ko: S3 서비스가 엔드포인트 %{location}을(를) 사용하라고 요구합니다(%{status}). 리전이나 엔드포인트가 잘못되었을 수 있습니다.
+  ko: S3 서비스가 '%{location}' 엔드포인트를 사용하라고 요구합니다(%{status}). 리전이나 엔드포인트가 잘못되었을 수 있습니다.
 sync_ui.error.s3_redirected_unknown:
   zh-CN: "S3 服务要求跳转（%{status}），请检查区域与终端节点。"
   en: "The S3 service asks for a redirect (%{status}). Check the region and the endpoint."
@@ -1204,13 +1204,13 @@ sync_ui.error.s3_server:
   en: "The S3 service returned error %{status}."
   zh-TW: "S3 服務傳回錯誤 %{status}。"
   ja: S3 サービスがエラー %{status} を返しました。
-  ko: S3 서비스가 오류 %{status}을(를) 반환했습니다.
+  ko: S3 서비스가 %{status} 오류를 반환했습니다.
 sync_ui.error.s3_code:
   zh-CN: "S3 服务返回错误 %{code}（%{status}）。"
   en: "The S3 service returned the error %{code} (%{status})."
   zh-TW: "S3 服務傳回錯誤 %{code}（%{status}）。"
   ja: S3 サービスがエラー %{code}（%{status}）を返しました。
-  ko: S3 서비스가 오류 %{code}(%{status})을(를) 반환했습니다.
+  ko: S3 서비스가 %{code}(%{status}) 오류를 반환했습니다.
 sync_ui.error.clock_skew:
   zh-CN: "本机时间与服务器相差太多，请求的签名无效。请校准系统时间后再试。"
   en: "This computer's clock is too far off from the server's, so the request signature is not accepted. Correct the system time and try again."
@@ -1252,4 +1252,4 @@ sync_ui.error.gist_server:
   en: "GitHub returned error %{status}."
   zh-TW: "GitHub 傳回錯誤 %{status}。"
   ja: GitHub がエラー %{status} を返しました。
-  ko: GitHub가 오류 %{status}을(를) 반환했습니다.
+  ko: GitHub가 %{status} 오류를 반환했습니다.

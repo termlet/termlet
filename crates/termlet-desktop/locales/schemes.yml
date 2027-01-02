@@ -436,7 +436,7 @@ schemes.editor.name_taken:
   en: A scheme with this name already exists. It will be saved as “%{name}”.
   zh-TW: 已有同名的配色，將儲存為「%{name}」
   ja: 同じ名前の配色がすでにあるため、「%{name}」として保存します
-  ko: 같은 이름의 색 구성표가 이미 있으므로 '%{name}'(으)로 저장합니다
+  ko: 같은 이름의 색 구성표가 이미 있으므로 '%{name}' 이름으로 저장합니다
 schemes.editor.name_required:
   zh-CN: 请填写名称。
   en: Enter a name.
@@ -550,7 +550,7 @@ schemes.import.detected:
   en: "%{origin}: detected as %{format}"
   zh-TW: "%{origin}：辨識為 %{format}"
   ja: "%{origin}：%{format} として認識"
-  ko: "%{origin}: %{format}(으)로 인식됨"
+  ko: "%{origin}: %{format} 형식으로 인식됨"
 schemes.import.unknown_format:
   zh-CN: "%{origin}：无法识别的格式"
   en: "%{origin}: unrecognized format"
@@ -604,7 +604,7 @@ schemes.import.rename:
   en: Will be renamed to “%{name}”
   zh-TW: 將改名為「%{name}」
   ja: 「%{name}」に名前を変更します
-  ko: "'%{name}'(으)로 이름이 바뀝니다"
+  ko: "'%{name}' 이름으로 바뀝니다"
 schemes.import.over:
   zh-CN: 最多还能导入 %{count} 套（自定义配色最多 %{max} 套）
   en: You can import %{count} more (up to %{max} custom schemes)

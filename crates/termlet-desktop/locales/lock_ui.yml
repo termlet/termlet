@@ -382,7 +382,7 @@ lock_ui.update.available:
   en: "Version %{version} is available"
   zh-TW: "發現新版本 %{version}"
   ja: 新しいバージョン %{version} があります
-  ko: 새 버전 %{version}이(가) 있습니다
+  ko: 새 버전(%{version})이 있습니다
 lock_ui.update.download:
   zh-CN: "前往下载"
   en: "Download"
@@ -400,7 +400,7 @@ lock_ui.update.downloaded:
   en: "Version %{version} is ready"
   zh-TW: "新版本 %{version} 已下載"
   ja: 新しいバージョン %{version} をダウンロードしました
-  ko: 새 버전 %{version}을(를) 다운로드했습니다
+  ko: 새 버전(%{version})을 다운로드했습니다
 lock_ui.update.restart:
   zh-CN: "重启并安装"
   en: "Restart and install"
@@ -418,7 +418,7 @@ lock_ui.update.banner:
   en: "Version %{version} is ready. Click to view and install"
   zh-TW: "新版本 %{version} 已下載，按一下檢視並安裝"
   ja: 新しいバージョン %{version} をダウンロードしました。クリックして確認・インストールします
-  ko: 새 버전 %{version}을(를) 다운로드했습니다. 클릭하여 확인하고 설치하세요
+  ko: 새 버전(%{version})을 다운로드했습니다. 클릭하여 확인하고 설치하세요
 lock_ui.update.badge_downloaded_short:
   zh-CN: "更新 %{version}"
   en: "Update %{version}"
@@ -430,7 +430,7 @@ lock_ui.update.badge_available_hint:
   en: "Version %{version} is available. Click to view update"
   zh-TW: "新版本 %{version} 可用，按一下檢視更新"
   ja: 新しいバージョン %{version} があります。クリックして詳細を表示
-  ko: 새 버전 %{version}을(를) 사용할 수 있습니다. 클릭하여 업데이트 보기
+  ko: 새 버전(%{version})을 사용할 수 있습니다. 클릭하여 업데이트 보기
 lock_ui.update.view:
   zh-CN: "查看更新…"
   en: "View update…"
@@ -498,11 +498,11 @@ lock_ui.update.notes_loading:
   ja: 更新内容を読み込んでいます…
   ko: 업데이트 내용을 불러오는 중…
 lock_ui.update.notes_empty:
-  zh-CN: "暂未加载到更新内容，可点击下方查看完整日志。"
-  en: "Release notes couldn't be loaded. Open the full changelog below."
-  zh-TW: "暫時無法載入更新內容，可按一下下方檢視完整更新記錄。"
-  ja: 更新内容を読み込めませんでした。下のリンクから変更履歴を確認できます。
-  ko: 업데이트 내용을 불러오지 못했습니다. 아래에서 전체 변경 내역을 확인하세요.
+  zh-CN: "暂未加载到更新内容，可点击上方“完整日志”查看。"
+  en: "Release notes couldn't be loaded. Open “Full changelog” above."
+  zh-TW: "暫時無法載入更新內容，可按一下上方「完整更新記錄」檢視。"
+  ja: 更新内容を読み込めませんでした。上の「すべての変更履歴」から確認できます。
+  ko: 업데이트 내용을 불러오지 못했습니다. 위의 '전체 변경 내역'에서 확인하세요.
 lock_ui.update.failed_title:
   zh-CN: "更新失败"
   en: "Update failed"
@@ -532,7 +532,7 @@ lock_ui.update.available_title:
   en: "Termlet %{version} is available"
   zh-TW: "發現新版本 Termlet %{version}"
   ja: 新しいバージョン Termlet %{version} があります
-  ko: 새 버전 Termlet %{version}이(가) 있습니다
+  ko: 새 버전(Termlet %{version})이 있습니다
 lock_ui.update.available_note:
   zh-CN: "当前安装方式需手动更新，前往下载页获取对应安装包。"
   en: "This build updates manually. Open the download page to get the new package."
@@ -724,7 +724,7 @@ lock_ui.diag.log_level.overridden:
   en: The detail level was set with %{source} when Termlet started, so this option takes effect the next time it starts normally.
   zh-TW: 這次啟動時已經用 %{source} 指定了詳細程度，這裡的選項要到下次正常啟動時才會生效。
   ja: 今回の起動時に %{source} で詳細レベルが指定されているため、ここでの設定は次に通常どおり起動したときに反映されます。
-  ko: 이번 시작 시 %{source}(으)로 상세 수준을 지정했으므로 여기의 설정은 다음에 정상적으로 시작할 때 적용됩니다.
+  ko: 이번 시작 시 %{source} 설정으로 상세 수준을 지정했으므로 여기의 설정은 다음에 정상적으로 시작할 때 적용됩니다.
 lock_ui.diag.copied:
   zh-CN: "诊断信息已复制"
   en: "Diagnostics copied"

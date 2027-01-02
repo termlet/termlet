@@ -201,14 +201,14 @@ startup.error.forward_failed:
   zh-CN: Termlet 已经在运行，但没能把这次的启动参数（例如堡垒机调起的连接）交给它：%{reason}。请稍后再试，或退出正在运行的 Termlet 后重新打开。
   en: "Termlet is already running, but this launch's arguments (such as a connection opened by a bastion host) couldn't be handed to it: %{reason}. Try again later, or quit the running Termlet and open it again."
   zh-TW: Termlet 已經在執行，但無法把這次的啟動參數（例如由堡壘主機啟動的連線）交給它：%{reason}。請稍後再試，或結束正在執行的 Termlet 後重新開啟。
-  ja: Termlet はすでに実行中ですが、今回の起動引数（要塞ホストから起動された接続など）を渡せませんでした：%{reason}。しばらくしてからもう一度試すか、実行中の Termlet を終了してから開き直してください。
+  ja: Termlet はすでに実行中ですが、今回の起動引数（バスティオンホストから起動された接続など）を渡せませんでした：%{reason}。しばらくしてからもう一度試すか、実行中の Termlet を終了してから開き直してください。
   ko: "Termlet이 이미 실행 중이지만 이번 시작 인수(예: 배스천 호스트에서 시작한 연결)를 전달하지 못했습니다: %{reason}. 잠시 후 다시 시도하거나, 실행 중인 Termlet을 종료한 후 다시 여세요."
 startup.error.old_instance:
   zh-CN: 正在运行的 Termlet %{version} 没有及时退出
   en: The running Termlet %{version} didn't quit in time
   zh-TW: 正在執行的 Termlet %{version} 沒有及時結束
   ja: 実行中の Termlet %{version} が時間内に終了しませんでした
-  ko: 실행 중인 Termlet %{version}이(가) 제때 종료되지 않았습니다
+  ko: 실행 중인 Termlet %{version} 버전이 제때 종료되지 않았습니다
 startup.error.unexpected_reply:
   zh-CN: 正在运行的 Termlet 的回答不符合预期
   en: The running Termlet gave an unexpected reply

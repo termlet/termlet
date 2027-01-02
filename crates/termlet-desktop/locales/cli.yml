@@ -10,7 +10,7 @@ cli.approval.title_mcp:
   en: "%{client} (MCP) wants to run a dangerous command on “%{host}”"
   zh-TW: "%{client}（MCP）要在「%{host}」上執行危險指令"
   ja: "%{client}（MCP）が「%{host}」で危険なコマンドを実行しようとしています"
-  ko: "%{client}(MCP)이(가) '%{host}'에서 위험한 명령을 실행하려고 합니다"
+  ko: "%{client}(MCP) 클라이언트가 '%{host}'에서 위험한 명령을 실행하려고 합니다"
 cli.approval.title_mcp_unnamed:
   zh-CN: AI 工具（MCP）要在“%{host}”上执行危险命令
   en: An AI tool (MCP) wants to run a dangerous command on “%{host}”
@@ -22,7 +22,7 @@ cli.approval.title_mcp_lan:
   en: "%{client} (MCP, from %{address}) wants to run a dangerous command on “%{host}”"
   zh-TW: "%{client}（MCP，來自 %{address}）要在「%{host}」上執行危險指令"
   ja: "%{client}（MCP、%{address} から）が「%{host}」で危険なコマンドを実行しようとしています"
-  ko: "%{client}(MCP, %{address}에서)이(가) '%{host}'에서 위험한 명령을 실행하려고 합니다"
+  ko: "%{client}(MCP, %{address}) 클라이언트가 '%{host}'에서 위험한 명령을 실행하려고 합니다"
 cli.approval.title_mcp_lan_unnamed:
   zh-CN: AI 工具（MCP，来自 %{address}）要在“%{host}”上执行危险命令
   en: An AI tool (MCP, from %{address}) wants to run a dangerous command on “%{host}”
@@ -40,7 +40,7 @@ cli.approval.title_mcp_batch:
   en: "%{client} (MCP) wants to run a dangerous command on %{count} hosts"
   zh-TW: "%{client}（MCP）要在 %{count} 台主機上執行危險指令"
   ja: "%{client}（MCP）が %{count} 台のホストで危険なコマンドを実行しようとしています"
-  ko: "%{client}(MCP)이(가) 호스트 %{count}대에서 위험한 명령을 실행하려고 합니다"
+  ko: "%{client}(MCP) 클라이언트가 호스트 %{count}대에서 위험한 명령을 실행하려고 합니다"
 cli.approval.title_mcp_unnamed_batch:
   zh-CN: AI 工具（MCP）要在 %{count} 台主机上执行危险命令
   en: An AI tool (MCP) wants to run a dangerous command on %{count} hosts
@@ -52,7 +52,7 @@ cli.approval.title_mcp_lan_batch:
   en: "%{client} (MCP, from %{address}) wants to run a dangerous command on %{count} hosts"
   zh-TW: "%{client}（MCP，來自 %{address}）要在 %{count} 台主機上執行危險指令"
   ja: "%{client}（MCP、%{address} から）が %{count} 台のホストで危険なコマンドを実行しようとしています"
-  ko: "%{client}(MCP, %{address}에서)이(가) 호스트 %{count}대에서 위험한 명령을 실행하려고 합니다"
+  ko: "%{client}(MCP, %{address}) 클라이언트가 호스트 %{count}대에서 위험한 명령을 실행하려고 합니다"
 cli.approval.title_mcp_lan_unnamed_batch:
   zh-CN: AI 工具（MCP，来自 %{address}）要在 %{count} 台主机上执行危险命令
   en: An AI tool (MCP, from %{address}) wants to run a dangerous command on %{count} hosts
@@ -76,7 +76,7 @@ cli.approval.description:
   en: "Caller: %{caller}. The command “%{command}” matches a dangerous-command rule: %{rule}."
   zh-TW: 呼叫端：%{caller}。指令「%{command}」符合危險指令規則：%{rule}。
   ja: 呼び出し元：%{caller}。コマンド「%{command}」が危険なコマンドのルールに一致しました：%{rule}。
-  ko: "호출자: %{caller}. 명령 \"%{command}\"이(가) 위험한 명령 규칙에 해당합니다: %{rule}."
+  ko: "호출자: %{caller}. \"%{command}\" 명령이 위험한 명령 규칙에 해당합니다: %{rule}."
 cli.approval.countdown:
   zh-CN: "%{seconds} 秒后仍没有回应时拦截。"
   en: It's blocked if there's still no answer in %{seconds}s.

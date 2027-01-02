@@ -131,7 +131,7 @@ backup_ui.error.read_failed:
   en: "Couldn’t read %{path}: %{reason}"
   zh-TW: 讀取 %{path} 失敗：%{reason}
   ja: "%{path} を読み取れませんでした：%{reason}"
-  ko: "%{path}을(를) 읽지 못했습니다: %{reason}"
+  ko: "'%{path}' 파일을 읽지 못했습니다: %{reason}"
 backup_ui.error.write_failed:
   zh-CN: 写入 %{path} 失败：%{reason}
   en: "Couldn’t write %{path}: %{reason}"
@@ -149,7 +149,7 @@ backup_ui.error.is_directory:
   en: “%{path}” is a folder. Choose a file.
   zh-TW: 「%{path}」是一個資料夾，請選擇檔案。
   ja: 「%{path}」はフォルダーです。ファイルを選択してください。
-  ko: "'%{path}'은(는) 폴더입니다. 파일을 선택하세요."
+  ko: "'%{path}' 경로는 폴더입니다. 파일을 선택하세요."
 backup_ui.error.too_large:
   zh-CN: 文件过大，不是 Termlet 的备份或导出文件。
   en: The file is too large to be a Termlet backup or export file.
@@ -192,25 +192,25 @@ backup_ui.import_error.not_found:
   en: "%{path} wasn’t found."
   zh-TW: 找不到 %{path}。
   ja: "%{path} が見つかりません。"
-  ko: "%{path}을(를) 찾을 수 없습니다."
+  ko: "'%{path}' 경로를 찾을 수 없습니다."
 backup_ui.import_error.permission:
   zh-CN: 没有权限读取 %{path}。
   en: No permission to read %{path}.
   zh-TW: 沒有權限讀取 %{path}。
   ja: "%{path} を読み取る権限がありません。"
-  ko: "%{path}을(를) 읽을 권한이 없습니다."
+  ko: "'%{path}' 경로를 읽을 권한이 없습니다."
 backup_ui.import_error.io:
   zh-CN: 读取 %{path} 失败：%{error}
   en: "Couldn’t read %{path}: %{error}"
   zh-TW: 讀取 %{path} 失敗：%{error}
   ja: "%{path} を読み取れませんでした：%{error}"
-  ko: "%{path}을(를) 읽지 못했습니다: %{error}"
+  ko: "'%{path}' 경로를 읽지 못했습니다: %{error}"
 backup_ui.import_error.too_large:
   zh-CN: “%{path}”超过 %{limit} MB，不像是配置文件。
   en: “%{path}” is larger than %{limit} MB and doesn’t look like a configuration file.
   zh-TW: 「%{path}」超過 %{limit} MB，不像是設定檔。
   ja: 「%{path}」は %{limit} MB を超えており、設定ファイルとは思えません。
-  ko: "'%{path}'은(는) %{limit} MB를 넘어 구성 파일로 보이지 않습니다."
+  ko: "'%{path}' 파일은 %{limit} MB를 넘어 구성 파일로 보이지 않습니다."
 backup_ui.import_error.syntax:
   zh-CN: 配置文件有语法错误：%{error}
   en: "The configuration file has a syntax error: %{error}"
@@ -330,7 +330,7 @@ backup_ui.plan_note.secrets_in_keychain:
   en: “%{source}” keeps passwords, private key passphrases and one-time code secrets in the system keychain, so they weren’t imported. Enter them when connecting.
   zh-TW: 「%{source}」把密碼、私密金鑰密碼與驗證碼金鑰儲存在系統鑰匙圈中，這裡沒有匯入，連線時再輸入。
   ja: 「%{source}」はパスワード、秘密鍵のパスフレーズ、確認コードのシークレットをシステムのキーチェーンに保存しているため、ここではインポートされていません。接続時に入力してください。
-  ko: "'%{source}'은(는) 비밀번호, 개인 키 암호 문구, 인증 코드 비밀 키를 시스템 키체인에 저장하므로 여기서는 가져오지 않았습니다. 연결할 때 입력하세요."
+  ko: "'%{source}'에서는 비밀번호, 개인 키 암호 문구, 인증 코드 비밀 키를 시스템 키체인에 저장하므로 여기서는 가져오지 않았습니다. 연결할 때 입력하세요."
 backup_ui.plan_note.sync_folder_available:
   zh-CN: “%{source}”开启了同步：改选同步文件夹并输入同步密码，可以一并导入密码与私钥。
   en: “%{source}” syncs. Choose its sync folder and enter the sync password to import passwords and private keys too.
@@ -342,7 +342,7 @@ backup_ui.plan_note.sync_folder_remote:
   en: “%{source}” syncs through WebDAV or S3. To import passwords and private keys too, download the shellrs-sync folder from the sync location to this computer, then choose it and enter the sync password.
   zh-TW: 「%{source}」用 WebDAV 或 S3 同步：要一併匯入密碼與私密金鑰，先把同步位置中的 shellrs-sync 資料夾下載到本機，再改選它並輸入同步密碼。
   ja: 「%{source}」は WebDAV または S3 で同期しています。パスワードと秘密鍵も一緒にインポートするには、同期先の shellrs-sync フォルダーをこのコンピューターにダウンロードしてから、それを選択して同期パスワードを入力してください。
-  ko: "'%{source}'은(는) WebDAV나 S3로 동기화합니다. 비밀번호와 개인 키도 함께 가져오려면 동기화 위치의 shellrs-sync 폴더를 이 컴퓨터로 다운로드한 다음 그 폴더를 선택하고 동기화 비밀번호를 입력하세요."
+  ko: "'%{source}'에서는 WebDAV나 S3로 동기화합니다. 비밀번호와 개인 키도 함께 가져오려면 동기화 위치의 shellrs-sync 폴더를 이 컴퓨터로 다운로드한 다음 그 폴더를 선택하고 동기화 비밀번호를 입력하세요."
 backup_ui.plan_note.sync_snapshot:
   zh-CN: 同步数据是各台设备最后一次同步时的内容；串口主机不在同步中，要导入请改选“%{source}”的数据目录。
   en: The sync data is what each device had when it last synced. Serial hosts aren’t synced; to import them, choose the “%{source}” data folder.
@@ -415,7 +415,7 @@ backup_ui.failure.forward:
   en: "Port forward %{label} of host “%{host}” wasn’t imported: %{reason}"
   zh-TW: 主機「%{host}」的連接埠轉送 %{label} 未能匯入：%{reason}
   ja: ホスト「%{host}」のポート転送 %{label} をインポートできませんでした：%{reason}
-  ko: "'%{host}' 호스트의 포트 포워딩 %{label}을(를) 가져오지 못했습니다: %{reason}"
+  ko: "'%{host}' 호스트의 '%{label}' 포트 포워딩을 가져오지 못했습니다: %{reason}"
 backup_ui.failure.jump:
   zh-CN: 主机“%{host}”的跳板机没能设置，保持原来的设置：%{reason}
   en: "The jump host of “%{host}” wasn’t set and its previous setting is kept: %{reason}"
@@ -476,19 +476,19 @@ backup_ui.hint.private_key_not_imported:
   en: “%{source}” uses a private key stored in its own key manager. Choose the key file again after importing.
   zh-TW: 「%{source}」使用它自己儲存的私密金鑰，匯入後請重新選擇私密金鑰檔案。
   ja: 「%{source}」は独自に保存した秘密鍵を使っています。インポート後に秘密鍵ファイルを選び直してください。
-  ko: "'%{source}'은(는) 자체적으로 저장한 개인 키를 사용합니다. 가져온 후 개인 키 파일을 다시 선택하세요."
+  ko: "'%{source}'에서는 자체적으로 저장한 개인 키를 사용합니다. 가져온 후 개인 키 파일을 다시 선택하세요."
 backup_ui.hint.private_key_not_imported_named:
   zh-CN: “%{source}”使用它自己保存的私钥“%{name}”，导入后请重新选择私钥文件。
   en: “%{source}” uses the private key “%{name}” stored in its own key manager. Choose the key file again after importing.
   zh-TW: 「%{source}」使用它自己儲存的私密金鑰「%{name}」，匯入後請重新選擇私密金鑰檔案。
   ja: 「%{source}」は独自に保存した秘密鍵「%{name}」を使っています。インポート後に秘密鍵ファイルを選び直してください。
-  ko: "'%{source}'은(는) 자체적으로 저장한 개인 키 '%{name}'을(를) 사용합니다. 가져온 후 개인 키 파일을 다시 선택하세요."
+  ko: "'%{source}'에서는 자체적으로 저장한 '%{name}' 개인 키를 사용합니다. 가져온 후 개인 키 파일을 다시 선택하세요."
 backup_ui.hint.private_key_file_missing:
   zh-CN: “%{source}”中设为私钥登录，但没有指定私钥文件，导入后请选择私钥。
   en: “%{source}” uses key authentication without a key file. Choose a private key after importing.
   zh-TW: 「%{source}」中設為私密金鑰登入，但沒有指定私密金鑰檔案，匯入後請選擇私密金鑰。
   ja: 「%{source}」は秘密鍵によるログインに設定されていますが、秘密鍵ファイルが指定されていません。インポート後に秘密鍵を選択してください。
-  ko: "'%{source}'은(는) 개인 키 로그인으로 설정되어 있지만 개인 키 파일이 지정되지 않았습니다. 가져온 후 개인 키를 선택하세요."
+  ko: "'%{source}'에서는 개인 키 로그인으로 설정되어 있지만 개인 키 파일이 지정되지 않았습니다. 가져온 후 개인 키를 선택하세요."
 backup_ui.hint.extra_private_keys:
   zh-CN: “%{source}”中配置了 %{total} 个私钥，只导入了第一个。
   en: “%{source}” has %{total} private keys configured; only the first one was imported.
@@ -518,7 +518,7 @@ backup_ui.hint.unknown_path_placeholder:
   en: The key path has an unknown placeholder %{placeholder}. Check the key path after importing.
   zh-TW: 私密金鑰路徑中有無法辨識的佔位符 %{placeholder}，匯入後請確認私密金鑰路徑。
   ja: 秘密鍵のパスに認識できないプレースホルダー %{placeholder} があります。インポート後に秘密鍵のパスを確認してください。
-  ko: 개인 키 경로에 인식할 수 없는 자리 표시자 %{placeholder}이(가) 있습니다. 가져온 후 개인 키 경로를 확인하세요.
+  ko: 개인 키 경로에 인식할 수 없는 '%{placeholder}' 자리 표시자가 있습니다. 가져온 후 개인 키 경로를 확인하세요.
 backup_ui.hint.multi_hop_jump:
   zh-CN: 来源中经多级跳板机连接（%{chain}），只导入了最后一跳作为跳板机，请检查那台跳板机自己的跳板设置。
   en: The source connects through several jump hosts (%{chain}). Only the last one was imported as the jump host; check that host’s own jump setting.
@@ -554,7 +554,7 @@ backup_ui.hint.proxy_port_defaulted:
   en: The source has no proxy port, so %{port} was used. Check it.
   zh-TW: 來源中沒有設定代理連接埠，以 %{port} 匯入，請確認。
   ja: インポート元にプロキシのポートが設定されていないため、%{port} としてインポートしました。確認してください。
-  ko: 원본에 프록시 포트가 설정되어 있지 않아 %{port}(으)로 가져왔습니다. 확인하세요.
+  ko: 원본에 프록시 포트가 설정되어 있지 않아 기본 포트(%{port})로 가져왔습니다. 확인하세요.
 backup_ui.hint.proxy_password_required:
   zh-CN: 代理需要密码，导入后请在主机的代理设置中填写。
   en: The proxy needs a password. Enter it in the host’s proxy settings after importing.
@@ -584,13 +584,13 @@ backup_ui.hint.agent_forward_disabled:
   en: Agent forwarding was on in the file and has been turned off, since it lets the server use your local SSH agent to sign in elsewhere. Turn it back on in the host settings if you need it.
   zh-TW: 檔案中開啟了 agent 轉送，匯入後已關閉：開啟時對方的伺服器可以借用本機的 SSH agent 登入其他伺服器。確實需要時在主機設定中開啟。
   ja: ファイルではエージェント転送がオンになっていましたが、インポート時にオフにしました。オンのままだと、接続先のサーバーがこのコンピューターの SSH agent を使ってほかのサーバーにログインできてしまいます。本当に必要な場合はホストの設定でオンにしてください。
-  ko: 파일에서는 에이전트 포워딩이 켜져 있었지만 가져올 때 껐습니다. 켜 두면 상대 서버가 이 컴퓨터의 SSH agent를 빌려 다른 서버에 로그인할 수 있습니다. 꼭 필요하면 호스트 설정에서 켜세요.
+  ko: 파일에서는 에이전트 포워딩이 켜져 있었지만 가져올 때 껐습니다. 켜 두면 상대 서버가 이 컴퓨터의 SSH agent를 통해 다른 서버에 로그인할 수 있습니다. 꼭 필요하면 호스트 설정에서 켜세요.
 backup_ui.hint.unsupported_encoding:
   zh-CN: 来源中的编码 %{name} 不支持，导入后按 UTF-8，请在主机设置中确认编码。
   en: The encoding %{name} isn’t supported, so UTF-8 is used. Check the encoding in the host settings.
   zh-TW: 來源中的編碼 %{name} 不受支援，匯入後使用 UTF-8，請在主機設定中確認編碼。
   ja: インポート元のエンコード %{name} には対応していないため、UTF-8 としてインポートしました。ホストの設定でエンコードを確認してください。
-  ko: 원본의 인코딩 %{name}은(는) 지원하지 않아 UTF-8로 가져왔습니다. 호스트 설정에서 인코딩을 확인하세요.
+  ko: 원본의 '%{name}' 인코딩은 지원하지 않아 UTF-8로 가져왔습니다. 호스트 설정에서 인코딩을 확인하세요.
 backup_ui.hint.proxy_not_imported:
   zh-CN: 这台主机在“%{source}”中使用代理，代理的设置保存在它自己的代理列表中，没有导入，导入后直连。
   en: This host uses a proxy in “%{source}”. The proxy’s settings are kept in that program’s own proxy list and weren’t imported, so the host connects directly.

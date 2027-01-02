@@ -4,7 +4,7 @@ wsl.error.distro_not_found:
   en: There's no WSL distribution named %{distro}
   zh-TW: 沒有名為 %{distro} 的 WSL 發行版
   ja: "%{distro} という名前の WSL ディストリビューションはありません"
-  ko: "%{distro}(이)라는 이름의 WSL 배포판이 없습니다"
+  ko: "'%{distro}' 이름의 WSL 배포판이 없습니다"
 wsl.error.spawn:
   zh-CN: 无法运行 wsl.exe：%{reason}
   en: "Couldn't run wsl.exe: %{reason}"

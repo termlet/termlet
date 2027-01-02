@@ -82,7 +82,7 @@ replay.open_failed:
   en: "Couldn't open the recording %{name}: %{error}"
   zh-TW: "無法開啟錄製檔 %{name}：%{error}"
   ja: "録画ファイル %{name} を開けませんでした：%{error}"
-  ko: "녹화 파일 %{name}을(를) 열지 못했습니다: %{error}"
+  ko: "'%{name}' 녹화 파일을 열지 못했습니다: %{error}"
 replay.error.read:
   zh-CN: "读取失败（%{error}）"
   en: "the file couldn't be read (%{error})"
@@ -100,7 +100,7 @@ replay.error.version:
   en: "asciicast version %{version} is not supported (v1, v2 and v3 are)"
   zh-TW: "不支援 asciicast 版本 %{version}（支援 v1、v2、v3）"
   ja: "asciicast のバージョン %{version} には対応していません（v1、v2、v3 に対応）"
-  ko: "asciicast 버전 %{version}은(는) 지원하지 않습니다(v1, v2, v3 지원)"
+  ko: "asciicast %{version} 버전은 지원하지 않습니다(v1, v2, v3 지원)"
 replay.error.too_large:
   zh-CN: "文件超过 %{size}MB"
   en: "the file is larger than %{size} MB"

@@ -124,7 +124,7 @@ multi_exec.danger_hint:
   en: "“%{command}” matches a dangerous-command rule: %{rule}. If you cancel, this input isn't sent and the input lines stay as they are."
   zh-TW: 「%{command}」符合危險指令規則：%{rule}。取消後不會傳送這次輸入，各終端機輸入行裡的內容保持不變。
   ja: 「%{command}」は危険なコマンドのルールに該当します：%{rule}。キャンセルするとこの入力は送信されず、各ターミナルの入力行の内容もそのまま残ります。
-  ko: "\"%{command}\"이(가) 위험한 명령 규칙에 해당합니다: %{rule}. 취소하면 이 입력은 전송되지 않으며 각 터미널의 입력 줄 내용은 그대로 유지됩니다."
+  ko: "\"%{command}\" 명령이 위험한 명령 규칙에 해당합니다: %{rule}. 취소하면 이 입력은 전송되지 않으며 각 터미널의 입력 줄 내용은 그대로 유지됩니다."
 multi_exec.run_anyway:
   zh-CN: 仍然执行
   en: Run Anyway

@@ -184,7 +184,7 @@ host.auth.inherit_hint:
   en: Uses "%{profile}", the default credential profile of group "%{group}".
   zh-TW: 沿用群組「%{group}」預設的認證資訊設定檔「%{profile}」。
   ja: グループ「%{group}」のデフォルトの認証プロファイル「%{profile}」を使用します。
-  ko: "'%{group}' 그룹의 기본 자격 증명 프로필 '%{profile}'을(를) 사용합니다."
+  ko: "'%{group}' 그룹의 기본 자격 증명 프로필('%{profile}')을 사용합니다."
 host.key.label:
   zh-CN: 私钥
   en: Private key
@@ -441,13 +441,13 @@ host.ssh.single_channel:
   zh-CN: 只用一个通道（堡垒机）
   en: Use a single channel (bastion host)
   zh-TW: 只用一個通道（堡壘主機）
-  ja: チャネルを 1 つだけ使用（要塞ホスト）
+  ja: チャネルを 1 つだけ使用（バスティオンホスト）
   ko: 채널 하나만 사용(배스천 호스트)
 host.ssh.single_channel_hint:
   zh-CN: 直接登录 JumpServer 等堡垒机时开启；终端旁不能再开 SFTP。
   en: Turn on for bastion hosts such as JumpServer; SFTP can't open beside the terminal.
   zh-TW: 直接登入 JumpServer 等堡壘主機時開啟；終端機旁不能再開 SFTP。
-  ja: JumpServer などの要塞ホストに直接ログインする場合にオンにします。ターミナルの横で SFTP を開けなくなります。
+  ja: JumpServer などのバスティオンホストに直接ログインする場合にオンにします。ターミナルの横で SFTP を開けなくなります。
   ko: JumpServer 등 배스천 호스트에 직접 로그인할 때 켭니다. 터미널 옆에서 SFTP를 열 수 없습니다.
 host.totp.enable:
   zh-CN: 自动填写验证码（TOTP）
@@ -688,7 +688,7 @@ host.cli.mode_terminal_only_hint:
   en: Never opens a new SSH connection; commands run visibly in an open terminal. Batch runs and file transfers are disabled.
   zh-TW: 不新建 SSH 連線，指令在已開啟的終端機中可見執行；不支援批次執行與傳檔案。
   ja: 新しい SSH 接続を開かず、開いているターミナルで見える形で実行します。一括実行とファイル転送は利用できません。
-  ko: 새 SSH 연결을 열지 않고 열려 있는 터미널에서 보이게 실행합니다. 일괄 실행과 파일 전송은 사용할 수 없습니다.
+  ko: 새 SSH 연결을 열지 않고 열려 있는 터미널에서 직접 실행합니다. 일괄 실행과 파일 전송은 사용할 수 없습니다.
 host.cli.username_placeholder:
   zh-CN: 留空则使用主机的用户名
   en: Defaults to the host's user name

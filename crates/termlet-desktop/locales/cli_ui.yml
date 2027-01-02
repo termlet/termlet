@@ -310,7 +310,7 @@ cli_ui.skill.not_detected:
   en: "%{tool} isn't on this computer yet; you can still install"
   zh-TW: 這台電腦上還沒有 %{tool}，也可以先安裝
   ja: このコンピューターにはまだ %{tool} がありませんが、先にインストールしておくこともできます
-  ko: 이 컴퓨터에는 아직 %{tool}이(가) 없지만 미리 설치할 수 있습니다
+  ko: 이 컴퓨터에는 아직 %{tool} 도구가 없지만 미리 설치할 수 있습니다
 cli_ui.skill.legacy:
   zh-CN: Codex 已改为读取通用目录，这里是以前安装的位置
   en: Codex now reads the shared folder; this is where the skill used to be installed
@@ -706,7 +706,7 @@ cli_ui.http.status_in_use:
   en: Port %{port} is in use by another program. Choose another port and save, or close that program and retry.
   zh-TW: 連接埠 %{port} 已被其他程式占用。換一個連接埠後儲存，或者關閉占用它的程式後重試。
   ja: ポート %{port} はほかのプログラムが使用しています。別のポートに変えて保存するか、そのプログラムを終了してから再試行してください。
-  ko: 포트 %{port}을(를) 다른 프로그램이 사용하고 있습니다. 다른 포트로 바꿔 저장하거나, 그 프로그램을 종료한 후 다시 시도하세요.
+  ko: "%{port}번 포트를 다른 프로그램이 사용하고 있습니다. 다른 포트로 바꿔 저장하거나, 그 프로그램을 종료한 후 다시 시도하세요."
 cli_ui.http.status_denied:
   zh-CN: 没有权限监听端口 %{port}，它可能被系统保留（Hyper-V、WSL 会保留一些端口范围）。请换一个端口后保存。
   en: No permission to listen on port %{port}; it may be reserved by the system (Hyper-V and WSL reserve some port ranges). Choose another port and save.
@@ -718,7 +718,7 @@ cli_ui.http.status_invalid:
   en: Port %{port} can't be used. Choose another port and save.
   zh-TW: 連接埠 %{port} 無法使用，請換一個連接埠後儲存。
   ja: ポート %{port} は使用できません。別のポートに変えて保存してください。
-  ko: 포트 %{port}은(는) 사용할 수 없습니다. 다른 포트로 바꿔 저장하세요.
+  ko: "%{port}번 포트는 사용할 수 없습니다. 다른 포트로 바꿔 저장하세요."
 cli_ui.http.status_other:
   zh-CN: 没能监听端口 %{port}：%{error}
   en: "Couldn't listen on port %{port}: %{error}"
@@ -970,7 +970,7 @@ cli_ui.http.lan_firewall_other_note:
   en: If a firewall is on, allow TCP port %{port} so computers on the LAN can connect.
   zh-TW: 開著防火牆時，要允許 TCP 連接埠 %{port}，區域網路中的電腦才連得上。
   ja: ファイアウォールが有効な場合は、LAN 上のコンピューターから接続できるように TCP ポート %{port} を許可してください。
-  ko: 방화벽이 켜져 있으면 LAN의 컴퓨터가 연결할 수 있도록 TCP 포트 %{port}을(를) 허용하세요.
+  ko: 방화벽이 켜져 있으면 LAN의 컴퓨터가 연결할 수 있도록 TCP %{port}번 포트를 허용하세요.
 cli_ui.rules.hint:
   zh-CN: AI 与脚本的命令、粘贴与撰写栏的内容都按规则检查；规则可被绕过，不是安全边界。
   en: Commands from AI tools and scripts, and what you paste or send from the compose bar, are checked against these rules. Rules can be bypassed and aren't a security boundary.

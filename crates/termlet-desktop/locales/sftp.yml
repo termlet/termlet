@@ -178,13 +178,13 @@ sftp.error.not_found:
   en: "%{path} doesn't exist on the server"
   zh-TW: 伺服器上不存在 %{path}
   ja: サーバー上に %{path} は存在しません
-  ko: 서버에 %{path}이(가) 없습니다
+  ko: 서버에 '%{path}' 경로가 없습니다
 sftp.error.local_not_found:
   zh-CN: 本机不存在 %{path}
   en: "%{path} doesn't exist on this computer"
   zh-TW: 本機不存在 %{path}
   ja: このコンピューターに %{path} は存在しません
-  ko: 이 컴퓨터에 %{path}이(가) 없습니다
+  ko: 이 컴퓨터에 '%{path}' 경로가 없습니다
 sftp.error.permission:
   zh-CN: 没有权限访问服务器上的 %{path}
   en: "No permission to access %{path} on the server"
@@ -226,7 +226,7 @@ sftp.error.busy:
   en: "%{path} is in use by another program"
   zh-TW: "%{path} 正被其他程式使用"
   ja: "%{path} は他のプログラムで使用中です"
-  ko: "%{path}을(를) 다른 프로그램에서 사용 중입니다"
+  ko: "'%{path}' 경로를 다른 프로그램에서 사용 중입니다"
 sftp.error.disconnected:
   zh-CN: SFTP 连接已断开
   en: The SFTP connection was lost
@@ -243,7 +243,7 @@ sftp.error.single_channel:
   zh-CN: 这台主机只用一个通道（堡垒机），不能与终端共用连接打开文件管理
   en: This host uses a single channel (bastion), so file management can't share the terminal's connection
   zh-TW: 這台主機只用一個通道（堡壘主機），無法與終端機共用連線來開啟檔案管理
-  ja: このホストはチャネルを 1 つだけ使用する（要塞ホスト）ため、ターミナルと接続を共有してファイル管理を開くことはできません
+  ja: このホストはチャネルを 1 つだけ使用する（バスティオンホスト）ため、ターミナルと接続を共有してファイル管理を開くことはできません
   ko: 이 호스트는 채널 하나만 사용하므로(배스천 호스트) 터미널과 연결을 공유해 파일 관리를 열 수 없습니다
 sftp.error.too_large:
   zh-CN: 文件超过 5 MB，不能在线编辑
@@ -274,13 +274,13 @@ sftp.error.replace_failed:
   en: "Replacing %{path} failed. The original was renamed to %{backup} and couldn't be restored."
   zh-TW: 取代 %{path} 失敗，原檔案已重新命名為 %{backup}，未能改回
   ja: "%{path} を置き換えられませんでした。元のファイルは %{backup} に名前が変更され、元に戻せませんでした"
-  ko: "%{path}을(를) 바꾸지 못했습니다. 원래 파일의 이름이 %{backup}(으)로 바뀌었으며 되돌리지 못했습니다"
+  ko: "'%{path}' 파일을 바꾸지 못했습니다. 원래 파일의 이름이 '%{backup}' 경로로 바뀌었으며 되돌리지 못했습니다"
 sftp.error.replace_failed_kept:
   zh-CN: 替换 %{path} 失败，原文件已改名为 %{backup}，没能改回；新内容保存在 %{kept}
   en: "Replacing %{path} failed. The original was renamed to %{backup} and couldn't be restored; the new content is in %{kept}."
   zh-TW: 取代 %{path} 失敗，原檔案已重新命名為 %{backup}，未能改回；新內容儲存在 %{kept}
   ja: "%{path} を置き換えられませんでした。元のファイルは %{backup} に名前が変更され、元に戻せませんでした。新しい内容は %{kept} に保存されています"
-  ko: "%{path}을(를) 바꾸지 못했습니다. 원래 파일의 이름이 %{backup}(으)로 바뀌었으며 되돌리지 못했습니다. 새 내용은 %{kept}에 저장되어 있습니다"
+  ko: "'%{path}' 파일을 바꾸지 못했습니다. 원래 파일의 이름이 '%{backup}' 경로로 바뀌었으며 되돌리지 못했습니다. 새 내용은 %{kept}에 저장되어 있습니다"
 sftp.error.failed:
   zh-CN: 服务器上的 %{path}：%{message}
   en: "%{path} on the server: %{message}"
@@ -544,7 +544,7 @@ local.run_detail:
   en: Opening “%{name}” runs the program in it. Files downloaded from a server may be unsafe; run it only if you trust where it came from.
   zh-TW: 開啟「%{name}」會直接執行其中的程式。從伺服器下載的檔案可能不安全，請確認來源可信後再執行。
   ja: 「%{name}」を開くと、その中のプログラムが直接実行されます。サーバーからダウンロードしたファイルは安全でない可能性があるため、入手元が信頼できることを確認してから実行してください。
-  ko: "'%{name}'을(를) 열면 그 안의 프로그램이 바로 실행됩니다. 서버에서 다운로드한 파일은 안전하지 않을 수 있으므로 출처를 신뢰할 수 있는지 확인한 다음 실행하세요."
+  ko: "'%{name}' 파일을 열면 그 안의 프로그램이 바로 실행됩니다. 서버에서 다운로드한 파일은 안전하지 않을 수 있으므로 출처를 신뢰할 수 있는지 확인한 다음 실행하세요."
 local.run:
   zh-CN: 运行
   en: Run
@@ -586,7 +586,7 @@ local.confirm_trash:
   en: Move %{names} to the Recycle Bin?
   zh-TW: 把 %{names} 移到資源回收筒？
   ja: "%{names} をごみ箱に移動しますか？"
-  ko: "%{names}을(를) 휴지통으로 이동하시겠습니까?"
+  ko: "선택한 항목(%{names})을 휴지통으로 이동하시겠습니까?"
 local.delete_permanently:
   zh-CN: 永久删除
   en: Delete Permanently
@@ -598,7 +598,7 @@ local.confirm_delete:
   en: Permanently delete %{names}?
   zh-TW: 永久刪除 %{names}？
   ja: "%{names} を完全に削除しますか？"
-  ko: "%{names}을(를) 영구 삭제하시겠습니까?"
+  ko: "선택한 항목(%{names})을 영구 삭제하시겠습니까?"
 local.delete_detail:
   zh-CN: 这个位置没有回收站，将永久删除，不能恢复。
   en: This location has no Recycle Bin. The items will be deleted permanently and can't be recovered.
@@ -748,7 +748,7 @@ sftp.transfer.overwrite_detail:
   en: "%{name} already exists on the server. Continuing overwrites it (a folder is merged, overwriting files with the same names) and can't be undone."
   zh-TW: 遠端已存在 %{name}。繼續上傳會覆寫它（若是目錄則合併進去，並覆寫其中的同名檔案），且無法復原。
   ja: リモートには %{name} がすでに存在します。アップロードを続行すると上書きされ（ディレクトリの場合は統合され、中の同じ名前のファイルが上書きされます）、元に戻せません。
-  ko: 원격에 %{name}이(가) 이미 있습니다. 계속 업로드하면 덮어쓰며(디렉터리는 병합되고 안에 있는 같은 이름의 파일을 덮어씀) 되돌릴 수 없습니다.
+  ko: 원격에 '%{name}' 항목이 이미 있습니다. 계속 업로드하면 덮어쓰며(디렉터리는 병합되고 안에 있는 같은 이름의 파일을 덮어씀) 되돌릴 수 없습니다.
 sftp.transfer.overwrite_confirm:
   zh-CN: 覆盖并继续
   en: Overwrite and Continue
@@ -802,7 +802,7 @@ sftp.filter.no_match:
   en: No names match “%{query}”
   zh-TW: 沒有名稱與「%{query}」相符的項目
   ja: 「%{query}」に一致する名前はありません
-  ko: "'%{query}'와(과) 일치하는 이름이 없습니다"
+  ko: "'%{query}' 검색어와 일치하는 이름이 없습니다"
 sftp.filter.find_in_terminal:
   zh-CN: 在终端中查找
   en: Find in terminal
@@ -862,7 +862,7 @@ sftp.confirm_delete:
   en: Delete %{names}?
   zh-TW: 刪除 %{names}？
   ja: "%{names} を削除しますか？"
-  ko: "%{names}을(를) 삭제하시겠습니까?"
+  ko: "선택한 항목(%{names})을 삭제하시겠습니까?"
 sftp.confirm_delete_detail:
   zh-CN: 目录会连同其中的内容一起删除，无法恢复。
   en: Folders are deleted with everything in them. This can't be undone.
@@ -1024,13 +1024,13 @@ editor.too_large:
   en: “%{name}” is larger than 5 MB and can't be edited online. Download it instead?
   zh-TW: 「%{name}」超過 5 MB，無法線上編輯。要下載到本機嗎？
   ja: 「%{name}」は 5 MB を超えているため、オンラインで編集できません。ローカルにダウンロードしますか？
-  ko: "'%{name}'은(는) 5 MB를 넘어 온라인으로 편집할 수 없습니다. 로컬로 다운로드하시겠습니까?"
+  ko: "'%{name}' 파일은 5 MB를 넘어 온라인으로 편집할 수 없습니다. 로컬로 다운로드하시겠습니까?"
 editor.binary:
   zh-CN: “%{name}”不是能自动识别的文本文件
   en: “%{name}” isn't a recognizable text file
   zh-TW: 「%{name}」不是能自動辨識的文字檔
   ja: 「%{name}」は自動的に認識できるテキストファイルではありません
-  ko: "'%{name}'은(는) 자동으로 인식할 수 있는 텍스트 파일이 아닙니다"
+  ko: "'%{name}' 파일은 자동으로 인식할 수 있는 텍스트 파일이 아닙니다"
 editor.binary_hint:
   zh-CN: 只自动识别 UTF-8 与 UTF-16 的文本，这个文件不能直接在线编辑。可以下载到本地，或选一种编码打开。
   en: Only UTF-8 and UTF-16 text is recognized automatically, so this file can't be edited online directly. Download it, or open it with an encoding you choose.
@@ -1233,7 +1233,7 @@ sftp.sudo.error.single_channel:
   zh-CN: 这台主机只用一个通道（堡垒机），不能以 root 身份打开 SFTP
   en: This host uses a single channel (bastion), so SFTP can't open as root
   zh-TW: 這台主機只用一個通道（堡壘主機），無法以 root 身分開啟 SFTP
-  ja: このホストはチャネルを 1 つだけ使用する（要塞ホスト）ため、root として SFTP を開けません
+  ja: このホストはチャネルを 1 つだけ使用する（バスティオンホスト）ため、root として SFTP を開けません
   ko: 이 호스트는 채널 하나만 사용하므로(배스천 호스트) root로 SFTP를 열 수 없습니다
 sftp.sudo.error.failed:
   zh-CN: "sudo 失败：%{message}"
@@ -1251,7 +1251,7 @@ sftp.error.no_sftp_exec_refused:
   zh-CN: 服务器没有开启 SFTP，也不允许另开通道执行命令（堡垒机或 ForceCommand 的限制），不能改用 SCP。
   en: The server has no SFTP and doesn't allow running commands on another channel (a bastion host or ForceCommand), so SCP can't be used instead.
   zh-TW: 伺服器沒有開啟 SFTP，也不允許另開通道執行指令（堡壘主機或 ForceCommand 的限制），無法改用 SCP。
-  ja: サーバーで SFTP が有効になっておらず、別のチャネルでのコマンド実行も許可されていない（要塞ホストまたは ForceCommand による制限）ため、SCP に切り替えられません。
+  ja: サーバーで SFTP が有効になっておらず、別のチャネルでのコマンド実行も許可されていない（バスティオンホストまたは ForceCommand による制限）ため、SCP に切り替えられません。
   ko: 서버에서 SFTP가 켜져 있지 않고 다른 채널에서 명령을 실행하는 것도 허용하지 않아(배스천 호스트 또는 ForceCommand의 제한) SCP로 전환할 수 없습니다.
 sftp.error.no_sftp_no_shell:
   zh-CN: 服务器没有开启 SFTP，也没有可用的 sh 与 ls，不能改用 SCP。
@@ -1318,7 +1318,7 @@ sftp.editor.no_alias:
   en: "This host isn't in ~/.ssh/config. %{editor} connects with its own ssh and will connect to %{host} directly."
   zh-TW: "~/.ssh/config 中沒有這台主機。%{editor} 用它自己的 ssh 連線，將直接連到 %{host}。"
   ja: "~/.ssh/config にこのホストがありません。%{editor} は独自の ssh で接続するため、%{host} に直接接続します。"
-  ko: "~/.ssh/config에 이 호스트가 없습니다. %{editor}은(는) 자체 ssh로 연결하므로 %{host}에 직접 연결합니다."
+  ko: "~/.ssh/config에 이 호스트가 없습니다. %{editor} 편집기는 자체 ssh로 연결하므로 %{host}에 직접 연결합니다."
 sftp.editor.obstacles:
   zh-CN: 直接连接可能不成功：
   en: "Connecting directly may fail:"
@@ -1330,7 +1330,7 @@ sftp.editor.obstacle.jump:
   en: "This host is reached through the jump host %{hosts}. The entry below goes through it with ProxyJump; the editor's ssh must also be able to log in to the jump host."
   zh-TW: "要經跳板機 %{hosts} 才能連到這台主機。下面的項目用 ProxyJump 經過它，跳板機的登入方式也要能被編輯器的 ssh 使用。"
   ja: "このホストには踏み台ホスト %{hosts} を経由して接続します。下のエントリは ProxyJump で経由します。踏み台ホストにもエディターの ssh でログインできる必要があります。"
-  ko: "이 호스트는 점프 호스트 %{hosts}을(를) 거쳐 연결합니다. 아래 항목은 ProxyJump로 이를 거치며, 편집기의 ssh로 점프 호스트에도 로그인할 수 있어야 합니다."
+  ko: "이 호스트는 '%{hosts}' 점프 호스트를 거쳐 연결합니다. 아래 항목은 ProxyJump로 이를 거치며, 편집기의 ssh로 점프 호스트에도 로그인할 수 있어야 합니다."
 sftp.editor.obstacle.proxy:
   zh-CN: 要经代理连接：OpenSSH 没有对应的设置，编辑器会直接连接服务器，可能连不上。
   en: This host is reached through a proxy. OpenSSH has no matching setting, so the editor connects to the server directly and may fail.
@@ -1354,7 +1354,7 @@ sftp.editor.obstacle.key_file:
   en: "The private key file %{path} isn't where ssh looks by default, so a direct connection won't use it. The entry below includes IdentityFile."
   zh-TW: "登入用的私密金鑰檔案 %{path} 不在 ssh 預設尋找的位置，直接連線時不會使用。下面的項目中帶有 IdentityFile。"
   ja: "ログインに使う秘密鍵ファイル %{path} は ssh がデフォルトで探す場所にないため、直接接続では使われません。下のエントリには IdentityFile が含まれます。"
-  ko: "로그인에 쓰는 개인 키 파일 %{path}은(는) ssh가 기본으로 찾는 위치에 없어 직접 연결할 때 사용되지 않습니다. 아래 항목에는 IdentityFile이 포함됩니다."
+  ko: "로그인에 쓰는 '%{path}' 개인 키 파일은 ssh가 기본으로 찾는 위치에 없어 직접 연결할 때 사용되지 않습니다. 아래 항목에는 IdentityFile이 포함됩니다."
 sftp.editor.obstacle.port:
   zh-CN: "端口是 %{port}：%{editor} 的文档只说明了在 ~/.ssh/config 中设置端口，直接连接时可能连到 22 端口。"
   en: "The port is %{port}. %{editor}'s documentation only covers setting the port in ~/.ssh/config, so a direct connection may use port 22."
@@ -1390,13 +1390,13 @@ sftp.editor.written:
   en: "Added %{alias} to %{path}. The original file was backed up as %{backup}."
   zh-TW: "已把 %{alias} 附加到 %{path}，原檔案備份為 %{backup}。"
   ja: "%{alias} を %{path} に追加しました。元のファイルは %{backup} としてバックアップしました。"
-  ko: "%{alias}을(를) %{path}에 추가했습니다. 원래 파일은 %{backup}(으)로 백업했습니다."
+  ko: "'%{alias}' 항목을 %{path}에 추가했습니다. 원래 파일은 '%{backup}' 경로로 백업했습니다."
 sftp.editor.created:
   zh-CN: "已新建 %{path} 并写入 %{alias}。"
   en: "Created %{path} with %{alias}."
   zh-TW: "已新增 %{path} 並寫入 %{alias}。"
   ja: "%{path} を作成し、%{alias} を書き込みました。"
-  ko: "%{path}을(를) 만들고 %{alias}을(를) 썼습니다."
+  ko: "'%{path}' 파일을 만들고 '%{alias}' 항목을 썼습니다."
 sftp.editor.write_failed:
   zh-CN: "写入 %{path} 失败：%{error}"
   en: "Couldn't write %{path}: %{error}"

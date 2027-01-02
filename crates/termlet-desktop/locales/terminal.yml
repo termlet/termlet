@@ -196,7 +196,7 @@ terminal.confirm_restart.title:
   en: Reopen "%{name}"?
   zh-TW: 重新開啟「%{name}」？
   ja: 「%{name}」を開き直しますか？
-  ko: "'%{name}'을(를) 다시 여시겠습니까?"
+  ko: "'%{name}' 탭을 다시 여시겠습니까?"
 terminal.confirm_restart.description:
   zh-CN: 当前的程序会结束，在这个 Tab 中重新打开。
   en: The current program will end and reopen in this tab.
@@ -381,7 +381,7 @@ terminal.paste_image.single_channel:
   zh-CN: 这台主机只用一个通道（堡垒机等），不能上传截图。
   en: This host uses a single channel (for example a bastion), so screenshots can't be uploaded.
   zh-TW: 這台主機只用一個通道（堡壘主機等），無法上傳螢幕截圖。
-  ja: このホストは単一のチャネルしか使用しないため（要塞ホストなど）、スクリーンショットをアップロードできません。
+  ja: このホストはチャネルを 1 つだけ使用するため（バスティオンホストなど）、スクリーンショットをアップロードできません。
   ko: 이 호스트는 채널 하나만 사용하므로(배스천 호스트 등) 스크린샷을 업로드할 수 없습니다.
 terminal.paste_image.failed:
   zh-CN: 粘贴截图失败：%{error}
@@ -394,7 +394,7 @@ close.tab_title:
   en: Close “%{name}”?
   zh-TW: 關閉「%{name}」？
   ja: 「%{name}」を閉じますか？
-  ko: "'%{name}'을(를) 닫으시겠습니까?"
+  ko: "'%{name}' 탭을 닫으시겠습니까?"
 close.tab_description:
   zh-CN: 连接将断开。
   en: The connection will be closed.
@@ -753,8 +753,8 @@ terminal.proxy.intro:
   zh-CN: 把本机的 HTTP 代理借给服务器：服务器上只监听 127.0.0.1，那里的连接经 SSH 转回本机的代理。服务器连不上外网时可以用来装软件包、拉镜像。随这个终端的会话结束而停止。
   en: Lends this computer's HTTP proxy to the server. The server listens only on 127.0.0.1, and connections there come back over SSH to your local proxy. Useful for installing packages or pulling images when the server can't reach the internet. It stops when this terminal's session ends.
   zh-TW: 把本機的 HTTP 代理借給伺服器：伺服器上只監聽 127.0.0.1，那裡的連線經 SSH 轉回本機的代理。伺服器連不上外網時，可以用來安裝套件、拉取映像檔。隨這個終端機的工作階段結束而停止。
-  ja: このコンピューターの HTTP プロキシをサーバーに貸し出します。サーバーでは 127.0.0.1 だけで待ち受け、そこへの接続は SSH を通じてローカルのプロキシに戻されます。サーバーがインターネットに接続できないときに、パッケージのインストールやイメージの取得に使えます。このターミナルのセッションが終了すると停止します。
-  ko: 이 컴퓨터의 HTTP 프록시를 서버에 빌려줍니다. 서버에서는 127.0.0.1에서만 수신 대기하고, 그곳으로 들어온 연결은 SSH를 거쳐 로컬 프록시로 돌아옵니다. 서버가 외부 인터넷에 연결할 수 없을 때 패키지 설치나 이미지 받기에 쓸 수 있습니다. 이 터미널의 세션이 끝나면 함께 중지됩니다.
+  ja: このコンピューターの HTTP プロキシをサーバーと共有します。サーバーでは 127.0.0.1 だけで待ち受け、そこへの接続は SSH を通じてローカルのプロキシに転送されます。サーバーがインターネットに接続できないときに、パッケージのインストールやイメージの取得に使えます。このターミナルのセッションが終了すると停止します。
+  ko: 이 컴퓨터의 HTTP 프록시를 서버와 공유합니다. 서버에서는 127.0.0.1에서만 수신 대기하고, 그곳으로 들어온 연결은 SSH를 거쳐 로컬 프록시로 전달됩니다. 서버가 외부 인터넷에 연결할 수 없을 때 패키지 설치나 이미지 받기에 쓸 수 있습니다. 이 터미널의 세션이 끝나면 함께 중지됩니다.
 terminal.proxy.local:
   zh-CN: 本机代理
   en: Local proxy
@@ -826,13 +826,13 @@ terminal.proxy.running:
   en: 127.0.0.1:%{port} on the server now goes to your local proxy %{local}.
   zh-TW: 伺服器上的 127.0.0.1:%{port} 已轉到本機代理 %{local}。
   ja: サーバーの 127.0.0.1:%{port} をローカルプロキシ %{local} に転送しています。
-  ko: 서버의 127.0.0.1:%{port}이(가) 로컬 프록시 %{local}(으)로 연결되었습니다.
+  ko: 서버의 127.0.0.1:%{port} 주소가 로컬 프록시 '%{local}'에 연결되었습니다.
 terminal.proxy.port_busy:
   zh-CN: 服务器上不能监听端口 %{wanted}（已被占用，或者低于 1024、要 root 才行），改用了 %{port}。
   en: The server can't listen on port %{wanted} (it's in use, or below 1024 and needs root), so %{port} is used instead.
   zh-TW: 伺服器上無法監聽連接埠 %{wanted}（已被佔用，或者低於 1024、要 root 才行），改用 %{port}。
   ja: サーバーでポート %{wanted} を待ち受けできないため（使用中か、1024 未満で root が必要）、代わりに %{port} を使用しています。
-  ko: 서버에서 포트 %{wanted}에서 수신 대기할 수 없어(이미 사용 중이거나 1024 미만이라 root 권한 필요) 대신 %{port}을(를) 사용합니다.
+  ko: 서버에서 %{wanted}번 포트로 수신 대기할 수 없어(이미 사용 중이거나 1024 미만이라 root 권한 필요) 대신 %{port}번 포트를 사용합니다.
 terminal.proxy.connections:
   zh-CN: 当前 %{count} 个连接
   en: "%{count} connections now"
@@ -934,7 +934,7 @@ terminal.proxy.others:
   en: Other users on the server can also connect to this port and use your proxy. Stop it when you're done.
   zh-TW: 伺服器上的其他使用者也能連到這個連接埠，借用你的代理。用完請停止。
   ja: サーバー上のほかのユーザーもこのポートに接続して、このプロキシを使用できます。使い終わったら停止してください。
-  ko: 서버의 다른 사용자도 이 포트에 연결해 이 프록시를 빌려 쓸 수 있습니다. 다 쓰면 중지하세요.
+  ko: 서버의 다른 사용자도 이 포트에 연결해 이 프록시를 사용할 수 있습니다. 다 쓰면 중지하세요.
 terminal.proxy.bar:
   zh-CN: 代理 :%{port}
   en: Proxy :%{port}

@@ -471,7 +471,7 @@ tools.unavailable_hint.single_channel:
   zh-CN: 这个连接只能使用终端这一个通道（被堡垒机调起、主机设置了“只用一个通道”，或服务器拒绝另开通道）。主机工具需要另开通道执行命令，在这里不可用。
   en: This connection can only use the terminal channel (launched by a bastion host, the host is set to “Use a single channel”, or the server refused another channel). Host tools need another channel to run commands and are unavailable here.
   zh-TW: 這個連線只能使用終端機這一個通道（由堡壘主機啟動、主機設定了「只用一個通道」，或伺服器拒絕另開通道）。主機工具需要另開通道執行指令，在這裡無法使用。
-  ja: この接続ではターミナルのチャネル 1 つしか使用できません（要塞ホストから起動された、ホストで「チャネルを 1 つだけ使用」が設定されている、またはサーバーが別のチャネルを拒否した）。ホストツールはコマンドの実行に別のチャネルが必要なため、ここでは使用できません。
+  ja: この接続ではターミナルのチャネル 1 つしか使用できません（バスティオンホストから起動された、ホストで「チャネルを 1 つだけ使用」が設定されている、またはサーバーが別のチャネルを拒否した）。ホストツールはコマンドの実行に別のチャネルが必要なため、ここでは使用できません。
   ko: 이 연결은 터미널 채널 하나만 사용할 수 있습니다(배스천 호스트에서 시작되었거나, 호스트에 '채널 하나만 사용'이 설정되어 있거나, 서버가 추가 채널을 거부했습니다). 호스트 도구는 명령을 실행하려면 별도의 채널이 필요하므로 여기서는 사용할 수 없습니다.
 tools.sudo.password:
   zh-CN: 当前用户不是 root，sudo 需要密码（面板不会在后台传送密码）；也可能这个用户根本没有 sudo 权限（sudo 先要密码、之后才检查权限，事先无法区分）。
@@ -622,25 +622,25 @@ tools.jump.process_gone:
   en: "Process %{pid} is no longer in the list (it may have exited)."
   zh-TW: "處理程序 %{pid} 已不在清單中（可能已經結束）。"
   ja: プロセス %{pid} は一覧にありません（すでに終了した可能性があります）。
-  ko: 프로세스 %{pid}이(가) 더 이상 목록에 없습니다(이미 종료되었을 수 있습니다).
+  ko: PID %{pid} 프로세스가 더 이상 목록에 없습니다(이미 종료되었을 수 있습니다).
 tools.jump.service_missing:
   zh-CN: "服务列表中没有 %{name}。"
   en: "%{name} is not in the service list."
   zh-TW: "服務清單中沒有 %{name}。"
   ja: サービス一覧に %{name} はありません。
-  ko: 서비스 목록에 %{name}이(가) 없습니다.
+  ko: 서비스 목록에 '%{name}' 서비스가 없습니다.
 tools.jump.container_missing:
   zh-CN: "容器列表中没有 %{id}（可能已被删除）。"
   en: "Container %{id} is not in the list (it may have been removed)."
   zh-TW: "容器清單中沒有 %{id}（可能已被刪除）。"
   ja: コンテナー一覧に %{id} はありません（削除された可能性があります）。
-  ko: 컨테이너 목록에 %{id}이(가) 없습니다(삭제되었을 수 있습니다).
+  ko: 컨테이너 목록에 '%{id}' 컨테이너가 없습니다(삭제되었을 수 있습니다).
 tools.jump.port_missing:
   zh-CN: "没有找到发布端口 %{port} 的容器。"
   en: "No container publishes port %{port}."
   zh-TW: "找不到發佈連接埠 %{port} 的容器。"
   ja: ポート %{port} を公開しているコンテナーが見つかりません。
-  ko: 포트 %{port}을(를) 게시하는 컨테이너를 찾을 수 없습니다.
+  ko: "%{port}번 포트를 게시하는 컨테이너를 찾을 수 없습니다."
 tools.confirm.host:
   zh-CN: "主机：%{name}"
   en: "Host: %{name}"
@@ -1186,13 +1186,13 @@ tools.process.term_title:
   en: "End process %{name} (PID %{pid})?"
   zh-TW: "結束處理程序 %{name}（PID %{pid}）？"
   ja: プロセス %{name}（PID %{pid}）を終了しますか？
-  ko: 프로세스 %{name}(PID %{pid})을(를) 종료하시겠습니까?
+  ko: "'%{name}'(PID %{pid}) 프로세스를 종료하시겠습니까?"
 tools.process.kill_title:
   zh-CN: "强制结束进程 %{name}（PID %{pid}）？"
   en: "Force kill process %{name} (PID %{pid})?"
   zh-TW: "強制結束處理程序 %{name}（PID %{pid}）？"
   ja: プロセス %{name}（PID %{pid}）を強制終了しますか？
-  ko: 프로세스 %{name}(PID %{pid})을(를) 강제 종료하시겠습니까?
+  ko: "'%{name}'(PID %{pid}) 프로세스를 강제 종료하시겠습니까?"
 tools.process.term_action:
   zh-CN: "结束进程 %{name}（%{pid}）"
   en: "End process %{name} (%{pid})"
@@ -1828,37 +1828,37 @@ tools.service.confirm_start:
   en: "Start service %{name}?"
   zh-TW: "啟動服務 %{name}？"
   ja: サービス %{name} を起動しますか？
-  ko: 서비스 %{name}을(를) 시작하시겠습니까?
+  ko: "'%{name}' 서비스를 시작하시겠습니까?"
 tools.service.confirm_stop:
   zh-CN: "停止服务 %{name}？"
   en: "Stop service %{name}?"
   zh-TW: "停止服務 %{name}？"
   ja: サービス %{name} を停止しますか？
-  ko: 서비스 %{name}을(를) 중지하시겠습니까?
+  ko: "'%{name}' 서비스를 중지하시겠습니까?"
 tools.service.confirm_restart:
   zh-CN: "重启服务 %{name}？"
   en: "Restart service %{name}?"
   zh-TW: "重新啟動服務 %{name}？"
   ja: サービス %{name} を再起動しますか？
-  ko: 서비스 %{name}을(를) 다시 시작하시겠습니까?
+  ko: "'%{name}' 서비스를 다시 시작하시겠습니까?"
 tools.service.confirm_reload:
   zh-CN: "重新加载服务 %{name}？"
   en: "Reload service %{name}?"
   zh-TW: "重新載入服務 %{name}？"
   ja: サービス %{name} を再読み込みしますか？
-  ko: 서비스 %{name}을(를) 다시 로드하시겠습니까?
+  ko: "'%{name}' 서비스를 다시 로드하시겠습니까?"
 tools.service.confirm_enable:
   zh-CN: "启用 %{name} 的开机启动？"
   en: "Start %{name} at boot?"
   zh-TW: "啟用 %{name} 的開機啟動？"
   ja: "%{name} の自動起動を有効にしますか？"
-  ko: "%{name}이(가) 부팅 시 시작되도록 설정하시겠습니까?"
+  ko: "'%{name}' 서비스가 부팅 시 시작되도록 설정하시겠습니까?"
 tools.service.confirm_disable:
   zh-CN: "禁用 %{name} 的开机启动？"
   en: "Stop starting %{name} at boot?"
   zh-TW: "停用 %{name} 的開機啟動？"
   ja: "%{name} の自動起動を無効にしますか？"
-  ko: "%{name}이(가) 부팅 시 시작되지 않도록 설정하시겠습니까?"
+  ko: "'%{name}' 서비스가 부팅 시 시작되지 않도록 설정하시겠습니까?"
 tools.service.hint_start:
   zh-CN: 将按单元文件启动它（以及它依赖的单元）。
   en: It will be started as defined by its unit file (along with the units it depends on).
@@ -2488,19 +2488,19 @@ tools.docker.confirm_container_stop:
   en: "Stop container %{name}?"
   zh-TW: "停止容器 %{name}？"
   ja: コンテナー %{name} を停止しますか？
-  ko: 컨테이너 %{name}을(를) 중지하시겠습니까?
+  ko: "'%{name}' 컨테이너를 중지하시겠습니까?"
 tools.docker.confirm_container_restart:
   zh-CN: "重启容器 %{name}？"
   en: "Restart container %{name}?"
   zh-TW: "重新啟動容器 %{name}？"
   ja: コンテナー %{name} を再起動しますか？
-  ko: 컨테이너 %{name}을(를) 다시 시작하시겠습니까?
+  ko: "'%{name}' 컨테이너를 다시 시작하시겠습니까?"
 tools.docker.confirm_container_remove:
   zh-CN: "删除容器 %{name}？"
   en: "Remove container %{name}?"
   zh-TW: "刪除容器 %{name}？"
   ja: コンテナー %{name} を削除しますか？
-  ko: 컨테이너 %{name}을(를) 삭제하시겠습니까?
+  ko: "'%{name}' 컨테이너를 삭제하시겠습니까?"
 tools.docker.shell:
   zh-CN: 进入容器（新 Tab）
   en: Open a Shell in the Container (New Tab)
@@ -2602,19 +2602,19 @@ tools.docker.confirm_remove_image:
   en: "Remove image %{name}?"
   zh-TW: "刪除映像檔 %{name}？"
   ja: イメージ %{name} を削除しますか？
-  ko: 이미지 %{name}을(를) 삭제하시겠습니까?
+  ko: "'%{name}' 이미지를 삭제하시겠습니까?"
 tools.docker.confirm_remove_volume:
   zh-CN: "删除卷 %{name}？卷中的数据会一并删除。"
   en: "Remove volume %{name}? Its data is deleted too."
   zh-TW: "刪除磁碟區 %{name}？磁碟區中的資料會一併刪除。"
   ja: ボリューム %{name} を削除しますか？ボリューム内のデータも削除されます。
-  ko: 볼륨 %{name}을(를) 삭제하시겠습니까? 볼륨의 데이터도 함께 삭제됩니다.
+  ko: "'%{name}' 볼륨을 삭제하시겠습니까? 볼륨의 데이터도 함께 삭제됩니다."
 tools.docker.confirm_remove_network:
   zh-CN: "删除网络 %{name}？"
   en: "Remove network %{name}?"
   zh-TW: "刪除網路 %{name}？"
   ja: ネットワーク %{name} を削除しますか？
-  ko: 네트워크 %{name}을(를) 삭제하시겠습니까?
+  ko: "'%{name}' 네트워크를 삭제하시겠습니까?"
 tools.docker.remove_image_action:
   zh-CN: "删除镜像 %{name}"
   en: "Remove image %{name}"
@@ -2800,13 +2800,13 @@ tools.network.container_hint:
   en: "Port %{port} is published by container %{name}. Click to show it."
   zh-TW: "連接埠 %{port} 由容器 %{name} 發佈，按一下檢視容器"
   ja: ポート %{port} はコンテナー %{name} が公開しています。クリックするとコンテナーを表示します
-  ko: 포트 %{port}은(는) 컨테이너 %{name}에서 게시합니다. 클릭하면 컨테이너를 표시합니다
+  ko: "%{port}번 포트는 '%{name}' 컨테이너에서 게시합니다. 클릭하면 컨테이너를 표시합니다"
 tools.network.container_unknown_hint:
   zh-CN: "端口 %{port} 由容器发布，点击在 Docker 页中查看"
   en: "Port %{port} is published by a container. Click to find it on the Docker page."
   zh-TW: "連接埠 %{port} 由容器發佈，按一下在 Docker 頁中檢視"
   ja: ポート %{port} はコンテナーが公開しています。クリックすると Docker ページで表示します
-  ko: 포트 %{port}은(는) 컨테이너에서 게시합니다. 클릭하면 Docker 페이지에서 표시합니다
+  ko: "%{port}번 포트는 컨테이너에서 게시합니다. 클릭하면 Docker 페이지에서 표시합니다"
 tools.network.chip_pid:
   zh-CN: "进程 %{name}（%{pid}）的连接"
   en: "Connections of %{name} (%{pid})"
@@ -2842,7 +2842,7 @@ tools.network.open_browser_hint:
   en: "Open in browser (forwards port %{port} to this computer until this connection ends)"
   zh-TW: "在瀏覽器中開啟（把連接埠 %{port} 轉送到本機，隨這個連線結束而停止）"
   ja: "ブラウザーで開く（ポート %{port} をこのコンピューターに転送し、この接続が終わると停止します）"
-  ko: "브라우저에서 열기(포트 %{port}을(를) 이 컴퓨터로 포워딩하며 이 연결이 끝나면 중지됩니다)"
+  ko: "브라우저에서 열기(%{port}번 포트를 이 컴퓨터로 포워딩하며 이 연결이 끝나면 중지됩니다)"
 tools.network.show_process:
   zh-CN: "查看进程 %{name}（%{pid}）"
   en: "Show Process %{name} (%{pid})"
@@ -3118,7 +3118,7 @@ tools.jump.timer_missing:
   en: "%{name} is not in the timer list."
   zh-TW: "計時器清單中沒有 %{name}。"
   ja: タイマー一覧に %{name} はありません。
-  ko: 타이머 목록에 %{name}이(가) 없습니다.
+  ko: 타이머 목록에 '%{name}' 타이머가 없습니다.
 tools.timer.empty:
   zh-CN: 没有符合条件的定时器
   en: No matching timers
@@ -3136,7 +3136,7 @@ tools.timer.show_service:
   en: "Go to service %{name}"
   zh-TW: "跳到服務 %{name}"
   ja: サービス %{name} に移動
-  ko: 서비스 %{name}(으)로 이동
+  ko: "'%{name}' 서비스로 이동"
 tools.timer.service_failed:
   zh-CN: 服务失败
   en: Service failed
@@ -3346,25 +3346,25 @@ tools.timer.confirm_start:
   en: "Start timer %{name}?"
   zh-TW: "啟動計時器 %{name}？"
   ja: タイマー %{name} を起動しますか？
-  ko: 타이머 %{name}을(를) 시작하시겠습니까?
+  ko: "'%{name}' 타이머를 시작하시겠습니까?"
 tools.timer.confirm_stop:
   zh-CN: "停止定时器 %{name}？"
   en: "Stop timer %{name}?"
   zh-TW: "停止計時器 %{name}？"
   ja: タイマー %{name} を停止しますか？
-  ko: 타이머 %{name}을(를) 중지하시겠습니까?
+  ko: "'%{name}' 타이머를 중지하시겠습니까?"
 tools.timer.confirm_enable:
   zh-CN: "开机时启用定时器 %{name}？"
   en: "Start timer %{name} at boot?"
   zh-TW: "開機時啟用計時器 %{name}？"
   ja: タイマー %{name} の自動起動を有効にしますか？
-  ko: 타이머 %{name}이(가) 부팅 시 시작되도록 설정하시겠습니까?
+  ko: "'%{name}' 타이머가 부팅 시 시작되도록 설정하시겠습니까?"
 tools.timer.confirm_disable:
   zh-CN: "开机时不再启用定时器 %{name}？"
   en: "Stop starting timer %{name} at boot?"
   zh-TW: "開機時不再啟用計時器 %{name}？"
   ja: タイマー %{name} の自動起動を無効にしますか？
-  ko: 타이머 %{name}이(가) 부팅 시 시작되지 않도록 설정하시겠습니까?
+  ko: "'%{name}' 타이머가 부팅 시 시작되지 않도록 설정하시겠습니까?"
 tools.timer.hint_start:
   zh-CN: 启动后按计划触发它的服务，不会马上运行一次。
   en: Its service will run on schedule; it does not run right away.
@@ -3471,8 +3471,8 @@ tools.cleanup.kind_images:
   zh-CN: 悬空镜像
   en: Dangling images
   zh-TW: 懸置的映像檔
-  ja: dangling イメージ
-  ko: 댕글링 이미지
+  ja: タグのない未使用イメージ
+  ko: 태그 없는 미사용 이미지
 tools.cleanup.kind_build_cache:
   zh-CN: 构建缓存
   en: Build cache

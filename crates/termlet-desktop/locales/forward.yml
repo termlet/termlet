@@ -220,13 +220,13 @@ forward.conflict_local:
   en: The local address %{address} is already used by the forward “%{name}”
   zh-TW: 本機位址 %{address} 已被轉送規則「%{name}」使用
   ja: ローカルアドレス %{address} はポート転送「%{name}」で使用されています
-  ko: 로컬 주소 %{address}은(는) 이미 '%{name}' 포트 포워딩에서 사용 중입니다
+  ko: "'%{address}' 로컬 주소는 이미 '%{name}' 포트 포워딩에서 사용 중입니다"
 forward.conflict_remote:
   zh-CN: 服务器上的地址 %{address} 已被转发规则“%{name}”使用
   en: The server address %{address} is already used by the forward “%{name}”
   zh-TW: 伺服器上的位址 %{address} 已被轉送規則「%{name}」使用
   ja: サーバーのアドレス %{address} はポート転送「%{name}」で使用されています
-  ko: 서버 주소 %{address}은(는) 이미 '%{name}' 포트 포워딩에서 사용 중입니다
+  ko: "'%{address}' 서버 주소는 이미 '%{name}' 포트 포워딩에서 사용 중입니다"
 forward.auto_start:
   zh-CN: Termlet 启动后自动启动
   en: Start automatically when Termlet starts
@@ -346,7 +346,7 @@ forward.browser_opened:
   en: "Forwarded to %{address} on this computer; opening in the browser"
   zh-TW: "已轉送到本機 %{address}，正在瀏覽器中開啟"
   ja: "このコンピューターの %{address} に転送しました。ブラウザーで開いています"
-  ko: "이 컴퓨터의 %{address}(으)로 포워딩했습니다. 브라우저에서 여는 중입니다"
+  ko: "이 컴퓨터의 '%{address}' 주소로 포워딩했습니다. 브라우저에서 여는 중입니다"
 forward.browser_no_port:
   zh-CN: "本机没有空闲的端口可以转发"
   en: "No free port on this computer to forward to"
@@ -388,7 +388,7 @@ forward.error.port_in_use:
   en: The local address %{address} is already in use. Choose another port.
   zh-TW: 本機位址 %{address} 已被佔用，請換一個連接埠
   ja: ローカルアドレス %{address} は使用中です。別のポートを選んでください
-  ko: 로컬 주소 %{address}은(는) 이미 사용 중입니다. 다른 포트를 선택하세요
+  ko: "'%{address}' 로컬 주소는 이미 사용 중입니다. 다른 포트를 선택하세요"
 forward.error.listen_denied:
   zh-CN: 无法监听 %{address}：端口被系统保留或没有权限，请换一个端口
   en: Can't listen on %{address}. The port is reserved by the system or not permitted; choose another port.
@@ -417,7 +417,7 @@ forward.error.single_channel:
   zh-CN: 这台主机只用一个通道（堡垒机），不能共用终端的连接
   en: This host uses a single channel (bastion), so the terminal's connection can't be shared
   zh-TW: 這台主機只用一個通道（堡壘主機），無法共用終端機的連線
-  ja: このホストはチャネルを 1 つだけ使用する（要塞ホスト）ため、ターミナルの接続を共有できません
+  ja: このホストはチャネルを 1 つだけ使用する（バスティオンホスト）ため、ターミナルの接続を共有できません
   ko: 이 호스트는 채널 하나만 사용하므로(배스천 호스트) 터미널 연결을 공유할 수 없습니다
 forward.error.stopped:
   zh-CN: 转发已被停止
@@ -436,7 +436,7 @@ forward.target.prohibited:
   en: The server doesn't allow forwarding to %{target}
   zh-TW: 伺服器不允許轉送到 %{target}
   ja: サーバーが %{target} への転送を許可していません
-  ko: 서버에서 %{target}(으)로의 포워딩을 허용하지 않습니다
+  ko: 서버에서 '%{target}' 대상으로의 포워딩을 허용하지 않습니다
 forward.target.channel:
   zh-CN: 经服务器连接 %{target} 失败：%{reason}
   en: "Connecting to %{target} through the server failed: %{reason}"
@@ -484,13 +484,13 @@ forward.socks.unsupported_command:
   en: SOCKS command %{command} isn't supported; only CONNECT is
   zh-TW: 不支援的 SOCKS 指令 %{command}，只支援 CONNECT
   ja: SOCKS コマンド %{command} には対応していません。対応しているのは CONNECT のみです
-  ko: SOCKS 명령 %{command}은(는) 지원하지 않습니다. CONNECT만 지원합니다
+  ko: "'%{command}' SOCKS 명령은 지원하지 않습니다. CONNECT만 지원합니다"
 forward.socks.unsupported_address:
   zh-CN: 不支持的 SOCKS 地址类型 %{kind}
   en: SOCKS address type %{kind} isn't supported
   zh-TW: 不支援的 SOCKS 位址類型 %{kind}
   ja: SOCKS のアドレスの種類 %{kind} には対応していません
-  ko: SOCKS 주소 유형 %{kind}은(는) 지원하지 않습니다
+  ko: "'%{kind}' SOCKS 주소 유형은 지원하지 않습니다"
 forward.socks.bad_domain:
   zh-CN: SOCKS 请求中的域名格式不正确
   en: The domain name in the SOCKS request is malformed

@@ -52,7 +52,7 @@ ssh.error.proxy_command_unknown_token:
   en: The proxy command has an unknown placeholder %{token}. Use %h, %p, %r or %n, and write %% for a percent sign.
   zh-TW: 代理指令中有無法辨識的佔位符 %{token}（可用 %h、%p、%r、%n，百分比符號本身要寫成 %%）。
   ja: プロキシコマンドに不明なプレースホルダー %{token} があります（使えるのは %h、%p、%r、%n、% そのものは %% と書きます）。
-  ko: 프록시 명령에 알 수 없는 자리 표시자 %{token}이(가) 있습니다(%h, %p, %r, %n을 사용할 수 있으며 퍼센트 기호 자체는 %%로 씁니다).
+  ko: 프록시 명령에 알 수 없는 '%{token}' 자리 표시자가 있습니다(%h, %p, %r, %n을 사용할 수 있으며 퍼센트 기호 자체는 %%로 씁니다).
 ssh.error.proxy_command_unsafe_value:
   zh-CN: "%{token} 要代入的内容（主机的地址、用户名或名称）含有空格、引号或 shell 的特殊字符，不能用在代理命令中。"
   en: The value for %{token} (the host's address, user name or name) contains spaces, quotes or shell special characters, so it can't be used in a proxy command.
@@ -154,7 +154,7 @@ ssh.error.cert_key_mismatch:
   en: The certificate %{file} doesn't match the private key, so it wasn't presented. The private key alone couldn't log in either.
   zh-TW: 憑證 %{file} 與私密金鑰不相符，沒有出示；私密金鑰本身也無法登入。
   ja: 証明書 %{file} が秘密鍵と一致しないため、提示しませんでした。秘密鍵だけでもログインできませんでした。
-  ko: 인증서 %{file}이(가) 개인 키와 일치하지 않아 제시하지 않았습니다. 개인 키만으로도 로그인하지 못했습니다.
+  ko: "'%{file}' 인증서가 개인 키와 일치하지 않아 제시하지 않았습니다. 개인 키만으로도 로그인하지 못했습니다."
 ssh.error.cert_key_mismatch_library:
   zh-CN: 密钥库中附带的证书与私钥对不上，没有出示；私钥本身也没能登录。
   en: The certificate attached in the key library doesn't match the private key, so it wasn't presented. The private key alone couldn't log in either.
@@ -166,7 +166,7 @@ ssh.error.cert_host:
   en: "%{file} is a host certificate and can't be used to log in. The private key alone couldn't log in either."
   zh-TW: "%{file} 是主機憑證，不能用來登入；私密金鑰本身也無法登入。"
   ja: "%{file} はホスト証明書のため、ログインには使用できません。秘密鍵だけでもログインできませんでした。"
-  ko: "%{file}은(는) 호스트 인증서라서 로그인에 사용할 수 없습니다. 개인 키만으로도 로그인하지 못했습니다."
+  ko: "'%{file}' 파일은 호스트 인증서라서 로그인에 사용할 수 없습니다. 개인 키만으로도 로그인하지 못했습니다."
 ssh.error.cert_host_library:
   zh-CN: 密钥库中附带的是主机证书，不能用来登录；私钥本身也没能登录。
   en: The certificate attached in the key library is a host certificate and can't be used to log in. The private key alone couldn't log in either.
@@ -178,13 +178,13 @@ ssh.error.cert_missing:
   en: The certificate file %{file} doesn't exist. The private key alone couldn't log in either.
   zh-TW: 憑證檔案 %{file} 不存在；私密金鑰本身也無法登入。
   ja: 証明書ファイル %{file} が見つかりません。秘密鍵だけでもログインできませんでした。
-  ko: 인증서 파일 %{file}이(가) 없습니다. 개인 키만으로도 로그인하지 못했습니다.
+  ko: "'%{file}' 인증서 파일이 없습니다. 개인 키만으로도 로그인하지 못했습니다."
 ssh.error.cert_unreadable:
   zh-CN: 证书 %{file} 不能使用（%{reason}）；私钥本身也没能登录。
   en: The certificate %{file} can't be used (%{reason}). The private key alone couldn't log in either.
   zh-TW: 憑證 %{file} 無法使用（%{reason}）；私密金鑰本身也無法登入。
   ja: 証明書 %{file} を使用できません（%{reason}）。秘密鍵だけでもログインできませんでした。
-  ko: 인증서 %{file}을(를) 사용할 수 없습니다(%{reason}). 개인 키만으로도 로그인하지 못했습니다.
+  ko: "'%{file}' 인증서를 사용할 수 없습니다(%{reason}). 개인 키만으로도 로그인하지 못했습니다."
 ssh.error.cert_unreadable_library:
   zh-CN: 密钥库中附带的证书不能使用（%{reason}）；私钥本身也没能登录。
   en: The certificate attached in the key library can't be used (%{reason}). The private key alone couldn't log in either.
@@ -202,7 +202,7 @@ ssh.error.jump:
   en: "Connecting through the jump host %{jump} failed: %{reason}"
   zh-TW: 經由跳板機 %{jump} 連線失敗：%{reason}
   ja: 踏み台ホスト %{jump} 経由の接続に失敗しました：%{reason}
-  ko: "점프 호스트 %{jump}을(를) 거친 연결에 실패했습니다: %{reason}"
+  ko: "'%{jump}' 점프 호스트를 거친 연결에 실패했습니다: %{reason}"
 ssh.error.jump_target:
   zh-CN: 跳板机无法连到 %{address}：%{reason}
   en: "The jump host couldn't reach %{address}: %{reason}"
@@ -304,7 +304,7 @@ prompt.passphrase.description:
   en: The private key %{key} is encrypted. Enter its passphrase.
   zh-TW: 私密金鑰 %{key} 已加密，請輸入它的密碼。
   ja: 秘密鍵 %{key} は暗号化されています。パスフレーズを入力してください。
-  ko: 개인 키 %{key}이(가) 암호화되어 있습니다. 암호 문구를 입력하세요.
+  ko: "'%{key}' 개인 키가 암호화되어 있습니다. 암호 문구를 입력하세요."
 prompt.passphrase.description_unnamed:
   zh-CN: 私钥已加密，输入它的密码。
   en: The private key is encrypted. Enter its passphrase.
