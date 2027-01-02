@@ -350,35 +350,17 @@ fn probe_dir_writable(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// 解压 zip 到 `dst_dir`：优先用 Windows 自带的 `System32\tar.exe`（bsdtar，与打包工具相同），
-/// 不存在时退回 PowerShell `.NET ZipFile::ExtractToDirectory`。
+/// 解压 zip 到 `dst_dir`：使用 PowerShell 的 `.NET ZipFile::ExtractToDirectory`，全程走 Win32 UTF-16
+/// 接口并通过环境变量传路径（不受英文等非 UTF-8 系统代码页下 `System32\tar.exe` 截断中文/日文/韩文路径的影响，
+/// 也能正确解压发布脚本用 `tar.exe --format zip` 打出的便携包）。
 #[cfg(windows)]
 pub(super) fn extract_zip(zip_file: &Path, dst_dir: &Path) -> io::Result<()> {
     use std::os::windows::process::CommandExt as _;
     use std::process::{Command, Stdio};
     use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-    let tar = system_root().join("System32").join("tar.exe");
-    if tar.is_file() {
-        let out = Command::new(&tar)
-            .arg("-xf")
-            .arg(zip_file)
-            .arg("-C")
-            .arg(dst_dir)
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(Stdio::null())
-            .output()?;
-        if out.status.success() {
-            return Ok(());
-        }
-        return Err(io::Error::other(format!(
-            "tar.exe 解压便携包失败：{}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
-    }
-
     let script = dst_dir.join(".extract-zip.ps1");
-    let body = "\u{feff}Add-Type -AssemblyName System.IO.Compression.FileSystem\r\n[System.IO.Compression.ZipFile]::ExtractToDirectory($env:TERMLET_UPD_ZIP, $env:TERMLET_UPD_DST)\r\n";
+    let body = "\u{feff}$ErrorActionPreference = 'Stop'\r\nAdd-Type -AssemblyName System.IO.Compression.FileSystem\r\n[System.IO.Compression.ZipFile]::ExtractToDirectory($env:TERMLET_UPD_ZIP, $env:TERMLET_UPD_DST)\r\n";
     std::fs::write(&script, body.as_bytes())?;
     let out = Command::new(powershell_exe())
         .args([
@@ -391,6 +373,7 @@ pub(super) fn extract_zip(zip_file: &Path, dst_dir: &Path) -> io::Result<()> {
         .arg(&script)
         .env("TERMLET_UPD_ZIP", zip_file)
         .env("TERMLET_UPD_DST", dst_dir)
+        .current_dir(std::env::temp_dir())
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .output();
@@ -400,7 +383,7 @@ pub(super) fn extract_zip(zip_file: &Path, dst_dir: &Path) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::other(format!(
-            "PowerShell 解压便携包失败：{}",
+            "解压便携包失败：{}",
             String::from_utf8_lossy(&out.stderr).trim()
         )))
     }
@@ -594,7 +577,7 @@ mod tests {
             IMAGE_FILE_MACHINE_AMD64
         };
         let tmp = tempfile::tempdir().unwrap();
-        let target = tmp.path().join("Termlet 便携 [测试]");
+        let target = tmp.path().join("Termlet 便携 [测试] 日本語");
         std::fs::create_dir_all(target.join("bin")).unwrap();
         std::fs::create_dir_all(target.join("licenses")).unwrap();
         std::fs::create_dir_all(target.join("data").join("updates")).unwrap();
@@ -632,21 +615,30 @@ mod tests {
         std::fs::write(pack_dir.join("license_en.txt"), b"new-en").unwrap();
         std::fs::write(pack_dir.join(PORTABLE_MARKER), b"fresh-portable").unwrap();
 
-        let zip_path = target
-            .join("data")
-            .join("updates")
-            .join("termlet-2.0.0-win-x64-portable.zip");
+        // 先用与 release.mjs 相同的 bsdtar（ASCII 路径）打包，再复制到含非 ASCII 字符的便携目录中，
+        // 同时验证 bsdtar 产物的兼容性以及英文代码页下对 Unicode 路径的完整支持
+        let ascii_zip = tmp.path().join("portable-pack.zip");
         let tar = system_root().join("System32").join("tar.exe");
-        let status = Command::new(&tar)
+        let out = Command::new(&tar)
             .args(["--format", "zip", "-c", "-f"])
-            .arg(&zip_path)
+            .arg(&ascii_zip)
             .arg("-C")
             .arg(&pack_root)
             .arg(PORTABLE_FOLDER)
             .creation_flags(CREATE_NO_WINDOW)
-            .status()
+            .stdin(Stdio::null())
+            .output()
             .unwrap();
-        assert!(status.success(), "构造测试 zip 失败");
+        assert!(
+            out.status.success(),
+            "构造测试 zip 失败：{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let zip_path = target
+            .join("data")
+            .join("updates")
+            .join("termlet-2.0.0-win-x64-portable.zip");
+        std::fs::copy(&ascii_zip, &zip_path).unwrap();
 
         // --- 场景 1：目标文件被独占锁定时，辅助脚本失败并完整回滚 ---
         {
