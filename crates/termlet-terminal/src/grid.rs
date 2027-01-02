@@ -1,7 +1,7 @@
 //! 引擎自己的网格类型：坐标、单元格、光标、选区、终端模式，以及绘制用的可见区快照。
 //!
-//! 视图、查找、关键词高亮、shell 集成、文本提取、鼠标与按键编码只认这里的类型；内核（现在是 alacritty_terminal，
-//! 见 `engine::alacritty`）把自己的状态转换成它们，换内核时这些类型与用到它们的代码不变。
+//! 视图、查找、关键词高亮、shell 集成、文本提取、鼠标与按键编码只认这里的类型；内核（`libghostty-vt`，
+//! 见 `engine::ghostty`）把自己的状态转换成它们，换内核时这些类型与用到它们的代码不变。
 //!
 //! - 坐标：[`GridPoint`] 的行号 0 是屏幕的第一行，负数是回滚中的行（-1 紧挨着屏幕）。用户往回滚动时可见区的第一行是
 //!   `-display_offset`（[`GridDimensions::display_offset`]）。
@@ -10,6 +10,7 @@
 //! - 要读整个回滚的操作（查找、选中的文字、读命令）经引擎的方法发给引擎线程，在内核上按 [`GridText`] 逐行取文字。
 
 use std::ops::{BitOr, BitOrAssign, Range, RangeInclusive};
+use std::sync::Arc;
 
 use crate::colors::{Color, ColorOverrides};
 use crate::kitty_keyboard::KeyboardFlags;
@@ -393,9 +394,54 @@ pub(crate) struct SnapshotStamp {
     pub(crate) params: SnapshotParams,
 }
 
+/// 内联图片相对终端文字的绘制层级（按 Kitty 图形协议的 z-index 规则分三层）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ImageLayer {
+    /// 单元格背景色之下（Kitty z < INT32_MIN / 2）
+    BelowBackground = 0,
+    /// 单元格背景色之上、文字之下（Kitty INT32_MIN / 2 <= z <= -1，含虚拟占位符图片）
+    BelowText = 1,
+    /// 文字之上（Kitty z >= 0，默认层级）
+    AboveText = 2,
+}
+
+/// 一张已解码为直通 BGRA（每像素 4 字节）的终端内联图片，由快照与渲染缓存按 `generation` 共享。
+#[derive(Clone, Debug)]
+pub struct TerminalImage {
+    /// 内容代次：像素变化（替换或动画切帧）时单调变化、永不复用、永不为 0，可直接作 GPU 纹理缓存键
+    pub generation: u64,
+    pub width: u32,
+    pub height: u32,
+    /// 直通（非预乘）BGRA 像素，长度为 `width * height * 4`
+    pub bgra: Vec<u8>,
+}
+
+/// 当前视口中要绘制的一处内联图片放置（已按 `(layer, z)` 排序）。
+#[derive(Clone, Debug)]
+pub struct ImagePlacement {
+    pub image: Arc<TerminalImage>,
+    pub layer: ImageLayer,
+    pub z: i32,
+    /// 起始格在视口坐标系中的列（可为负，表示图片左半在视口外）
+    pub viewport_col: i32,
+    /// 起始格在视口坐标系中的行（可为负，表示图片上半已滚出视口顶部）
+    pub viewport_row: i32,
+    /// 相对起始格左上角的像素偏移（以 [`GridSnapshot::image_cell_size`] 为单位）
+    pub cell_offset_x: u32,
+    pub cell_offset_y: u32,
+    /// 目标绘制像素尺寸（以 [`GridSnapshot::image_cell_size`] 为单位）
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    /// 源图裁剪矩形（以 `image.width × image.height` 的源像素为单位）
+    pub source_x: u32,
+    pub source_y: u32,
+    pub source_width: u32,
+    pub source_height: u32,
+}
+
 /// 这一帧可见区的快照：可见区的格子，加上关键词高亮补全跨出可见区的逻辑行时多取的上下几行（只多取自动换行
-/// 连着的行，最多各 `context` 行，见 `TerminalEngine::snapshot`），以及光标、选区、程序改过的颜色、终端模式。
-/// 由引擎线程填好交给界面（见 `engine/worker.rs`），界面读它时不再碰内核。
+/// 连着的行，最多各 `context` 行，见 `TerminalEngine::snapshot`），以及光标、选区、程序改过的颜色、终端模式、
+/// 可见的内联图片放置。由引擎线程填好交给界面（见 `engine/worker.rs`），界面读它时不再碰内核。
 #[derive(Clone, Debug, Default)]
 pub struct GridSnapshot {
     pub(crate) columns: usize,
@@ -414,6 +460,12 @@ pub struct GridSnapshot {
     /// 带下划线颜色、超链接的格子：（在 `cells` 中的下标，样式），按下标排列；只有关键帧读的快照填
     /// （`Kernel::snapshot_lines`），绘制用的快照中总是空的
     pub(crate) extras: Vec<(usize, CellExtra)>,
+    /// 内核计算 `images` 像素尺寸时所用的单格像素大小 `(cell_width_px, cell_height_px)`
+    pub(crate) image_cell_size: (u32, u32),
+    /// 图片放置列表的代次（0 表示尚无图片变更）
+    pub(crate) images_generation: u64,
+    /// 可见区内的内联图片放置（已按 `(layer, z)` 升序排列）
+    pub(crate) images: Vec<ImagePlacement>,
     pub(crate) cursor: Cursor,
     pub(crate) selection: Option<SelectionRange>,
     pub(crate) colors: ColorOverrides,
@@ -462,6 +514,21 @@ impl GridSnapshot {
 
     pub fn modes(&self) -> TerminalModes {
         self.modes
+    }
+
+    /// 可见区内的内联图片放置（已按 `(layer, z)` 升序排列）。
+    pub fn images(&self) -> &[ImagePlacement] {
+        &self.images
+    }
+
+    /// 内核计算 `images` 像素坐标时所用的单格像素尺寸 `(cell_width_px, cell_height_px)`。
+    pub fn image_cell_size(&self) -> (u32, u32) {
+        self.image_cell_size
+    }
+
+    /// 当前图片放置列表的代次（无图片或未变更时保持不变）。
+    pub fn images_generation(&self) -> u64 {
+        self.images_generation
     }
 
     /// shell 提示符后正在输入的命令（命令补全提示）：要求时才读，不在输入命令时为 `None`。

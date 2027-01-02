@@ -19,25 +19,39 @@ pub const EMOJI_FAMILY: &str = if cfg!(windows) {
     "Noto Color Emoji"
 };
 
-/// 格子里的字符是否按 emoji 显示（用 [`EMOJI_FAMILY`]）：默认按 emoji 显示的字符（Emoji_Presentation=Yes），或后面紧跟
-/// U+FE0F 的 emoji 字符；紧跟 U+FE0E 的按文字显示。✔ ★ ☀ 等默认按文字显示的符号照旧用终端字体与后备字体。
-/// `next` 是格子中 `c` 后面的第一个组合字符。
-pub fn shows_as_emoji(c: char, next: Option<char>) -> bool {
-    match next {
-        Some('\u{FE0F}') => c.is_emoji_char(),
-        Some('\u{FE0E}') => false,
-        // 默认按 emoji 显示的字符从 U+231A（⌚）起，之前的（ASCII、拉丁字母等）不用查表
-        _ => {
-            c >= '\u{231A}'
-                && matches!(
-                    c.emoji_status(),
-                    EmojiStatus::EmojiPresentation
-                        | EmojiStatus::EmojiPresentationAndModifierBase
-                        | EmojiStatus::EmojiPresentationAndEmojiComponent
-                        | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
-                )
-        }
+/// 格子里的字符是否按 emoji 显示（用 [`EMOJI_FAMILY`]）：
+/// - 紧跟 U+FE0E（VS15）时强制按文字显示；
+/// - 紧跟 U+FE0F（VS16）的 emoji 字符（如 ❤️、☀️、1️⃣）按 emoji 显示；
+/// - 区域指示符成对组成国旗（如 🇨🇳）、emoji 肤色修饰符（如 👍🏻、☝🏻）、键帽组合符 U+20E3、ZWJ 序列（如 👨‍👩‍👧‍👦）
+///   按 emoji 显示；
+/// - 其余仅默认按 emoji 显示的字符（Emoji_Presentation=Yes）走彩色字体；✔ ★ ☀ 等符号照旧用终端字体与后备字体。
+///
+/// `extra` 是格子中 `c` 后面的组合字符切片。
+pub fn shows_as_emoji(c: char, extra: &[char]) -> bool {
+    match extra.first().copied() {
+        Some('\u{FE0E}') => return false,
+        Some('\u{FE0F}') => return c.is_emoji_char(),
+        // 国旗：两个区域指示符（U+1F1E6..=U+1F1FF）组成一个宽字符字素簇
+        Some('\u{1F1E6}'..='\u{1F1FF}') if matches!(c, '\u{1F1E6}'..='\u{1F1FF}') => return true,
+        // 肤色修饰符（如 ☝🏻 = U+261D + U+1F3FB，主码点本身非默认 EmojiPresentation）
+        Some('\u{1F3FB}'..='\u{1F3FF}') if c.is_emoji_char() => return true,
+        _ => {}
     }
+    if !extra.is_empty()
+        && c.is_emoji_char()
+        && extra.iter().any(|&ch| ch == '\u{200D}' || ch == '\u{20E3}')
+    {
+        return true;
+    }
+    // 默认按 emoji 显示的字符从 U+231A（⌚）起，之前的（ASCII、拉丁字母等）不用查表
+    c >= '\u{231A}'
+        && matches!(
+            c.emoji_status(),
+            EmojiStatus::EmojiPresentation
+                | EmojiStatus::EmojiPresentationAndModifierBase
+                | EmojiStatus::EmojiPresentationAndEmojiComponent
+                | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
+        )
 }
 
 /// JetBrains Mono 的许可文本（随安装包放在 licenses 目录下）。
@@ -130,24 +144,30 @@ mod tests {
     #[test]
     fn emoji_presentation_uses_color_font() {
         for c in "🐮📣😀👍🏻✅⌚🦀".chars() {
-            assert!(shows_as_emoji(c, None), "{c:?}");
-            assert!(shows_as_emoji(c, Some('\u{200D}')), "{c:?}");
+            assert!(shows_as_emoji(c, &[]), "{c:?}");
+            assert!(shows_as_emoji(c, &['\u{200D}']), "{c:?}");
         }
+        // 非默认 EmojiPresentation 但跟肤色修饰符（☝🏻）、国旗（🇨🇳）、键帽（1️⃣ / 1⃣）、ZWJ（❤️‍🔥）也走彩色字体
+        assert!(shows_as_emoji('\u{261D}', &['\u{1F3FB}']));
+        assert!(shows_as_emoji('\u{1F1E8}', &['\u{1F1F3}']));
+        assert!(shows_as_emoji('1', &['\u{FE0F}', '\u{20E3}']));
+        assert!(shows_as_emoji('1', &['\u{20E3}']));
+        assert!(shows_as_emoji('\u{2764}', &['\u{200D}', '\u{1F525}']));
     }
 
     #[test]
     fn variation_selectors_choose_presentation() {
         // 默认按文字显示的 emoji 字符（含数字键帽的数字、#）后面跟着 U+FE0F 时按 emoji 显示
         for c in "❤☀✔1#".chars() {
-            assert!(shows_as_emoji(c, Some('\u{FE0F}')), "{c:?}");
+            assert!(shows_as_emoji(c, &['\u{FE0F}']), "{c:?}");
         }
         // 跟着 U+FE0E 的按文字显示
         for c in "😀⌚❤".chars() {
-            assert!(!shows_as_emoji(c, Some('\u{FE0E}')), "{c:?}");
+            assert!(!shows_as_emoji(c, &['\u{FE0E}']), "{c:?}");
         }
         // 不是 emoji 的字符跟着 U+FE0F 也不换字体
         for c in "a中★".chars() {
-            assert!(!shows_as_emoji(c, Some('\u{FE0F}')), "{c:?}");
+            assert!(!shows_as_emoji(c, &['\u{FE0F}']), "{c:?}");
         }
     }
 
@@ -155,8 +175,8 @@ mod tests {
     #[test]
     fn text_presentation_keeps_text_fonts() {
         for c in "✔★☀↑❤☺©™中あ한a1#*─█".chars() {
-            assert!(!shows_as_emoji(c, None), "{c:?}");
-            assert!(!shows_as_emoji(c, Some('\u{301}')), "{c:?}");
+            assert!(!shows_as_emoji(c, &[]), "{c:?}");
+            assert!(!shows_as_emoji(c, &['\u{301}']), "{c:?}");
         }
     }
 

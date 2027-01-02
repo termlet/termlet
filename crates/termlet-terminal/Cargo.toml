@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
+image.workspace = true
 termlet-io.workspace = true
 termlet-ghostty-sys.workspace = true
 regex.workspace = true

@@ -636,6 +636,13 @@ Default shortcuts:
 - Handy for giving screenshots to AI tools on the server.
 - Images up to 8MB.
 
+### Inline terminal images and composite emojis
+
+- The terminal supports the **Kitty graphics protocol** (direct `t=d` transmission), rendering inline images and animations from tools such as `kitten icat`, `chafa`, `yazi`, and `viu` over SSH and in local terminals on macOS and Linux (PNG / RGBA / RGB / grayscale, chunked payloads, source-rectangle cropping, z-index layering, Unicode placeholders, and scrollback tracking).
+  - Local Windows terminals cannot pass graphics APC sequences through Windows ConPTY; SSH sessions to remote servers and session playbacks render them natively.
+  - For security, local file, temporary file, and shared-memory media (`t=f`, `t=t`, `t=s`) are disabled; per-screen image storage is capped at 64 MiB, and PNG decoding caps raw input at 32 MiB, dimensions at 8192×8192, and decoded RGBA at 64 MiB.
+- **DEC 2027 grapheme cluster mode** is enabled by default so skin-tone modifiers, ZWJ sequences, flags, keycaps, and VS16 selectors align cleanly as single grapheme clusters and render in color (programs may still toggle it off with `\x1b[?2027l`).
+
 ### Encoding
 
 - Choose UTF-8, GBK / GB18030 or Big5 on the host's Terminal page.

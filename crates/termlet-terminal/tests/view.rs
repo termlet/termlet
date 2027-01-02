@@ -1457,3 +1457,114 @@ fn programs_can_write_the_clipboard_but_not_read_it(cx: &mut TestAppContext) {
     assert_eq!(clipboard_text(cx).as_deref(), Some("hi"));
     assert_eq!(events.lock().unwrap().len(), 2);
 }
+
+#[gpui_kit::test]
+fn grapheme_clusters_and_kitty_inline_images_render_and_clean_up(cx: &mut TestAppContext) {
+    fn encode_b64(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+        let mut i = 0;
+        while i < input.len() {
+            let b0 = input[i];
+            let b1 = input.get(i + 1).copied().unwrap_or(0);
+            let b2 = input.get(i + 2).copied().unwrap_or(0);
+            out.push(TABLE[(b0 >> 2) as usize] as char);
+            out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+            if i + 1 < input.len() {
+                out.push(TABLE[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            if i + 2 < input.len() {
+                out.push(TABLE[(b2 & 0x3F) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            i += 3;
+        }
+        out
+    }
+
+    let fixture = open(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(fixture.window, |_, window, _| window.refresh())
+            .unwrap();
+        cx.run_until_parked();
+    };
+    draw(cx);
+
+    // 1. 输出各类字素簇（肤色、ZWJ、VS16、国旗、键帽）+ 一张直传 PNG（f=100）+ 一张 U=1 虚拟占位符图
+    let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([20, 180, 90, 255]));
+    let mut png_buf = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png_buf, image::ImageFormat::Png).unwrap();
+    let png_b64 = encode_b64(&png_buf.into_inner());
+    let px_b64 = encode_b64(&[255, 80, 0, 255]);
+    let payload = format!(
+        "👍🏻 👨‍👩‍👧‍👦 ❤️ ☝🏻 1\u{FE0F}\u{20E3} 🇨🇳\r\n\
+         \x1b_Ga=T,f=100,i=1,c=4,r=2;{png_b64}\x1b\\\r\n\
+         \x1b_Ga=T,U=1,f=32,s=1,v=1,i=2,c=2,r=1;{px_b64}\x1b\\\x1b[38;5;2m\u{10EEEE}\u{10EEEE}\x1b[0m\r\n\
+         done\x1b[5n"
+    );
+    fixture.recorder.take();
+    fixture
+        .output
+        .try_send(IoEvent::Output(payload.into_bytes()))
+        .unwrap();
+    eventually(cx, |_| {
+        let written = fixture.recorder.written.lock().unwrap();
+        written.windows(4).any(|w| w == b"\x1b[0n")
+    });
+    let replies = String::from_utf8_lossy(&fixture.recorder.take()).into_owned();
+    assert!(replies.contains("\x1b_Gi=1;OK\x1b\\"), "{replies:?}");
+    assert!(replies.contains("\x1b_Gi=2;OK\x1b\\"), "{replies:?}");
+
+    draw(cx);
+    let mut snap = termlet_terminal::grid::GridSnapshot::default();
+    cx.update(|cx| {
+        fixture.view.read(cx).engine().snapshot(&mut snap, 0);
+    });
+    // 第一行首格是 👍🏻（单个宽字符格 + 肤色修饰符）
+    assert!(
+        snap.cell(termlet_terminal::GridPoint::new(0, 0))
+            .unwrap()
+            .is_wide()
+    );
+    assert_eq!(
+        snap.zerowidth(termlet_terminal::GridPoint::new(0, 0)),
+        &['\u{1F3FB}']
+    );
+    // 2 张内联图片已进入渲染快照并被无头绘制走通
+    assert_eq!(snap.images().len(), 2);
+
+    // 2. 删除固定放置（d=a）保留虚拟占位图，再按 ID 删除虚拟图（d=I,i=2）并重绘，验证清理 GPU 缓存无崩溃
+    fixture.recorder.take();
+    fixture
+        .output
+        .try_send(IoEvent::Output(b"\x1b_Ga=d,d=a\x1b\\\x1b[5n".to_vec()))
+        .unwrap();
+    eventually(cx, |_| {
+        let written = fixture.recorder.written.lock().unwrap();
+        written.windows(4).any(|w| w == b"\x1b[0n")
+    });
+    draw(cx);
+    cx.update(|cx| {
+        fixture.view.read(cx).engine().snapshot(&mut snap, 0);
+    });
+    assert_eq!(snap.images().len(), 1);
+
+    fixture.recorder.take();
+    fixture
+        .output
+        .try_send(IoEvent::Output(b"\x1b_Ga=d,d=I,i=2\x1b\\\x1b[5n".to_vec()))
+        .unwrap();
+    eventually(cx, |_| {
+        let written = fixture.recorder.written.lock().unwrap();
+        written.windows(4).any(|w| w == b"\x1b[0n")
+    });
+    draw(cx);
+    cx.update(|cx| {
+        fixture.view.read(cx).engine().snapshot(&mut snap, 0);
+    });
+    assert!(snap.images().is_empty());
+}

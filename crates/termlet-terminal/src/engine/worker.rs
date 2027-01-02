@@ -492,6 +492,7 @@ impl<K: Kernel> Worker<K> {
             self.kernel.sync_deadline(),
             self.pending_deadline,
             self.kernel.idle_deadline(),
+            self.kernel.animation_deadline(),
         ]
         .into_iter()
         .flatten()
@@ -703,6 +704,12 @@ impl<K: Kernel> Worker<K> {
         }
         if self.kernel.idle_deadline().is_some_and(|at| at <= now) {
             self.kernel.on_idle();
+        }
+        if self.kernel.animation_deadline().is_some_and(|at| at <= now)
+            && self.kernel.tick_animations(now)
+        {
+            self.changed = true;
+            self.publish(true, true);
         }
     }
 

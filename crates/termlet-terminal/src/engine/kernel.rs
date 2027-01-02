@@ -58,6 +58,16 @@ pub(crate) trait Kernel: GridText {
     /// 空闲后台维护到期时调用；不影响可见画面。
     fn on_idle(&mut self) {}
 
+    /// 内联动画图片（Kitty 图形协议动画帧）下一次切帧的到期时间；没有播放中的动画时为 `None`。
+    fn animation_deadline(&self) -> Option<Instant> {
+        None
+    }
+
+    /// 推进到期的内联动画帧，返回画面是否发生变化（变化时引擎会发布新快照并通知界面重绘）。
+    fn tick_animations(&mut self, _now: Instant) -> bool {
+        false
+    }
+
     /// 换上了新的传输：丢掉解析到一半的序列与同步更新缓冲着的字节，关闭 kitty 键盘协议与深浅色切换通知
     /// （新的 shell 还没有开启它们）。网格、回滚、选区保留。
     fn new_session(&mut self);

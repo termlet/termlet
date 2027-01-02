@@ -18,8 +18,8 @@ use gpui_kit::{
     App, Bounds, ClipboardItem, Context, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     FontFallbacks, InteractiveElement as _, IntoElement, KeyBinding, KeyContext, KeyDownEvent,
     KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem,
-    ParentElement as _, Pixels, Render, ScrollEvent, SharedString, Styled as _, Subscription, Task,
-    TestSupportExt as _, UTF16Selection, Unbind, Window, actions, div, px,
+    ParentElement as _, Pixels, Render, RenderImage, ScrollEvent, SharedString, Styled as _,
+    Subscription, Task, TestSupportExt as _, UTF16Selection, Unbind, Window, actions, div, px,
 };
 
 use std::sync::LazyLock;
@@ -33,7 +33,7 @@ use crate::element::{LayoutMetrics, TerminalElement};
 use crate::engine::{EngineEvent, OutputObserver, TerminalEngine};
 use crate::grid::{
     CursorShape, GridPoint, GridSnapshot, MouseTracking, Scroll, ScrollPosition, SelectionKind,
-    Side, TerminalModes,
+    Side, TerminalImage, TerminalModes,
 };
 use crate::highlight::{HighlightCache, Highlighter};
 use crate::kitty_keyboard::KeyboardFlags;
@@ -329,6 +329,59 @@ pub struct SearchSummary {
     pub total: usize,
 }
 
+/// 终端视图持有的 GPU 内联图片纹理缓存（按 `TerminalImage::generation` 去重，窗口或实体释放时主动 `drop_image`）。
+#[derive(Default)]
+pub(crate) struct GpuImageCache {
+    entries: HashMap<u64, Arc<RenderImage>>,
+    last_placements_gen: u64,
+}
+
+impl GpuImageCache {
+    pub(crate) fn get_or_create(&mut self, img: &TerminalImage) -> Option<Arc<RenderImage>> {
+        if let Some(existing) = self.entries.get(&img.generation) {
+            return Some(existing.clone());
+        }
+        let buf = image::RgbaImage::from_raw(img.width, img.height, img.bgra.clone())?;
+        let frame = image::Frame::new(buf);
+        let render = Arc::new(RenderImage::new([frame]));
+        self.entries.insert(img.generation, render.clone());
+        Some(render)
+    }
+
+    /// 当放置列表代次变化（或当前已无图片）时，释放不再可见的图片对应的 GPU 纹理，防止显存泄漏。
+    pub(crate) fn prune_unused(
+        &mut self,
+        placements_gen: u64,
+        active_gens: &[u64],
+        window: &mut Window,
+    ) {
+        if self.entries.is_empty() {
+            self.last_placements_gen = placements_gen;
+            return;
+        }
+        if placements_gen == self.last_placements_gen && !active_gens.is_empty() {
+            return;
+        }
+        self.last_placements_gen = placements_gen;
+        let stale: Vec<u64> = self
+            .entries
+            .keys()
+            .copied()
+            .filter(|g| !active_gens.contains(g))
+            .collect();
+        for g in stale {
+            if let Some(img) = self.entries.remove(&g) {
+                let _ = window.drop_image(img);
+            }
+        }
+    }
+
+    fn drain_all(&mut self) -> Vec<Arc<RenderImage>> {
+        self.last_placements_gen = 0;
+        self.entries.drain().map(|(_, img)| img).collect()
+    }
+}
+
 pub struct TerminalView {
     engine: TerminalEngine,
     focus: FocusHandle,
@@ -352,6 +405,8 @@ pub struct TerminalView {
     working_directory: Option<String>,
     /// 关键词高亮的匹配缓存（渲染时使用）
     highlight_cache: RefCell<HighlightCache>,
+    /// 内联图片的 GPU 纹理缓存（渲染时按代次复用，释放视图/换窗时清显存）
+    image_cache: RefCell<GpuImageCache>,
     /// 绘制用的可见区快照（引擎线程填好，与它交换缓冲；内容没变时不换）
     snapshot: RefCell<GridSnapshot>,
     /// 用户键入的内容不直接写给远端，改为发出 [`TerminalViewEvent::Typed`]
@@ -372,6 +427,7 @@ pub struct TerminalView {
     accepted: Option<String>,
     _events: Task<()>,
     _subscriptions: Vec<Subscription>,
+    _release: Subscription,
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -394,6 +450,7 @@ impl TerminalView {
         let task = Self::watch_engine(&engine, window, cx);
         let focus = cx.focus_handle();
         let subscriptions = Self::window_subscriptions(&focus, window, cx);
+        let release = cx.on_release(|view, cx| view.drop_all_images(None, cx));
         Self {
             engine,
             focus,
@@ -411,6 +468,7 @@ impl TerminalView {
             hovered_link: None,
             working_directory: None,
             highlight_cache: RefCell::new(HighlightCache::default()),
+            image_cache: RefCell::new(GpuImageCache::default()),
             snapshot: RefCell::default(),
             forward_input: false,
             reported_keys: Vec::new(),
@@ -422,6 +480,23 @@ impl TerminalView {
             accepted: None,
             _events: task,
             _subscriptions: subscriptions,
+            _release: release,
+        }
+    }
+
+    fn drop_all_images(&mut self, window: Option<&mut Window>, cx: &mut App) {
+        let images = self.image_cache.get_mut().drain_all();
+        if images.is_empty() {
+            return;
+        }
+        if let Some(window) = window {
+            for img in images {
+                cx.drop_image(img, Some(window));
+            }
+        } else {
+            for img in images {
+                cx.drop_image(img, None);
+            }
         }
     }
 
@@ -454,6 +529,7 @@ impl TerminalView {
     /// 重新登记（接收引擎事件的任务按视图当前所在的窗口执行，画出后自动跟过去）。引擎、画面与回滚、选区、查找、字号
     /// 调整都不变。
     pub fn rebind_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_all_images(Some(window), cx);
         self._subscriptions = Self::window_subscriptions(&self.focus, window, cx);
         self.refresh_blink_attention(window, cx);
         cx.notify();
@@ -507,6 +583,7 @@ impl TerminalView {
         self.suggestion_cache.replace(None);
         self.accepted = None;
         *self.highlight_cache.borrow_mut() = HighlightCache::default();
+        self.drop_all_images(Some(window), cx);
         if let Some(search) = self.search.as_mut() {
             search.position = None;
             search.matches.clear();
@@ -684,6 +761,11 @@ impl TerminalView {
     /// 关键词高亮的匹配缓存（给绘制用）。
     pub(crate) fn highlight_cache(&self) -> &RefCell<HighlightCache> {
         &self.highlight_cache
+    }
+
+    /// 内联图片的 GPU 纹理缓存（给绘制用）。
+    pub(crate) fn image_cache(&self) -> &RefCell<GpuImageCache> {
+        &self.image_cache
     }
 
     /// 可见区快照的缓冲（给绘制用）。

@@ -59,6 +59,8 @@ pub(crate) struct HiddenState {
     pub insert: bool,
     /// 换行时回到行首（LNM）
     pub line_feed_new_line: bool,
+    /// 字素簇模式（DEC 2027，默认开启）
+    pub grapheme_cluster: bool,
     pub show_cursor: bool,
     /// 程序用 DECSCUSR 设的光标形状与是否闪烁；没有设过（用默认的）为 `None`
     pub cursor_style: Option<(CursorShape, bool)>,
@@ -537,6 +539,9 @@ fn write_state(
     }
     if state.line_feed_new_line {
         out.push_str("\x1b[20h");
+    }
+    if !state.grapheme_cluster {
+        out.push_str("\x1b[?2027l");
     }
     if !state.show_cursor {
         out.push_str("\x1b[?25l");

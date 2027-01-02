@@ -21,11 +21,13 @@
 //!   用 `ghostty_snapshot_encode/decode` 克隆只读副本执行 DECRC 与切回主屏幕，完全不触碰实时终端状态。
 
 use std::cell::{Cell as StdCell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::ffi::{c_int, c_void};
 use std::marker::PhantomData;
 use std::ops::{Range, RangeInclusive};
 use std::pin::Pin;
 use std::ptr;
+use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
 use termlet_ghostty_sys::{
@@ -39,16 +41,31 @@ use termlet_ghostty_sys::{
     GHOSTTY_FORMATTER_EXTRA_SCROLLING_REGION, GHOSTTY_FORMATTER_EXTRA_TABSTOPS,
     GHOSTTY_FORMATTER_EXTRAS_NONE, GHOSTTY_FORMATTER_FORMAT_PLAIN, GHOSTTY_FORMATTER_FORMAT_VT,
     GHOSTTY_FORMATTER_OPT_EMIT, GHOSTTY_FORMATTER_OPT_EXTRAS, GHOSTTY_FORMATTER_OPT_SELECTION,
-    GHOSTTY_FORMATTER_OPT_TRIM, GHOSTTY_FORMATTER_OPT_UNWRAP, GHOSTTY_MODE_BRACKETED_PASTE,
-    GHOSTTY_MODE_CURSOR_KEYS, GHOSTTY_MODE_INSERT, GHOSTTY_MODE_LINEFEED,
-    GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL, GHOSTTY_MODE_MOUSE_EVENT_ANY,
+    GHOSTTY_FORMATTER_OPT_TRIM, GHOSTTY_FORMATTER_OPT_UNWRAP, GHOSTTY_IMAGE_LAYER_ABOVE_TEXT,
+    GHOSTTY_IMAGE_LAYER_BELOW_BACKGROUND, GHOSTTY_IMAGE_LAYER_BELOW_TEXT,
+    GHOSTTY_IMAGE_PROTOCOL_KITTY, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION,
+    GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_FORMAT, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_HEIGHT,
+    GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_PIXELS, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_WIDTH,
+    GHOSTTY_KITTY_IMAGE_FORMAT_GRAY, GHOSTTY_KITTY_IMAGE_FORMAT_GRAY_ALPHA,
+    GHOSTTY_KITTY_IMAGE_FORMAT_RGB, GHOSTTY_KITTY_IMAGE_FORMAT_RGBA, GHOSTTY_MODE_BRACKETED_PASTE,
+    GHOSTTY_MODE_CURSOR_KEYS, GHOSTTY_MODE_GRAPHEME_CLUSTER, GHOSTTY_MODE_INSERT,
+    GHOSTTY_MODE_LINEFEED, GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL, GHOSTTY_MODE_MOUSE_EVENT_ANY,
     GHOSTTY_MODE_MOUSE_EVENT_BUTTON, GHOSTTY_MODE_MOUSE_EVENT_NORMAL,
     GHOSTTY_MODE_MOUSE_FORMAT_SGR, GHOSTTY_MODE_MOUSE_FORMAT_UTF8, GHOSTTY_MODE_ORIGIN,
     GHOSTTY_MODE_REPORT_COLOR_SCHEME, GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, GHOSTTY_MODE_WRAPAROUND,
     GHOSTTY_OUT_OF_SPACE, GHOSTTY_POINT_TAG_SCREEN, GHOSTTY_RENDER_STATE_DATA_COLORS,
     GHOSTTY_RENDER_STATE_DATA_CURSOR, GHOSTTY_RENDER_STATE_DATA_DIRTY,
-    GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, GHOSTTY_RENDER_STATE_DIRTY_FALSE,
-    GHOSTTY_RENDER_STATE_DIRTY_FULL, GHOSTTY_RENDER_STATE_OPT_DIRTY,
+    GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR,
+    GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR,
+    GHOSTTY_RENDER_STATE_DIRTY_FALSE, GHOSTTY_RENDER_STATE_DIRTY_FULL,
+    GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_X, GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_Y,
+    GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_GENERATION, GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_ID,
+    GHOSTTY_RENDER_STATE_IMAGE_DATA_LAYER, GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_HEIGHT,
+    GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_WIDTH, GHOSTTY_RENDER_STATE_IMAGE_DATA_PROTOCOL,
+    GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_HEIGHT, GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_WIDTH,
+    GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_X, GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_Y,
+    GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_COL, GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_ROW,
+    GHOSTTY_RENDER_STATE_IMAGE_DATA_Z, GHOSTTY_RENDER_STATE_OPT_DIRTY,
     GHOSTTY_RENDER_STATE_OPT_OVERSCAN, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF,
     GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
     GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY,
@@ -60,50 +77,59 @@ use termlet_ghostty_sys::{
     GHOSTTY_STYLE_COLOR_PALETTE, GHOSTTY_STYLE_COLOR_RGB, GHOSTTY_STYLE_FLAG_BOLD,
     GHOSTTY_STYLE_FLAG_FAINT, GHOSTTY_STYLE_FLAG_INVERSE, GHOSTTY_STYLE_FLAG_INVISIBLE,
     GHOSTTY_STYLE_FLAG_ITALIC, GHOSTTY_STYLE_FLAG_STRIKETHROUGH, GHOSTTY_SUCCESS,
-    GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE,
-    GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING, GHOSTTY_TERMINAL_COMPRESSION_RESULT_UNSUPPORTED,
-    GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND,
-    GHOSTTY_TERMINAL_DATA_COLOR_CURSOR, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND,
-    GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, GHOSTTY_TERMINAL_DATA_COLS,
-    GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP, GHOSTTY_TERMINAL_DATA_CURSOR_SGR_STYLE,
-    GHOSTTY_TERMINAL_DATA_CURSOR_VISIBLE, GHOSTTY_TERMINAL_DATA_CURSOR_X,
-    GHOSTTY_TERMINAL_DATA_CURSOR_Y, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS,
+    GHOSTTY_SYS_OPT_DECODE_PNG, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL,
+    GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE, GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING,
+    GHOSTTY_TERMINAL_COMPRESSION_RESULT_UNSUPPORTED, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
+    GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR,
+    GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE,
+    GHOSTTY_TERMINAL_DATA_COLS, GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP,
+    GHOSTTY_TERMINAL_DATA_CURSOR_SGR_STYLE, GHOSTTY_TERMINAL_DATA_CURSOR_VISIBLE,
+    GHOSTTY_TERMINAL_DATA_CURSOR_X, GHOSTTY_TERMINAL_DATA_CURSOR_Y,
+    GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS,
     GHOSTTY_TERMINAL_DATA_MODE, GHOSTTY_TERMINAL_DATA_ROWS, GHOSTTY_TERMINAL_DATA_SCROLLBAR,
     GHOSTTY_TERMINAL_DATA_TITLE, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, GHOSTTY_TERMINAL_OPT_BELL,
     GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND,
     GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND,
     GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME,
     GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK,
-    GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, GHOSTTY_TERMINAL_OPT_MODE,
-    GHOSTTY_TERMINAL_OPT_RESET, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
-    GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, GHOSTTY_TERMINAL_OPT_SIZE,
-    GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, GHOSTTY_TERMINAL_OPT_USERDATA,
-    GHOSTTY_TERMINAL_OPT_WRITE_PTY, GHOSTTY_TERMINAL_SCREEN_ALTERNATE, GhosttyCell,
-    GhosttyCellsView, GhosttyClipboardWrite, GhosttyClipboardWriteReply, GhosttyCodepointBuffer,
-    GhosttyColorRgb, GhosttyColorScheme, GhosttyCursorStyle, GhosttyFormatter, GhosttyGridRef,
-    GhosttyMode, GhosttyPoint, GhosttyPointCoordinate, GhosttyRenderState,
-    GhosttyRenderStateColors, GhosttyRenderStateCursor, GhosttyRenderStateDirty,
-    GhosttyRenderStateOverscan, GhosttyRenderStateRowCells, GhosttyRenderStateRowId,
-    GhosttyRenderStateRowIterator, GhosttyRow, GhosttySelection, GhosttySizeReportSize,
-    GhosttySnapshotDecoder, GhosttyString, GhosttyStyle, GhosttyStyleColor, GhosttyTerminal,
+    GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE,
+    GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM,
+    GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+    GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, GHOSTTY_TERMINAL_OPT_MODE,
+    GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, GHOSTTY_TERMINAL_OPT_RESET,
+    GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES,
+    GHOSTTY_TERMINAL_OPT_SIZE, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, GHOSTTY_TERMINAL_OPT_USERDATA,
+    GHOSTTY_TERMINAL_OPT_WRITE_PTY, GHOSTTY_TERMINAL_SCREEN_ALTERNATE, GhosttyAllocator,
+    GhosttyCell, GhosttyCellsView, GhosttyClipboardWrite, GhosttyClipboardWriteReply,
+    GhosttyCodepointBuffer, GhosttyColorRgb, GhosttyColorScheme, GhosttyCursorStyle,
+    GhosttyFormatter, GhosttyGridRef, GhosttyImageLayer, GhosttyImageProtocol,
+    GhosttyKittyGraphics, GhosttyKittyImageFormat, GhosttyMode, GhosttyPoint,
+    GhosttyPointCoordinate, GhosttyRenderState, GhosttyRenderStateColors, GhosttyRenderStateCursor,
+    GhosttyRenderStateDirty, GhosttyRenderStateImageIterator, GhosttyRenderStateOverscan,
+    GhosttyRenderStateRowCells, GhosttyRenderStateRowId, GhosttyRenderStateRowIterator, GhosttyRow,
+    GhosttySelection, GhosttySizeReportSize, GhosttySnapshotDecoder, GhosttyString, GhosttyStyle,
+    GhosttyStyleColor, GhosttySysDecodePngFn, GhosttySysImage, GhosttyTerminal,
     GhosttyTerminalCompressionResult, GhosttyTerminalModeConfig, GhosttyTerminalScrollViewport,
     GhosttyTerminalScrollbar, GhosttyTerminalSelectLineOptions,
     GhosttyTerminalSelectWordBetweenOptions, GhosttyTerminalSelectWordOptions,
-    GhosttyTrackedGridRef, ghostty_cell_get, ghostty_formatter_format_alloc,
+    GhosttyTrackedGridRef, ghostty_alloc, ghostty_cell_get, ghostty_formatter_format_alloc,
     ghostty_formatter_free, ghostty_formatter_set, ghostty_formatter_terminal_new, ghostty_free,
     ghostty_grid_ref_cell, ghostty_grid_ref_graphemes, ghostty_grid_ref_hyperlink_uri,
-    ghostty_grid_ref_row, ghostty_grid_ref_style, ghostty_render_state_clean,
-    ghostty_render_state_free, ghostty_render_state_get, ghostty_render_state_new,
-    ghostty_render_state_row_cells_free, ghostty_render_state_row_cells_get,
-    ghostty_render_state_row_cells_new, ghostty_render_state_row_cells_select,
-    ghostty_render_state_row_get, ghostty_render_state_row_iterator_free,
-    ghostty_render_state_row_iterator_new, ghostty_render_state_row_iterator_next,
-    ghostty_render_state_set, ghostty_render_state_update, ghostty_row_get,
-    ghostty_snapshot_decoder_decode, ghostty_snapshot_decoder_free,
-    ghostty_snapshot_decoder_new_buf, ghostty_snapshot_encode_alloc, ghostty_terminal_compress,
-    ghostty_terminal_compression_activity, ghostty_terminal_free, ghostty_terminal_get,
-    ghostty_terminal_grid_ref, ghostty_terminal_grid_ref_track, ghostty_terminal_new,
-    ghostty_terminal_point_from_grid_ref, ghostty_terminal_resize,
+    ghostty_grid_ref_row, ghostty_grid_ref_style, ghostty_kitty_graphics_animation_tick,
+    ghostty_kitty_graphics_get, ghostty_kitty_graphics_image, ghostty_kitty_graphics_image_get,
+    ghostty_render_state_clean, ghostty_render_state_free, ghostty_render_state_get,
+    ghostty_render_state_image_get, ghostty_render_state_image_iterator_free,
+    ghostty_render_state_image_iterator_new, ghostty_render_state_image_iterator_next,
+    ghostty_render_state_new, ghostty_render_state_row_cells_free,
+    ghostty_render_state_row_cells_get, ghostty_render_state_row_cells_new,
+    ghostty_render_state_row_cells_select, ghostty_render_state_row_get,
+    ghostty_render_state_row_iterator_free, ghostty_render_state_row_iterator_new,
+    ghostty_render_state_row_iterator_next, ghostty_render_state_set, ghostty_render_state_update,
+    ghostty_row_get, ghostty_snapshot_decoder_decode, ghostty_snapshot_decoder_free,
+    ghostty_snapshot_decoder_new_buf, ghostty_snapshot_encode_alloc, ghostty_sys_set,
+    ghostty_terminal_compress, ghostty_terminal_compression_activity, ghostty_terminal_free,
+    ghostty_terminal_get, ghostty_terminal_grid_ref, ghostty_terminal_grid_ref_track,
+    ghostty_terminal_new, ghostty_terminal_point_from_grid_ref, ghostty_terminal_resize,
     ghostty_terminal_scroll_viewport, ghostty_terminal_select_line, ghostty_terminal_select_word,
     ghostty_terminal_select_word_between, ghostty_terminal_set, ghostty_terminal_vt_write,
     ghostty_tracked_grid_ref_free, ghostty_tracked_grid_ref_point, ghostty_tracked_grid_ref_set,
@@ -115,11 +141,81 @@ use crate::colors::{Color, ColorOverrides, Palette, Rgb};
 use crate::dump::{HiddenState, SavedCursor};
 use crate::grid::{
     Cell, CellExtra, CellFlags, Cursor, CursorShape, GridDimensions, GridMark, GridPoint,
-    GridSnapshot, GridText, Hyperlink, MouseEncoding, MouseTracking, Scroll, ScrollPosition,
-    SelectionKind, SelectionRange, Side, TerminalModes,
+    GridSnapshot, GridText, Hyperlink, ImageLayer, ImagePlacement, MouseEncoding, MouseTracking,
+    Scroll, ScrollPosition, SelectionKind, SelectionRange, Side, TerminalImage, TerminalModes,
 };
 use crate::kitty_keyboard::KeyboardFlags;
 use crate::theme_mode::Theme;
+
+/// 单屏 Kitty 内联图片的存储上限（64 MiB；未传图时零占用）。
+const KITTY_IMAGE_STORAGE_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// PNG 解码安全上限：防止远端恶意构造超大尺寸或高压缩比 PNG 炸弹耗尽内存。
+const MAX_PNG_INPUT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_PNG_DIMENSION: u32 = 8192;
+const MAX_PNG_DECODED_BYTES: usize = 64 * 1024 * 1024;
+
+/// 进程级注册一次 PNG 解码回调（`sys.h` 约定在使用任何终端功能前注册一次）。
+fn ensure_sys_png_decoder() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        let cb: GhosttySysDecodePngFn = decode_png_callback;
+        unsafe {
+            let _ = ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, cb as *const c_void);
+        }
+    });
+}
+
+/// `libghostty-vt` 收到 Kitty PNG 图片（`f=100`）时调用的系统解码回调。
+unsafe extern "C" fn decode_png_callback(
+    _userdata: *mut c_void,
+    allocator: *const GhosttyAllocator,
+    data: *const u8,
+    data_len: usize,
+    out: *mut GhosttySysImage,
+) -> bool {
+    if data.is_null() || out.is_null() || data_len == 0 || data_len > MAX_PNG_INPUT_BYTES {
+        return false;
+    }
+    let result = std::panic::catch_unwind(|| {
+        let bytes = unsafe { std::slice::from_raw_parts(data, data_len) };
+        let mut reader =
+            image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_PNG_DIMENSION);
+        limits.max_image_height = Some(MAX_PNG_DIMENSION);
+        limits.max_alloc = Some(MAX_PNG_DECODED_BYTES as u64);
+        reader.limits(limits);
+        let decoded = reader.decode().ok()?;
+        let rgba = decoded.into_rgba8();
+        let (width, height) = rgba.dimensions();
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let raw = rgba.as_raw();
+        let expected = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
+        if raw.len() != expected || expected > MAX_PNG_DECODED_BYTES {
+            return None;
+        }
+        let ptr = unsafe { ghostty_alloc(allocator, expected) };
+        if ptr.is_null() {
+            return None;
+        }
+        unsafe {
+            ptr::copy_nonoverlapping(raw.as_ptr(), ptr, expected);
+            *out = GhosttySysImage {
+                width,
+                height,
+                data: ptr,
+                data_len: expected,
+            };
+        }
+        Some(())
+    });
+    matches!(result, Ok(Some(())))
+}
 
 /// DEC 2026 同步更新的最长等待时间（与 alacritty/vte 一致）。
 const SYNC_TIMEOUT: Duration = Duration::from_millis(150);
@@ -340,11 +436,14 @@ struct RenderCache {
     state: GhosttyRenderState,
     row_iter: GhosttyRenderStateRowIterator,
     row_cells: GhosttyRenderStateRowCells,
+    image_iter: GhosttyRenderStateImageIterator,
     overscan: GhosttyRenderStateOverscan,
     /// `state` 是否已同步到终端最新状态
     synced: bool,
     /// `rows`/`cells` 是否已同步到 `state`
     rows_synced: bool,
+    /// `placements` 是否已同步到 `state`
+    images_synced: bool,
     /// 下次 `update` 前是否需要强制 `DIRTY_FULL`
     force_full_state: bool,
     /// 下次重建行缓存时是否忽略上一帧的 `row_id` 复用
@@ -356,6 +455,10 @@ struct RenderCache {
     /// 上次 `update` 缓存的光标与配色
     cursor: GhosttyRenderStateCursor,
     colors: GhosttyRenderStateColors,
+    /// 缓存的可见区图片放置与按 `image_generation` 去重的直通 BGRA 像素
+    placements_gen: u64,
+    placements: Vec<ImagePlacement>,
+    pixel_cache: HashMap<u64, Arc<TerminalImage>>,
     /// 上一帧已解码的行缓存（双缓冲复用）
     cached_cols: usize,
     rows: Vec<CachedRenderRow>,
@@ -388,6 +491,7 @@ impl RenderCache {
         let mut state: GhosttyRenderState = ptr::null_mut();
         let mut row_iter: GhosttyRenderStateRowIterator = ptr::null_mut();
         let mut row_cells: GhosttyRenderStateRowCells = ptr::null_mut();
+        let mut image_iter: GhosttyRenderStateImageIterator = ptr::null_mut();
         unsafe {
             assert_eq!(
                 ghostty_render_state_new(ptr::null(), &raw mut state),
@@ -401,14 +505,20 @@ impl RenderCache {
                 ghostty_render_state_row_cells_new(ptr::null(), &raw mut row_cells),
                 GHOSTTY_SUCCESS
             );
+            assert_eq!(
+                ghostty_render_state_image_iterator_new(ptr::null(), &raw mut image_iter),
+                GHOSTTY_SUCCESS
+            );
         }
         Self {
             state,
             row_iter,
             row_cells,
+            image_iter,
             overscan: GhosttyRenderStateOverscan::default(),
             synced: false,
             rows_synced: false,
+            images_synced: false,
             force_full_state: true,
             invalidate_rows: true,
             cursor_dirty: true,
@@ -416,6 +526,9 @@ impl RenderCache {
             last_cursor_blinking: false,
             cursor: GhosttyRenderStateCursor::default(),
             colors: GhosttyRenderStateColors::default(),
+            placements_gen: 0,
+            placements: Vec::new(),
+            pixel_cache: HashMap::new(),
             cached_cols: 0,
             rows: Vec::new(),
             cells: Vec::new(),
@@ -434,6 +547,7 @@ impl RenderCache {
     fn mark_vt_dirty(&mut self) {
         self.synced = false;
         self.rows_synced = false;
+        self.images_synced = false;
         self.cursor_dirty = true;
     }
 
@@ -441,6 +555,7 @@ impl RenderCache {
     fn invalidate_all(&mut self) {
         self.synced = false;
         self.rows_synced = false;
+        self.images_synced = false;
         self.force_full_state = true;
         self.invalidate_rows = true;
         self.cursor_dirty = true;
@@ -475,6 +590,213 @@ impl RenderCache {
         }
         self.synced = true;
         self.rows_synced = false;
+        self.images_synced = false;
+    }
+
+    /// 同步可见区内的 Kitty 图形放置列表：无图片或放置代次未变时只读一次 `u64`，零分配。
+    fn ensure_images_synced(&mut self, term: GhosttyTerminal) {
+        self.ensure_synced(term);
+        if self.images_synced {
+            return;
+        }
+        let mut pgen: u64 = 0;
+        let ok = unsafe {
+            ghostty_render_state_get(
+                self.state,
+                GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION,
+                (&raw mut pgen).cast(),
+            )
+        };
+        if ok != GHOSTTY_SUCCESS {
+            self.placements.clear();
+            self.pixel_cache.clear();
+            self.placements_gen = 0;
+            self.images_synced = true;
+            return;
+        }
+        if pgen == self.placements_gen && (pgen != 0 || self.placements.is_empty()) {
+            self.images_synced = true;
+            return;
+        }
+        self.placements_gen = pgen;
+        self.placements.clear();
+
+        if pgen == 0 {
+            self.pixel_cache.clear();
+            self.images_synced = true;
+            return;
+        }
+
+        let mut graphics: GhosttyKittyGraphics = ptr::null_mut();
+        let has_graphics = unsafe {
+            ghostty_terminal_get(
+                term,
+                GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS,
+                (&raw mut graphics).cast(),
+            ) == GHOSTTY_SUCCESS
+                && !graphics.is_null()
+        };
+        if !has_graphics {
+            self.pixel_cache.clear();
+            self.images_synced = true;
+            return;
+        }
+
+        let mut active_gens = HashSet::new();
+        unsafe {
+            if ghostty_render_state_get(
+                self.state,
+                GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR,
+                (&raw mut self.image_iter).cast(),
+            ) == GHOSTTY_SUCCESS
+            {
+                while ghostty_render_state_image_iterator_next(self.image_iter) {
+                    let mut protocol: GhosttyImageProtocol = -1;
+                    if ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_PROTOCOL,
+                        (&raw mut protocol).cast(),
+                    ) != GHOSTTY_SUCCESS
+                        || protocol != GHOSTTY_IMAGE_PROTOCOL_KITTY
+                    {
+                        continue;
+                    }
+                    let mut image_id: u32 = 0;
+                    let mut image_gen: u64 = 0;
+                    let mut layer_raw: GhosttyImageLayer = GHOSTTY_IMAGE_LAYER_ABOVE_TEXT;
+                    let mut z: i32 = 0;
+                    let mut viewport_col: i32 = 0;
+                    let mut viewport_row: i32 = 0;
+                    let mut cell_offset_x: u32 = 0;
+                    let mut cell_offset_y: u32 = 0;
+                    let mut pixel_width: u32 = 0;
+                    let mut pixel_height: u32 = 0;
+                    let mut source_x: u32 = 0;
+                    let mut source_y: u32 = 0;
+                    let mut source_width: u32 = 0;
+                    let mut source_height: u32 = 0;
+
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_ID,
+                        (&raw mut image_id).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_GENERATION,
+                        (&raw mut image_gen).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_LAYER,
+                        (&raw mut layer_raw).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_Z,
+                        (&raw mut z).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_COL,
+                        (&raw mut viewport_col).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_ROW,
+                        (&raw mut viewport_row).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_X,
+                        (&raw mut cell_offset_x).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_Y,
+                        (&raw mut cell_offset_y).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_WIDTH,
+                        (&raw mut pixel_width).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_HEIGHT,
+                        (&raw mut pixel_height).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_X,
+                        (&raw mut source_x).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_Y,
+                        (&raw mut source_y).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_WIDTH,
+                        (&raw mut source_width).cast(),
+                    );
+                    ghostty_render_state_image_get(
+                        self.image_iter,
+                        GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_HEIGHT,
+                        (&raw mut source_height).cast(),
+                    );
+
+                    if image_gen == 0
+                        || pixel_width == 0
+                        || pixel_height == 0
+                        || source_width == 0
+                        || source_height == 0
+                    {
+                        continue;
+                    }
+
+                    let image = if let Some(cached) = self.pixel_cache.get(&image_gen) {
+                        cached.clone()
+                    } else {
+                        let Some(loaded) = load_kitty_image_bgra(graphics, image_id, image_gen)
+                        else {
+                            continue;
+                        };
+                        let arc = Arc::new(loaded);
+                        self.pixel_cache.insert(image_gen, arc.clone());
+                        arc
+                    };
+                    active_gens.insert(image_gen);
+
+                    let layer = match layer_raw {
+                        GHOSTTY_IMAGE_LAYER_BELOW_BACKGROUND => ImageLayer::BelowBackground,
+                        GHOSTTY_IMAGE_LAYER_BELOW_TEXT => ImageLayer::BelowText,
+                        _ => ImageLayer::AboveText,
+                    };
+                    self.placements.push(ImagePlacement {
+                        image,
+                        layer,
+                        z,
+                        viewport_col,
+                        viewport_row,
+                        cell_offset_x,
+                        cell_offset_y,
+                        pixel_width,
+                        pixel_height,
+                        source_x,
+                        source_y,
+                        source_width,
+                        source_height,
+                    });
+                }
+            }
+        }
+
+        self.placements.sort_by_key(|p| (p.layer, p.z));
+        self.pixel_cache
+            .retain(|generation, _| active_gens.contains(generation));
+        self.images_synced = true;
     }
 
     /// 将当前 `GhosttyRenderState` 里的行增量解码进 `self.rows` / `self.cells`，未改动的行按 `row_id` 直接 `memcpy` 复用。
@@ -769,11 +1091,104 @@ impl RenderCache {
 impl Drop for RenderCache {
     fn drop(&mut self) {
         unsafe {
+            ghostty_render_state_image_iterator_free(self.image_iter);
             ghostty_render_state_row_cells_free(self.row_cells);
             ghostty_render_state_row_iterator_free(self.row_iter);
             ghostty_render_state_free(self.state);
         }
     }
+}
+
+/// 从 `GhosttyKittyGraphics` 存储读出一张图片的像素并转换为直通 BGRA（供 GPUI `RenderImage` 直接上传）。
+fn load_kitty_image_bgra(
+    graphics: GhosttyKittyGraphics,
+    image_id: u32,
+    generation: u64,
+) -> Option<TerminalImage> {
+    let img = unsafe { ghostty_kitty_graphics_image(graphics, image_id) };
+    if img.is_null() {
+        return None;
+    }
+    let mut width: u32 = 0;
+    let mut height: u32 = 0;
+    let mut format: GhosttyKittyImageFormat = GHOSTTY_KITTY_IMAGE_FORMAT_RGBA;
+    let mut pixels = GhosttyString {
+        ptr: ptr::null(),
+        len: 0,
+    };
+    unsafe {
+        if ghostty_kitty_graphics_image_get(
+            img,
+            GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_WIDTH,
+            (&raw mut width).cast(),
+        ) != GHOSTTY_SUCCESS
+            || ghostty_kitty_graphics_image_get(
+                img,
+                GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_HEIGHT,
+                (&raw mut height).cast(),
+            ) != GHOSTTY_SUCCESS
+            || ghostty_kitty_graphics_image_get(
+                img,
+                GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_FORMAT,
+                (&raw mut format).cast(),
+            ) != GHOSTTY_SUCCESS
+            || ghostty_kitty_graphics_image_get(
+                img,
+                GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_PIXELS,
+                (&raw mut pixels).cast(),
+            ) != GHOSTTY_SUCCESS
+        {
+            return None;
+        }
+    }
+    if width == 0 || height == 0 || pixels.ptr.is_null() || pixels.len == 0 {
+        return None;
+    }
+    let pixel_count = (width as usize).checked_mul(height as usize)?;
+    let out_len = pixel_count.checked_mul(4)?;
+    let src = unsafe { std::slice::from_raw_parts(pixels.ptr, pixels.len) };
+    let mut bgra = Vec::with_capacity(out_len);
+    match format {
+        GHOSTTY_KITTY_IMAGE_FORMAT_RGBA => {
+            if src.len() != out_len {
+                return None;
+            }
+            for &[r, g, b, a] in src.as_chunks::<4>().0 {
+                bgra.extend_from_slice(&[b, g, r, a]);
+            }
+        }
+        GHOSTTY_KITTY_IMAGE_FORMAT_RGB => {
+            if src.len() != pixel_count.checked_mul(3)? {
+                return None;
+            }
+            for &[r, g, b] in src.as_chunks::<3>().0 {
+                bgra.extend_from_slice(&[b, g, r, 0xFF]);
+            }
+        }
+        GHOSTTY_KITTY_IMAGE_FORMAT_GRAY_ALPHA => {
+            if src.len() != pixel_count.checked_mul(2)? {
+                return None;
+            }
+            for &[y, a] in src.as_chunks::<2>().0 {
+                bgra.extend_from_slice(&[y, y, y, a]);
+            }
+        }
+        GHOSTTY_KITTY_IMAGE_FORMAT_GRAY => {
+            if src.len() != pixel_count {
+                return None;
+            }
+            for &y in src {
+                bgra.extend_from_slice(&[y, y, y, 0xFF]);
+            }
+        }
+        _ => return None,
+    }
+    Some(TerminalImage {
+        generation,
+        width,
+        height,
+        bgra,
+    })
 }
 
 /// 全量回滚检索使用的滑动行窗口缓存（独立 `GhosttyRenderState`，仅在读取历史时按需填充）。
@@ -1089,8 +1504,15 @@ pub(crate) struct GhosttyKernel {
     sync_deadline: Option<Instant>,
     sync_buf: Vec<u8>,
     sync_parse: SyncParseState,
+    /// 传给 Ghostty 的单格像素尺寸（Kitty 图片放置坐标和大小都以此为单位）
+    cell_size_px: (u32, u32),
     /// 空闲回滚压缩调度状态
     compress: StdCell<CompressState>,
+    /// Kitty 动画帧单调时钟起点与下次切帧时间
+    anim_epoch: Instant,
+    anim_deadline: Option<Instant>,
+    /// 上一次观察到的 Kitty 图形存储代次（用于快速跳过无动画时的 tick）
+    last_kitty_gfx_gen: u64,
     /// `!Send`、`!Sync` 标记
     _not_send: PhantomData<*const ()>,
 }
@@ -1124,8 +1546,19 @@ impl Drop for GhosttyKernel {
 
 impl GhosttyKernel {
     pub(crate) fn new(scrollback: usize, size: GridSize, events: KernelEvents) -> Self {
+        ensure_sys_png_decoder();
         let cols = size.columns.max(2);
         let rows = size.rows.max(1);
+        let cell_w = if size.cell_width > 0 {
+            u32::from(size.cell_width)
+        } else {
+            8
+        };
+        let cell_h = if size.cell_height > 0 {
+            u32::from(size.cell_height)
+        } else {
+            16
+        };
         let mut term: GhosttyTerminal = ptr::null_mut();
         unsafe {
             assert_eq!(
@@ -1133,20 +1566,52 @@ impl GhosttyKernel {
                 GHOSTTY_SUCCESS,
                 "创建 GhosttyTerminal 失败"
             );
-            if size.cell_width > 0 || size.cell_height > 0 {
-                let _ = ghostty_terminal_resize(
-                    term,
-                    cols,
-                    rows,
-                    u32::from(size.cell_width),
-                    u32::from(size.cell_height),
-                );
-            }
+            let _ = ghostty_terminal_resize(term, cols, rows, cell_w, cell_h);
+            // 默认开启 DEC 2027 字素簇模式（组合 emoji / 肤色 / 国旗 / VS16 统一按单簇排版），
+            // 复位（RIS）后仍保持开启，程序可按需发 CSI ?2027l 临时关闭
+            let grapheme_mode = GhosttyTerminalModeConfig {
+                mode: GHOSTTY_MODE_GRAPHEME_CLUSTER,
+                value: true,
+            };
+            let _ = ghostty_terminal_set(
+                term,
+                GHOSTTY_TERMINAL_OPT_MODE_DEFAULT,
+                (&raw const grapheme_mode).cast(),
+            );
+            // Kitty 图形协议：限制单屏存储上限，严格禁用本机文件/临时文件/共享内存媒介（只接受直传 t=d）
+            let limit = KITTY_IMAGE_STORAGE_LIMIT;
+            let disabled = false;
+            let _ = ghostty_terminal_set(
+                term,
+                GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                (&raw const limit).cast(),
+            );
+            let _ = ghostty_terminal_set(
+                term,
+                GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE,
+                (&raw const disabled).cast(),
+            );
+            let _ = ghostty_terminal_set(
+                term,
+                GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+                ptr::null(),
+            );
+            let _ = ghostty_terminal_set(
+                term,
+                GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM,
+                (&raw const disabled).cast(),
+            );
         }
-        Self::from_raw(term, scrollback, events)
+        Self::from_raw(term, scrollback, (cell_w, cell_h), events)
     }
 
-    fn from_raw(term: GhosttyTerminal, scrollback: usize, events: KernelEvents) -> Self {
+    fn from_raw(
+        term: GhosttyTerminal,
+        scrollback: usize,
+        cell_size_px: (u32, u32),
+        events: KernelEvents,
+    ) -> Self {
+        ensure_sys_png_decoder();
         let palette = Palette::default_dark();
         let theme = Theme::of_background(palette.background);
         let mut cb = Box::pin(CallbackState {
@@ -1267,11 +1732,15 @@ impl GhosttyKernel {
             sync_deadline: None,
             sync_buf: Vec::new(),
             sync_parse: SyncParseState::Ground,
+            cell_size_px,
             compress: StdCell::new(CompressState {
                 supported: true,
                 last_activity: init_activity,
                 deadline: None,
             }),
+            anim_epoch: Instant::now(),
+            anim_deadline: None,
+            last_kitty_gfx_gen: 0,
             _not_send: PhantomData,
         }
     }
@@ -1513,11 +1982,66 @@ impl GhosttyKernel {
         }
 
         // 增量标脏：普通输出只标 vt 脏（保留 row_id 增量缓存），切屏或重置时全量失效
-        let mut cache = self.render.borrow_mut();
-        if was_reset || was_alt != is_alt {
-            cache.invalidate_all();
+        {
+            let mut cache = self.render.borrow_mut();
+            if was_reset || was_alt != is_alt {
+                cache.invalidate_all();
+            } else {
+                cache.mark_vt_dirty();
+            }
+        }
+
+        // 仅当 Kitty 图形存储代次发生变化（或切屏/重置）时检查动画调度，普通文本输出零开销
+        self.check_kitty_animation_schedule(was_reset || was_alt != is_alt);
+    }
+
+    /// 检查当前屏幕的 Kitty 图形存储代次，若变化则刷新动画切帧调度时间。
+    fn check_kitty_animation_schedule(&mut self, force: bool) {
+        let mut graphics: GhosttyKittyGraphics = ptr::null_mut();
+        let ok = unsafe {
+            ghostty_terminal_get(
+                self.term,
+                GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS,
+                (&raw mut graphics).cast(),
+            ) == GHOSTTY_SUCCESS
+                && !graphics.is_null()
+        };
+        if !ok {
+            self.anim_deadline = None;
+            return;
+        }
+        let mut generation: u64 = 0;
+        let _ = unsafe {
+            ghostty_kitty_graphics_get(
+                graphics,
+                GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION,
+                (&raw mut generation).cast(),
+            )
+        };
+        if !force && generation == self.last_kitty_gfx_gen {
+            return;
+        }
+        self.last_kitty_gfx_gen = generation;
+        if generation == 0 {
+            self.anim_deadline = None;
+            return;
+        }
+        self.advance_kitty_animation_at(graphics, Instant::now());
+    }
+
+    /// 推进当前屏幕的 Kitty 动画帧并更新下一次到期时间，返回是否有播放中的动画。
+    fn advance_kitty_animation_at(&mut self, graphics: GhosttyKittyGraphics, now: Instant) -> bool {
+        let now_ms = now.saturating_duration_since(self.anim_epoch).as_millis() as u64;
+        let mut next_ms: u64 = 0;
+        let res =
+            unsafe { ghostty_kitty_graphics_animation_tick(graphics, now_ms, &raw mut next_ms) };
+        if res == GHOSTTY_SUCCESS {
+            let target_ms = next_ms.max(now_ms.saturating_add(1));
+            self.anim_deadline = Some(self.anim_epoch + Duration::from_millis(target_ms));
+            true
         } else {
-            cache.mark_vt_dirty();
+            self.anim_deadline = None;
+            false
         }
     }
 
@@ -2334,6 +2858,35 @@ impl Kernel for GhosttyKernel {
         self.compress.set(state);
     }
 
+    fn animation_deadline(&self) -> Option<Instant> {
+        self.anim_deadline
+    }
+
+    fn tick_animations(&mut self, now: Instant) -> bool {
+        let mut graphics: GhosttyKittyGraphics = ptr::null_mut();
+        let ok = unsafe {
+            ghostty_terminal_get(
+                self.term,
+                GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS,
+                (&raw mut graphics).cast(),
+            ) == GHOSTTY_SUCCESS
+                && !graphics.is_null()
+        };
+        if !ok {
+            self.anim_deadline = None;
+            return false;
+        }
+        let had_deadline = self.anim_deadline.is_some();
+        self.advance_kitty_animation_at(graphics, now);
+        if had_deadline {
+            let mut cache = self.render.borrow_mut();
+            cache.synced = false;
+            cache.images_synced = false;
+            return true;
+        }
+        false
+    }
+
     fn new_session(&mut self) {
         self.sync_buf.clear();
         self.sync_active = false;
@@ -2341,6 +2894,7 @@ impl Kernel for GhosttyKernel {
         self.sync_parse = SyncParseState::Ground;
         self.set_mode(GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, false);
         self.set_mode(GHOSTTY_MODE_REPORT_COLOR_SCHEME, false);
+        self.set_mode(GHOSTTY_MODE_GRAPHEME_CLUSTER, true);
         // 清空 kitty 键盘协议栈（不清除网格与回滚）
         self.cb.suppress_replies = true;
         unsafe {
@@ -2408,21 +2962,29 @@ impl Kernel for GhosttyKernel {
     fn resize(&mut self, size: GridSize) {
         let cols = size.columns.max(2);
         let rows = size.rows.max(1);
+        let cell_w = if size.cell_width > 0 {
+            u32::from(size.cell_width)
+        } else {
+            self.cell_size_px.0
+        };
+        let cell_h = if size.cell_height > 0 {
+            u32::from(size.cell_height)
+        } else {
+            self.cell_size_px.1
+        };
+        let grid_changed = usize::from(cols) != self.cols() || usize::from(rows) != self.rows();
+        self.cell_size_px = (cell_w, cell_h);
         unsafe {
-            let _ = ghostty_terminal_resize(
-                self.term,
-                cols,
-                rows,
-                u32::from(size.cell_width),
-                u32::from(size.cell_height),
-            );
+            let _ = ghostty_terminal_resize(self.term, cols, rows, cell_w, cell_h);
         }
-        self.layout_gen += 1;
-        self.selection = None;
-        if !self.is_alt_screen() {
-            let raw = self.raw_history();
-            self.retained_history = raw.min(self.scrollback_limit);
-            self.reanchor_primary();
+        if grid_changed {
+            self.layout_gen += 1;
+            self.selection = None;
+            if !self.is_alt_screen() {
+                let raw = self.raw_history();
+                self.retained_history = raw.min(self.scrollback_limit);
+                self.reanchor_primary();
+            }
         }
         self.invalidate_caches();
     }
@@ -2721,6 +3283,12 @@ impl Kernel for GhosttyKernel {
                 }
             }
         }
+
+        cache.ensure_images_synced(self.term);
+        snapshot.images.clear();
+        snapshot.images.extend(cache.placements.iter().cloned());
+        snapshot.image_cell_size = self.cell_size_px;
+        snapshot.images_generation = cache.placements_gen;
 
         let rs_cursor = cache.cursor;
         let rs_colors = cache.colors;
@@ -3326,6 +3894,7 @@ impl Kernel for GhosttyKernel {
             autowrap: self.get_mode(GHOSTTY_MODE_WRAPAROUND),
             insert: self.get_mode(GHOSTTY_MODE_INSERT),
             line_feed_new_line: self.get_mode(GHOSTTY_MODE_LINEFEED),
+            grapheme_cluster: self.get_mode(GHOSTTY_MODE_GRAPHEME_CLUSTER),
             show_cursor,
             cursor_style,
             colors,
@@ -3344,7 +3913,12 @@ impl Kernel for GhosttyKernel {
             let exit_alt = b"\x1b[?1049l";
             ghostty_terminal_vt_write(clone, exit_alt.as_ptr(), exit_alt.len());
         }
-        let mut primary = Self::from_raw(clone, self.scrollback_limit, self.cb.events.clone());
+        let mut primary = Self::from_raw(
+            clone,
+            self.scrollback_limit,
+            self.cell_size_px,
+            self.cb.events.clone(),
+        );
         primary.palette = self.palette.clone();
         primary.default_palette_rgb = self.default_palette_rgb;
         primary.default_cursor = self.default_cursor;
@@ -4044,6 +4618,292 @@ mod tests {
             line_text.starts_with("line-0000 "),
             "压缩后读取历史首行不符：{line_text:?}"
         );
+    }
+
+    fn b64(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+        let mut i = 0;
+        while i < input.len() {
+            let b0 = input[i];
+            let b1 = input.get(i + 1).copied().unwrap_or(0);
+            let b2 = input.get(i + 2).copied().unwrap_or(0);
+            out.push(TABLE[(b0 >> 2) as usize] as char);
+            out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+            if i + 1 < input.len() {
+                out.push(TABLE[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            if i + 2 < input.len() {
+                out.push(TABLE[(b2 & 0x3F) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            i += 3;
+        }
+        out
+    }
+
+    fn make_png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(width, height, image::Rgba(rgba));
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        buf.into_inner()
+    }
+
+    #[test]
+    fn ghostty_mode_2027_grapheme_clusters_and_toggle() {
+        let mut kernel = GhosttyKernel::for_test(40, 6, 100);
+        // 默认开启 DEC 2027，DECRQM 应回答 1（set）
+        kernel.advance(b"\x1b[?2027$p");
+        assert_eq!(kernel.take_replies().as_deref(), Some("\x1b[?2027;1$y"));
+
+        // 组合 emoji、肤色修饰符、ZWJ 家庭、VS16 爱心、键帽、国旗均按单个宽字符字素簇排版
+        let cases: &[(&str, usize, bool, &[char])] = &[
+            ("👍🏻", 2, true, &['\u{1F3FB}']),
+            (
+                "👨\u{200D}👩\u{200D}👧\u{200D}👦",
+                2,
+                true,
+                &['\u{200D}', '👩', '\u{200D}', '👧', '\u{200D}', '👦'],
+            ),
+            ("❤️", 2, true, &['\u{FE0F}']),
+            ("❤", 1, false, &[]),
+            ("☝🏻", 2, true, &['\u{1F3FB}']),
+            ("1\u{FE0F}\u{20E3}", 2, true, &['\u{FE0F}', '\u{20E3}']),
+            ("🇨🇳", 2, true, &['🇳']),
+            ("e\u{0301}", 1, false, &['\u{0301}']),
+        ];
+        let mut snap = GridSnapshot::default();
+        for &(text, expected_cols, expected_wide, expected_zw) in cases {
+            kernel.advance(b"\x1bc");
+            kernel.advance(text.as_bytes());
+            assert_eq!(kernel.cursor_point().column, expected_cols, "{text:?}");
+            kernel.snapshot(&mut snap, 0);
+            let cell = snap.cell(GridPoint::new(0, 0)).unwrap();
+            assert_eq!(cell.is_wide(), expected_wide, "{text:?}");
+            assert_eq!(
+                snap.zerowidth(GridPoint::new(0, 0)),
+                expected_zw,
+                "{text:?}"
+            );
+        }
+
+        // 程序显式关闭 ?2027l 时退回旧按码点宽度；关键帧保留 ?2027l；new_session 恢复默认开启
+        kernel.advance(b"\x1bc\x1b[?2027l\x1b[?2027$p");
+        assert_eq!(kernel.take_replies().as_deref(), Some("\x1b[?2027;2$y"));
+        kernel.advance("👍🏻".as_bytes());
+        assert_eq!(kernel.cursor_point().column, 4);
+        assert!(!kernel.hidden_state().grapheme_cluster);
+
+        let dump = crate::dump::checkpoint(&mut kernel, &crate::dump::ShellMarks::default());
+        assert!(
+            dump.text.contains("\x1b[?2027l"),
+            "关键帧应保存关闭的 mode 2027：{:?}",
+            dump.text
+        );
+
+        kernel.new_session();
+        kernel.advance(b"\x1b[?2027$p");
+        assert_eq!(kernel.take_replies().as_deref(), Some("\x1b[?2027;1$y"));
+    }
+
+    #[test]
+    fn ghostty_kitty_graphics_query_formats_png_and_layers() {
+        let mut kernel = GhosttyKernel::for_test(40, 12, 100);
+        kernel.resize(GridSize {
+            columns: 40,
+            rows: 12,
+            cell_width: 10,
+            cell_height: 20,
+        });
+
+        // 1. 能力探测 a=q 应返回 OK
+        kernel.advance(b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
+        assert_eq!(
+            kernel.take_replies().as_deref(),
+            Some("\x1b_Gi=31;OK\x1b\\")
+        );
+
+        // 2. 直传 RGBA（红）+ RGB（绿）+ PNG（蓝，经 decode_png_callback 解码）分处三层
+        // BelowBackground (z = -2_000_000_000): 1x1 红色 RGBA (255, 0, 0, 255) -> BGRA (0, 0, 255, 255)
+        let red_rgba = b64(&[255, 0, 0, 255]);
+        let seq1 = format!("\x1b_Ga=T,f=32,s=1,v=1,i=10,z=-2000000000,c=2,r=1;{red_rgba}\x1b\\");
+        kernel.advance(seq1.as_bytes());
+        assert_eq!(
+            kernel.take_replies().as_deref(),
+            Some("\x1b_Gi=10;OK\x1b\\")
+        );
+
+        // AboveText (z = 5): 2x2 蓝色半透明 PNG (10, 20, 240, 200) -> BGRA (240, 20, 10, 200)
+        // 并分片传输（m=1 / m=0）+ 子矩形裁剪 (x=1, y=1, w=1, h=1)
+        let png = make_png(2, 2, [10, 20, 240, 200]);
+        let png_b64 = b64(&png);
+        // Kitty 协议要求除末片外每个分片的 base64 长度必须是 4 的倍数
+        let mid = (png_b64.len() / 2) & !3;
+        let part1 = format!(
+            "\x1b_Ga=T,f=100,i=11,z=5,x=1,y=1,w=1,h=1,c=3,r=2,m=1;{}\x1b\\",
+            &png_b64[..mid]
+        );
+        let part2 = format!("\x1b_Gm=0;{}\x1b\\", &png_b64[mid..]);
+        kernel.advance(part1.as_bytes());
+        kernel.advance(part2.as_bytes());
+        assert_eq!(
+            kernel.take_replies().as_deref(),
+            Some("\x1b_Gi=11;OK\x1b\\")
+        );
+
+        // BelowText (z = -1): 1x1 绿色 RGB (0, 255, 0) -> BGRA (0, 255, 0, 255)
+        let green_rgb = b64(&[0, 255, 0]);
+        let seq3 = format!("\x1b_Ga=T,f=24,s=1,v=1,i=12,z=-1,c=1,r=1;{green_rgb}\x1b\\");
+        kernel.advance(seq3.as_bytes());
+        assert_eq!(
+            kernel.take_replies().as_deref(),
+            Some("\x1b_Gi=12;OK\x1b\\")
+        );
+
+        let mut snap = GridSnapshot::default();
+        kernel.snapshot(&mut snap, 0);
+        assert_eq!(snap.image_cell_size(), (10, 20));
+        assert_eq!(snap.images().len(), 3);
+
+        // 按 (layer, z) 升序：BelowBackground (-2e9) -> BelowText (-1) -> AboveText (5)
+        assert_eq!(snap.images()[0].layer, ImageLayer::BelowBackground);
+        assert_eq!(snap.images()[0].image.bgra, vec![0, 0, 255, 255]);
+        assert_eq!(snap.images()[0].pixel_width, 20);
+        assert_eq!(snap.images()[0].pixel_height, 20);
+
+        assert_eq!(snap.images()[1].layer, ImageLayer::BelowText);
+        assert_eq!(snap.images()[1].image.bgra, vec![0, 255, 0, 255]);
+
+        let p_png = &snap.images()[2];
+        assert_eq!(p_png.layer, ImageLayer::AboveText);
+        assert_eq!(p_png.z, 5);
+        assert_eq!((p_png.image.width, p_png.image.height), (2, 2));
+        assert_eq!(&p_png.image.bgra[..4], &[240, 20, 10, 200]);
+        assert_eq!(
+            (
+                p_png.source_x,
+                p_png.source_y,
+                p_png.source_width,
+                p_png.source_height
+            ),
+            (1, 1, 1, 1)
+        );
+        assert_eq!((p_png.pixel_width, p_png.pixel_height), (30, 40));
+    }
+
+    #[test]
+    fn ghostty_kitty_graphics_scrollback_placeholder_and_delete() {
+        let mut kernel = GhosttyKernel::for_test(30, 5, 100);
+        kernel.resize(GridSize {
+            columns: 30,
+            rows: 5,
+            cell_width: 10,
+            cell_height: 20,
+        });
+
+        // 在第 0 行放一张 2 行高的图，随后向下滚动 2 行再滚出视口
+        let px = b64(&[200, 100, 50, 255]);
+        kernel.advance(format!("\x1b_Ga=T,f=32,s=1,v=1,i=1,c=2,r=2;{px}\x1b\\").as_bytes());
+        let mut snap = GridSnapshot::default();
+        kernel.snapshot(&mut snap, 0);
+        assert_eq!(snap.images().len(), 1);
+        assert_eq!(snap.images()[0].viewport_row, 0);
+
+        // 输出 6 行把图片滚出可见区上方
+        kernel.advance(b"\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7");
+        kernel.snapshot(&mut snap, 0);
+        assert!(snap.images().is_empty(), "滚出视口后不应出现在当前帧");
+
+        // 向上滚回顶部后图片重新出现
+        kernel.scroll_display(Scroll::Top);
+        kernel.snapshot(&mut snap, 0);
+        assert_eq!(snap.images().len(), 1);
+
+        // 删除全部图片后列表与像素缓存一并清空
+        kernel.scroll_display(Scroll::Bottom);
+        kernel.advance(b"\x1b_Ga=d,d=a\x1b\\");
+        kernel.snapshot(&mut snap, 0);
+        assert!(snap.images().is_empty());
+        assert!(kernel.render.borrow().pixel_cache.is_empty());
+
+        // U=1 虚拟占位符图片：输出 U+10EEEE 格子后在 BelowText 层产生放置
+        kernel.advance(
+            format!(
+                "\x1bc\x1b_Ga=T,U=1,f=32,s=1,v=1,i=7,c=2,r=1;{px}\x1b\\\x1b[38;5;7m\u{10EEEE}\u{10EEEE}\x1b[0m"
+            )
+            .as_bytes(),
+        );
+        kernel.snapshot(&mut snap, 0);
+        assert_eq!(snap.images().len(), 1);
+        assert_eq!(snap.images()[0].layer, ImageLayer::BelowText);
+    }
+
+    #[test]
+    fn ghostty_kitty_graphics_rejects_local_file_medium_and_invalid_png() {
+        let mut kernel = GhosttyKernel::for_test(40, 6, 100);
+
+        // 1. 本地文件媒介（t=f）与临时文件媒介（t=t）必须被拒绝，不能读取磁盘文件
+        let tmp =
+            std::env::temp_dir().join(format!("termlet-kitty-sec-{}.bin", std::process::id()));
+        let _ = std::fs::write(&tmp, [255u8, 0, 0, 255]);
+        let path_b64 = b64(tmp.to_string_lossy().as_bytes());
+        kernel.advance(format!("\x1b_Ga=T,t=f,f=32,s=1,v=1,i=90;{path_b64}\x1b\\").as_bytes());
+        let reply = kernel.take_replies().unwrap_or_default();
+        assert!(
+            !reply.contains(";OK"),
+            "本地文件媒介 t=f 必须被拒绝，收到：{reply:?}"
+        );
+        let _ = std::fs::remove_file(&tmp);
+
+        kernel.advance(format!("\x1b_Ga=T,t=t,f=32,s=1,v=1,i=91;{path_b64}\x1b\\").as_bytes());
+        let reply_t = kernel.take_replies().unwrap_or_default();
+        assert!(
+            !reply_t.contains(";OK"),
+            "临时文件媒介 t=t 必须被拒绝，收到：{reply_t:?}"
+        );
+
+        // 2. 损坏的 PNG 负载必须安全拒绝、不崩溃也不产生放置
+        let bad_png = b64(b"\x89PNG\r\n\x1a\nnot-a-valid-png");
+        kernel.advance(format!("\x1b_Ga=T,f=100,i=92;{bad_png}\x1b\\").as_bytes());
+        let mut snap = GridSnapshot::default();
+        kernel.snapshot(&mut snap, 0);
+        assert!(snap.images().is_empty());
+    }
+
+    #[test]
+    fn ghostty_kitty_graphics_animation_ticks_and_advances_frames() {
+        let mut kernel = GhosttyKernel::for_test(40, 6, 100);
+        let red = b64(&[255, 0, 0, 255]);
+        let green = b64(&[0, 255, 0, 255]);
+        // 第 1 帧（红）+ 设第 1 帧时长 40ms + 第 2 帧（绿，40ms）+ 启动动画循环（a=a, s=3, v=1）
+        kernel.advance(
+            format!(
+                "\x1b_Ga=T,f=32,s=1,v=1,i=55;{red}\x1b\\\
+                 \x1b_Ga=a,i=55,r=1,z=40\x1b\\\
+                 \x1b_Ga=f,f=32,s=1,v=1,i=55,z=40;{green}\x1b\\\
+                 \x1b_Ga=a,i=55,s=3,v=1\x1b\\"
+            )
+            .as_bytes(),
+        );
+        let mut snap = GridSnapshot::default();
+        kernel.snapshot(&mut snap, 0);
+        assert_eq!(snap.images().len(), 1);
+        let first_gen = snap.images()[0].image.generation;
+        assert_eq!(snap.images()[0].image.bgra, vec![0, 0, 255, 255]);
+
+        let deadline = kernel
+            .animation_deadline()
+            .expect("启动动画后应设置下次切帧截止时间");
+        assert!(kernel.tick_animations(deadline + Duration::from_millis(50)));
+
+        kernel.snapshot(&mut snap, 0);
+        assert_eq!(snap.images().len(), 1);
+        assert_ne!(snap.images()[0].image.generation, first_gen);
+        assert_eq!(snap.images()[0].image.bgra, vec![0, 255, 0, 255]);
     }
 }
 

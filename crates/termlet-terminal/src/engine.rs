@@ -713,22 +713,24 @@ impl TerminalEngine {
     }
 
     /// 改变终端大小（大小没变时什么也不做）。网格在引擎线程上改，在告诉传输之前发出：远端因此重画的输出一定在它
-    /// 之后解析。
+    /// 之后解析；仅单元格像素尺寸变化（如字号微调但行列未变）时仍通知内核更新内联图片与像素查询的几何尺寸。
     pub fn resize(&self, size: GridSize) {
-        {
+        let grid_changed = {
             let mut current = self.size.lock();
             if *current == size {
                 return;
             }
             let grid_changed = current.columns != size.columns || current.rows != size.rows;
             *current = size;
-            if !grid_changed {
-                return;
-            }
+            grid_changed
+        };
+        if grid_changed {
+            tracing::debug!(columns = size.columns, rows = size.rows, "终端大小变化");
         }
-        tracing::debug!(columns = size.columns, rows = size.rows, "终端大小变化");
         self.send(Command::Resize(size));
-        self.input.lock().resize(size);
+        if grid_changed {
+            self.input.lock().resize(size);
+        }
     }
 
     /// 关闭当前的传输（Tab 关闭时由丢弃引擎触发）。

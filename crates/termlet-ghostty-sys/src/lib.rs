@@ -20,9 +20,12 @@ pub const GHOSTTY_REJECTED: GhosttyResult = -7;
 pub const GHOSTTY_UNSUPPORTED: GhosttyResult = -8;
 
 pub type GhosttyTerminal = *mut c_void;
+pub type GhosttyKittyGraphics = *mut c_void;
+pub type GhosttyKittyGraphicsImage = *const c_void;
 pub type GhosttyRenderState = *mut c_void;
 pub type GhosttyRenderStateRowIterator = *mut c_void;
 pub type GhosttyRenderStateRowCells = *mut c_void;
+pub type GhosttyRenderStateImageIterator = *mut c_void;
 pub type GhosttySearch = *mut c_void;
 pub type GhosttyFormatter = *mut c_void;
 pub type GhosttyTrackedGridRef = *mut c_void;
@@ -178,7 +181,31 @@ pub const GHOSTTY_MODE_MOUSE_FORMAT_SGR: GhosttyMode = ghostty_mode_new(1006, fa
 pub const GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL: GhosttyMode = ghostty_mode_new(1007, false);
 pub const GHOSTTY_MODE_BRACKETED_PASTE: GhosttyMode = ghostty_mode_new(2004, false);
 pub const GHOSTTY_MODE_SYNCHRONIZED_OUTPUT: GhosttyMode = ghostty_mode_new(2026, false);
+pub const GHOSTTY_MODE_GRAPHEME_CLUSTER: GhosttyMode = ghostty_mode_new(2027, false);
 pub const GHOSTTY_MODE_REPORT_COLOR_SCHEME: GhosttyMode = ghostty_mode_new(2031, false);
+
+// ============================================================ sys.h
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct GhosttySysImage {
+    pub width: u32,
+    pub height: u32,
+    pub data: *mut u8,
+    pub data_len: usize,
+}
+
+pub type GhosttySysDecodePngFn = unsafe extern "C" fn(
+    userdata: *mut c_void,
+    allocator: *const GhosttyAllocator,
+    data: *const u8,
+    data_len: usize,
+    out: *mut GhosttySysImage,
+) -> bool;
+
+pub type GhosttySysOption = c_int;
+pub const GHOSTTY_SYS_OPT_USERDATA: GhosttySysOption = 1;
+pub const GHOSTTY_SYS_OPT_DECODE_PNG: GhosttySysOption = 2;
 
 // ============================================================ device.h / size_report.h
 
@@ -674,6 +701,10 @@ pub const GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND: GhosttyTerminalOption = 12;
 pub const GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND: GhosttyTerminalOption = 13;
 pub const GHOSTTY_TERMINAL_OPT_COLOR_CURSOR: GhosttyTerminalOption = 14;
 pub const GHOSTTY_TERMINAL_OPT_COLOR_PALETTE: GhosttyTerminalOption = 15;
+pub const GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT: GhosttyTerminalOption = 16;
+pub const GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE: GhosttyTerminalOption = 17;
+pub const GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE: GhosttyTerminalOption = 18;
+pub const GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM: GhosttyTerminalOption = 19;
 pub const GHOSTTY_TERMINAL_OPT_SELECTION: GhosttyTerminalOption = 22;
 pub const GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE: GhosttyTerminalOption = 23;
 pub const GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK: GhosttyTerminalOption = 24;
@@ -710,6 +741,8 @@ pub const GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_DEFAULT: GhosttyTerminalData = 
 pub const GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT: GhosttyTerminalData = 23;
 pub const GHOSTTY_TERMINAL_DATA_COLOR_CURSOR_DEFAULT: GhosttyTerminalData = 24;
 pub const GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT: GhosttyTerminalData = 25;
+pub const GHOSTTY_TERMINAL_DATA_KITTY_IMAGE_STORAGE_LIMIT: GhosttyTerminalData = 26;
+pub const GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS: GhosttyTerminalData = 30;
 pub const GHOSTTY_TERMINAL_DATA_SELECTION: GhosttyTerminalData = 31;
 pub const GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE: GhosttyTerminalData = 32;
 pub const GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_BYTES: GhosttyTerminalData = 34;
@@ -810,6 +843,57 @@ pub const GHOSTTY_RENDER_STATE_DATA_CURSOR_BLINKING: GhosttyRenderStateData = 12
 pub const GHOSTTY_RENDER_STATE_DATA_CURSOR: GhosttyRenderStateData = 18;
 pub const GHOSTTY_RENDER_STATE_DATA_COLORS: GhosttyRenderStateData = 19;
 pub const GHOSTTY_RENDER_STATE_DATA_OVERSCAN: GhosttyRenderStateData = 20;
+pub const GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR: GhosttyRenderStateData = 22;
+pub const GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION: GhosttyRenderStateData = 23;
+
+pub type GhosttyImageLayer = c_int;
+pub const GHOSTTY_IMAGE_LAYER_BELOW_BACKGROUND: GhosttyImageLayer = 0;
+pub const GHOSTTY_IMAGE_LAYER_BELOW_TEXT: GhosttyImageLayer = 1;
+pub const GHOSTTY_IMAGE_LAYER_ABOVE_TEXT: GhosttyImageLayer = 2;
+
+pub type GhosttyImageProtocol = c_int;
+pub const GHOSTTY_IMAGE_PROTOCOL_KITTY: GhosttyImageProtocol = 0;
+
+pub type GhosttyRenderStateImageData = c_int;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_PROTOCOL: GhosttyRenderStateImageData = 1;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_ID: GhosttyRenderStateImageData = 2;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_GENERATION: GhosttyRenderStateImageData = 3;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_LAYER: GhosttyRenderStateImageData = 4;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_Z: GhosttyRenderStateImageData = 5;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_COL: GhosttyRenderStateImageData = 6;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_ROW: GhosttyRenderStateImageData = 7;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_GRID_COLS: GhosttyRenderStateImageData = 8;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_GRID_ROWS: GhosttyRenderStateImageData = 9;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_X: GhosttyRenderStateImageData = 10;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_Y: GhosttyRenderStateImageData = 11;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_WIDTH: GhosttyRenderStateImageData = 12;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_HEIGHT: GhosttyRenderStateImageData = 13;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_X: GhosttyRenderStateImageData = 14;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_Y: GhosttyRenderStateImageData = 15;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_WIDTH: GhosttyRenderStateImageData = 16;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_HEIGHT: GhosttyRenderStateImageData = 17;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_KITTY_PLACEMENT_ID: GhosttyRenderStateImageData = 18;
+pub const GHOSTTY_RENDER_STATE_IMAGE_DATA_KITTY_KIND: GhosttyRenderStateImageData = 19;
+
+// ============================================================ kitty_graphics.h
+
+pub type GhosttyKittyGraphicsData = c_int;
+pub const GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION: GhosttyKittyGraphicsData = 2;
+
+pub type GhosttyKittyImageFormat = c_int;
+pub const GHOSTTY_KITTY_IMAGE_FORMAT_RGB: GhosttyKittyImageFormat = 0;
+pub const GHOSTTY_KITTY_IMAGE_FORMAT_RGBA: GhosttyKittyImageFormat = 1;
+pub const GHOSTTY_KITTY_IMAGE_FORMAT_PNG: GhosttyKittyImageFormat = 2;
+pub const GHOSTTY_KITTY_IMAGE_FORMAT_GRAY_ALPHA: GhosttyKittyImageFormat = 3;
+pub const GHOSTTY_KITTY_IMAGE_FORMAT_GRAY: GhosttyKittyImageFormat = 4;
+
+pub type GhosttyKittyGraphicsImageData = c_int;
+pub const GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_ID: GhosttyKittyGraphicsImageData = 1;
+pub const GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_WIDTH: GhosttyKittyGraphicsImageData = 3;
+pub const GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_HEIGHT: GhosttyKittyGraphicsImageData = 4;
+pub const GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_FORMAT: GhosttyKittyGraphicsImageData = 5;
+pub const GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_PIXELS: GhosttyKittyGraphicsImageData = 7;
+pub const GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_GENERATION: GhosttyKittyGraphicsImageData = 9;
 
 pub type GhosttyRenderStateOption = c_int;
 pub const GHOSTTY_RENDER_STATE_OPT_DIRTY: GhosttyRenderStateOption = 1;
@@ -846,7 +930,15 @@ unsafe extern "C" {
     pub fn ghostty_version() -> *const c_char;
     pub fn ghostty_type_json() -> *const c_char;
     pub fn ghostty_build_info(data: GhosttyBuildInfo, out: *mut c_void) -> GhosttyResult;
+    pub fn ghostty_alloc(allocator: *const GhosttyAllocator, len: usize) -> *mut u8;
     pub fn ghostty_free(allocator: *const GhosttyAllocator, ptr: *mut u8, len: usize);
+
+    // sys.h
+    pub fn ghostty_sys_set(option: GhosttySysOption, value: *const c_void) -> GhosttyResult;
+
+    // unicode.h
+    pub fn ghostty_unicode_codepoint_width(cp: u32) -> u8;
+    pub fn ghostty_unicode_grapheme_width(cps: *const u32, len: usize, width: *mut u8) -> usize;
 
     // terminal.h
     pub fn ghostty_terminal_new(
@@ -1076,6 +1168,40 @@ unsafe extern "C" {
         data: GhosttyRenderStateRowCellsData,
         out: *mut c_void,
     ) -> GhosttyResult;
+    pub fn ghostty_render_state_image_iterator_new(
+        allocator: *const GhosttyAllocator,
+        out_iterator: *mut GhosttyRenderStateImageIterator,
+    ) -> GhosttyResult;
+    pub fn ghostty_render_state_image_iterator_free(iterator: GhosttyRenderStateImageIterator);
+    pub fn ghostty_render_state_image_iterator_next(
+        iterator: GhosttyRenderStateImageIterator,
+    ) -> bool;
+    pub fn ghostty_render_state_image_get(
+        iterator: GhosttyRenderStateImageIterator,
+        data: GhosttyRenderStateImageData,
+        out: *mut c_void,
+    ) -> GhosttyResult;
+
+    // kitty_graphics.h
+    pub fn ghostty_kitty_graphics_get(
+        graphics: GhosttyKittyGraphics,
+        data: GhosttyKittyGraphicsData,
+        out: *mut c_void,
+    ) -> GhosttyResult;
+    pub fn ghostty_kitty_graphics_animation_tick(
+        graphics: GhosttyKittyGraphics,
+        now_ms: u64,
+        next_ms: *mut u64,
+    ) -> GhosttyResult;
+    pub fn ghostty_kitty_graphics_image(
+        graphics: GhosttyKittyGraphics,
+        image_id: u32,
+    ) -> GhosttyKittyGraphicsImage;
+    pub fn ghostty_kitty_graphics_image_get(
+        image: GhosttyKittyGraphicsImage,
+        data: GhosttyKittyGraphicsImageData,
+        out: *mut c_void,
+    ) -> GhosttyResult;
 
     // search.h
     pub fn ghostty_search_new(
@@ -1095,6 +1221,44 @@ unsafe extern "C" {
         data: GhosttySearchData,
         out: *mut c_void,
     ) -> GhosttyResult;
+}
+
+// ============================================================ Unicode 宽度辅助（mode 2027）
+
+/// 按 `libghostty-vt` 的 mode 2027（字素簇）规则计算字符串在终端网格中所占的列数。
+///
+/// 纯函数、无副作用、线程安全；与终端写入相同字符串时的列宽完全一致（用于输入法预编辑框宽度等）。
+pub fn grapheme_display_width(s: &str) -> usize {
+    if s.is_empty() {
+        return 0;
+    }
+    let mut stack = [0u32; 64];
+    let mut heap = Vec::new();
+    let cps: &[u32] = if s.len() <= stack.len() {
+        let mut n = 0;
+        for c in s.chars() {
+            stack[n] = c as u32;
+            n += 1;
+        }
+        &stack[..n]
+    } else {
+        heap.extend(s.chars().map(|c| c as u32));
+        &heap
+    };
+    let mut total = 0usize;
+    let mut i = 0usize;
+    while i < cps.len() {
+        let mut width: u8 = 0;
+        let consumed = unsafe {
+            ghostty_unicode_grapheme_width(cps.as_ptr().add(i), cps.len() - i, &raw mut width)
+        };
+        if consumed == 0 {
+            break;
+        }
+        total += usize::from(width);
+        i += consumed;
+    }
+    total
 }
 
 // ============================================================ 运行时位布局解码（来自 ghostty_type_json）
@@ -1261,7 +1425,35 @@ mod tests {
             assert_eq!(size_of::<GhosttyGridRef>(), 16);
             assert_eq!(size_of::<GhosttySelection>(), 40);
             assert_eq!(size_of::<GhosttyClipboardWrite>(), 64);
+            assert_eq!(size_of::<GhosttySysImage>(), 24);
         }
+    }
+
+    #[test]
+    fn build_info_supports_kitty_graphics_and_grapheme_widths() {
+        let mut kitty_graphics = false;
+        assert_eq!(
+            unsafe {
+                ghostty_build_info(
+                    GHOSTTY_BUILD_INFO_KITTY_GRAPHICS,
+                    (&raw mut kitty_graphics).cast(),
+                )
+            },
+            GHOSTTY_SUCCESS
+        );
+        assert!(kitty_graphics, "libghostty-vt 应启用 Kitty 图形协议支持");
+
+        assert_eq!(grapheme_display_width(""), 0);
+        assert_eq!(grapheme_display_width("abc"), 3);
+        assert_eq!(grapheme_display_width("中文"), 4);
+        assert_eq!(grapheme_display_width("👍🏻"), 2);
+        assert_eq!(grapheme_display_width("👨‍👩‍👧‍👦"), 2);
+        assert_eq!(grapheme_display_width("❤️"), 2);
+        assert_eq!(grapheme_display_width("❤"), 1);
+        assert_eq!(grapheme_display_width("☝🏻"), 2);
+        assert_eq!(grapheme_display_width("1️⃣"), 2);
+        assert_eq!(grapheme_display_width("🇨🇳"), 2);
+        assert_eq!(grapheme_display_width("e\u{0301}"), 1);
     }
 
     #[test]

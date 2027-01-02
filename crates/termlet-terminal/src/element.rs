@@ -12,20 +12,23 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, Bounds, ElementId, ElementInputHandler, Entity, FocusHandle, Font, FontStyle, FontWeight,
-    GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, ShapedLine, SharedString,
+    App, Bounds, Corners, ElementId, ElementInputHandler, Entity, FocusHandle, Font, FontStyle,
+    FontWeight, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, ShapedLine, SharedString,
     StrikethroughStyle, Style, TextRun, UnderlineStyle, Window, fill, outline, point, px, relative,
     size,
 };
 
 use crate::colors::{ColorSlot, Rgb, bold_bright, dim, to_hsla};
 use crate::fonts;
-use crate::grid::{CellFlags, CursorShape, GridPoint, GridSnapshot};
+use crate::grid::{CellFlags, CursorShape, GridPoint, GridSnapshot, ImageLayer, ImagePlacement};
 use crate::highlight::{HighlightCache, HighlightPaint, visible_highlights};
 use crate::suggest;
 use crate::view::{TerminalStyle, TerminalView};
 use termlet_io::GridSize;
+
+/// Kitty 图形协议的虚拟占位符字符（U+10EEEE）：规范要求不可见，由实际图片绘制覆盖。
+const KITTY_UNICODE_PLACEHOLDER: char = '\u{10EEEE}';
 
 /// 回放时网格放不下而缩小字号，最小到这么大（像素）。
 const MIN_FIT_FONT_SIZE: f32 = 6.;
@@ -93,6 +96,11 @@ pub struct Frame {
     segments: Vec<TextSegment>,
     /// 鼠标指着的链接（画在文字之下一像素处）
     underlines: Vec<(usize, usize, usize, Hsla)>,
+    /// 内核计算 `images` 像素尺寸时所用的单格像素大小 `(cell_width_px, cell_height_px)`
+    image_cell_size: (u32, u32),
+    images_generation: u64,
+    /// 可见区内的 Kitty 内联图片放置（已按 `(layer, z)` 升序排列）
+    images: Vec<ImagePlacement>,
     cursor: Option<CursorPaint>,
     scrollbar: Option<(Bounds<Pixels>, Hsla)>,
     hitbox: Hitbox,
@@ -323,9 +331,13 @@ impl gpui_kit::Element for TerminalElement {
         let metrics = frame.metrics;
         window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
             window.paint_quad(fill(bounds, frame.background));
+            // Kitty 图形协议分层绘制顺序（见 libghostty-vt types.h）：
+            // 1. BelowBackground 图片 → 2. 单元格背景/高亮 → 3. BelowText 图片 → 4. 文字/下划线 → 5. AboveText 图片 → 6. 光标与滚动条
+            self.paint_images(frame, ImageLayer::BelowBackground, window, cx);
             for &(row, start, end, color) in frame.backgrounds.iter().chain(&frame.highlights) {
                 window.paint_quad(fill(metrics.cell_bounds(row, start, end - start), color));
             }
+            self.paint_images(frame, ImageLayer::BelowText, window, cx);
             self.paint_text(frame, window, cx);
             for &(row, start, end, color) in &frame.underlines {
                 let cell = metrics.cell_bounds(row, start, end - start);
@@ -337,11 +349,13 @@ impl gpui_kit::Element for TerminalElement {
                     color,
                 ));
             }
+            self.paint_images(frame, ImageLayer::AboveText, window, cx);
             self.paint_cursor(frame, window, cx);
             if let Some((bounds, color)) = frame.scrollbar {
                 window.paint_quad(fill(bounds, color).corner_radii(px(3.)));
             }
         });
+        self.prune_image_cache(frame, window, cx);
 
         window.handle_input(
             &self.focus,
@@ -359,6 +373,96 @@ impl gpui_kit::Element for TerminalElement {
 }
 
 impl TerminalElement {
+    /// 绘制指定层级的 Kitty 内联图片（处理源图子矩形裁剪与网格视口边界裁剪）。
+    fn paint_images(&self, frame: &Frame, layer: ImageLayer, window: &mut Window, cx: &mut App) {
+        if frame.images.is_empty() {
+            return;
+        }
+        let metrics = frame.metrics;
+        let (cw_px, ch_px) = frame.image_cell_size;
+        let scale_x = if cw_px > 0 {
+            f32::from(metrics.cell_width) / cw_px as f32
+        } else {
+            1.0
+        };
+        let scale_y = if ch_px > 0 {
+            f32::from(metrics.line_height) / ch_px as f32
+        } else {
+            1.0
+        };
+        let grid_clip = Bounds::new(
+            metrics.origin,
+            size(
+                metrics.cell_width * metrics.columns as f32,
+                metrics.line_height * metrics.rows as f32,
+            ),
+        );
+        let view = self.view.read(cx);
+        let Ok(mut cache) = view.image_cache().try_borrow_mut() else {
+            return;
+        };
+        for placement in frame.images.iter().filter(|p| p.layer == layer) {
+            if placement.pixel_width == 0
+                || placement.pixel_height == 0
+                || placement.source_width == 0
+                || placement.source_height == 0
+                || placement.image.width == 0
+                || placement.image.height == 0
+            {
+                continue;
+            }
+            let dx = metrics.origin.x
+                + metrics.cell_width * placement.viewport_col as f32
+                + px(placement.cell_offset_x as f32 * scale_x);
+            let dy = metrics.origin.y
+                + metrics.line_height * placement.viewport_row as f32
+                + px(placement.cell_offset_y as f32 * scale_y);
+            let dw = px(placement.pixel_width as f32 * scale_x);
+            let dh = px(placement.pixel_height as f32 * scale_y);
+            let dest = Bounds::new(point(dx, dy), size(dw, dh));
+            let clipped = dest.intersect(&grid_clip);
+            if clipped.size.width <= px(0.) || clipped.size.height <= px(0.) {
+                continue;
+            }
+            let Some(render_image) = cache.get_or_create(&placement.image) else {
+                continue;
+            };
+            // 把源图裁剪矩形 (sx, sy, sw, sh) 线性映射到 dest，交给 GPUI `paint_image` 一次完成子纹理采样与视口裁剪
+            let tw = placement.image.width as f32;
+            let th = placement.image.height as f32;
+            let sx = placement.source_x as f32;
+            let sy = placement.source_y as f32;
+            let sw = placement.source_width as f32;
+            let sh = placement.source_height as f32;
+            let full_w = dw * (tw / sw);
+            let full_h = dh * (th / sh);
+            let full_x = dx - dw * (sx / sw);
+            let full_y = dy - dh * (sy / sh);
+            let image_bounds = Bounds::new(point(full_x, full_y), size(full_w, full_h));
+            let _ = window.paint_image(
+                clipped,
+                image_bounds,
+                Corners::default(),
+                render_image,
+                0,
+                false,
+            );
+        }
+    }
+
+    fn prune_image_cache(&self, frame: &Frame, window: &mut Window, cx: &mut App) {
+        let view = self.view.read(cx);
+        let Ok(mut cache) = view.image_cache().try_borrow_mut() else {
+            return;
+        };
+        if frame.images.is_empty() {
+            cache.prune_unused(frame.images_generation, &[], window);
+            return;
+        }
+        let active: Vec<u64> = frame.images.iter().map(|p| p.image.generation).collect();
+        cache.prune_unused(frame.images_generation, &active, window);
+    }
+
     fn paint_text(&self, frame: &Frame, window: &mut Window, cx: &mut App) {
         let metrics = frame.metrics;
         for segment in &frame.segments {
@@ -402,9 +506,9 @@ impl TerminalElement {
         let Some(cursor) = &frame.cursor else {
             return;
         };
-        // 输入法的预编辑文字画在光标处，代替光标
+        // 输入法的预编辑文字画在光标处，代替光标（按 libghostty-vt mode 2027 规则计算字素簇宽度）
         if let Some(marked) = self.marked_text.as_ref().filter(|t| !t.is_empty()) {
-            let width = marked.chars().map(char_cells).sum::<usize>().max(1);
+            let width = termlet_ghostty_sys::grapheme_display_width(marked).max(1);
             let bounds = metrics.cell_bounds(cursor.row, cursor.column, width);
             window.paint_quad(fill(bounds, frame.background));
             let run = TextRun {
@@ -529,13 +633,6 @@ impl TerminalElement {
             }
         });
     }
-}
-
-/// 字符占几格（输入法预编辑文字的宽度）。
-fn char_cells(c: char) -> usize {
-    unicode_width::UnicodeWidthChar::width(c)
-        .unwrap_or(1)
-        .max(1)
 }
 
 /// 取这一帧的快照（复用视图的缓冲），算出要画的全部内容。
@@ -766,9 +863,11 @@ fn frame_from(
             let text = std::iter::once(cell.c).chain(zerowidth.iter().copied());
             cursor_text = Some((text.collect(), wide));
         }
-        if cell.c == ' ' && !grapheme {
-            // 空格不画字形，但会打断同一段文字的连续性，下一段从新的位置开始
-            if !flags.intersects(CellFlags::ALL_UNDERLINES | CellFlags::STRIKEOUT) {
+        if (cell.c == ' ' && !grapheme) || cell.c == KITTY_UNICODE_PLACEHOLDER {
+            // 空格与 Kitty 虚拟占位符（U+10EEEE）不画字形，但会打断同一段文字的连续性，下一段从新的位置开始
+            if cell.c == KITTY_UNICODE_PLACEHOLDER
+                || !flags.intersects(CellFlags::ALL_UNDERLINES | CellFlags::STRIKEOUT)
+            {
                 continue;
             }
         }
@@ -783,8 +882,7 @@ fn frame_from(
         let undercurl = flags.contains(CellFlags::UNDERCURL);
         let strikethrough = flags.contains(CellFlags::STRIKEOUT);
         // 隐藏的文字画成背景色，彩色的 emoji 不跟着文字颜色，仍用文字字体
-        let emoji = !flags.contains(CellFlags::HIDDEN)
-            && fonts::shows_as_emoji(cell.c, zerowidth.first().copied());
+        let emoji = !flags.contains(CellFlags::HIDDEN) && fonts::shows_as_emoji(cell.c, zerowidth);
 
         if !wide
             && !emoji
@@ -881,10 +979,10 @@ fn frame_from(
             let (text, wide, emoji) = match ghost_under_cursor.clone() {
                 Some((text, wide)) if under.0 == " " && !under.1 => (text, wide, false),
                 _ => {
-                    let mut chars = under.0.chars();
+                    let chars: Vec<char> = under.0.chars().collect();
                     let emoji = chars
-                        .next()
-                        .is_some_and(|c| fonts::shows_as_emoji(c, chars.next()));
+                        .first()
+                        .is_some_and(|&c| fonts::shows_as_emoji(c, &chars[1..]));
                     (under.0, under.1, emoji)
                 }
             };
@@ -924,6 +1022,9 @@ fn frame_from(
         highlights,
         segments,
         underlines,
+        image_cell_size: snapshot.image_cell_size(),
+        images_generation: snapshot.images_generation(),
+        images: snapshot.images().to_vec(),
         cursor,
         scrollbar,
         hitbox,
