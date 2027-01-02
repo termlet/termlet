@@ -4,6 +4,24 @@
 
 This file lists the changes you will notice in each version, newest first. Versions follow [Semantic Versioning](https://semver.org/): before 1.0, a minor version bump (0.x) may bring incompatible changes, which are noted in that version. Each version's heading gives the version number and release date (changes not yet released go into a section marked "unreleased" at the top, which gets its date on release), and its changes are grouped into Added, Changed, Fixed and Security (empty groups are left out; the first version is summarized by area instead). Any change to the anonymous usage statistics collected is noted in the version that makes it. For downloading and installing, see [Installation](README.en.md#installation) in the README.
 
+## 0.3.14 (unreleased)
+
+### Added
+
+- In-app updates on macOS (issue #26): macOS (Apple Silicon and Intel) `.zip` builds now download minisign- and SHA-512-verified releases in-app, check the Bundle ID, and replace the app bundle in place before restarting (falling back to revealing the verified package in Finder when lacking write permission or running under App Translocation).
+- Centered update dialog with embedded release notes (issue #26): both the title-bar update badge and Settings → About now open a unified centered dialog displaying Markdown release notes from your current version through the target version (fetched from the website changelog with automatic fallback to the repository changelog), along with a "Skip this version" option.
+
+### Changed
+
+- Updates now download on demand: automatic update checks notify you of a new release without downloading packages in the background; clicking "Download and update" starts the download, which can be minimized to continue in the background.
+- Redesigned the title-bar update indicator as a compact semantic pill (collapsing to a circular icon button in narrow windows to prevent accidental restarts) and added a subtle divider between the toolbar and right-side controls.
+- Replaced the discontinued Gemini CLI with Antigravity across AI & automation integrations (shared Skill directory detection, stdio/HTTP MCP configuration snippets, and approval client recognition).
+- Polished Japanese and Korean UI translations: standardized Japanese terminology (such as `バスティオンホスト`, `タグのない未使用イメージ`, and local-proxy sharing phrasing), and rewrote 120+ Korean strings to replace clunky `을(를)` / `은(는)` / `이(가)` particle fallbacks and unify passphrase wording.
+
+### Fixed
+
+- Fixed shell auto-detection in Windows PowerShell terminals where leading `Ctrl+U` in the POSIX probe was inserted literally by PSReadLine, causing multiple slow module auto-discovery scans and occasional false "terminal busy" errors; also switched PowerShell draft-line clearing to `Ctrl+Home` + `Ctrl+End` so ConPTY no longer coalesces `ESC + Space` into `Alt+Space`.
+
 ## 0.3.13 (2027-01-01)
 
 ### Added
